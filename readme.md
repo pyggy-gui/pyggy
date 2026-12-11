@@ -13,13 +13,12 @@ Zero compilation, zero Qt/Tkinter/HTML — single dependency: `pyglet`.
 - **Flat layout (`layout`)**: Pure Top-Left `(0, 0)` single-pass layout supporting flat sub-layouts (`col = p.column(align=True)`) and optional `with` blocks. Aligned containers automatically flatten touching corners and share 1 px borders.
 - **Event-driven rendering (`ui`)**: Single global Pyglet `Batch`, dirty-checked primitive cache, nested `ScissorGroup` clipping, and **0% idle CPU** (`pyglet.app.run(interval=None)`).
 
-## Requirements
+## Installation
 
-- Python 3.10+
-- `pyglet >= 2.0`
+Requires Python 3.10+ (installs `pyglet >= 2.0` automatically):
 
 ```bash
-pip install pyglet
+pip install pyggy-gui
 ```
 
 ## Quick Start

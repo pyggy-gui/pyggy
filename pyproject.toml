@@ -31,6 +31,12 @@ dependencies = [
     "pyglet>=2.0",
 ]
 
+[project.urls]
+Homepage = "https://github.com/pyggy-gui/pyggy"
+Repository = "https://github.com/pyggy-gui/pyggy"
+Documentation = "https://github.com/pyggy-gui/pyggy/blob/main/docs/guide.md"
+Issues = "https://github.com/pyggy-gui/pyggy/issues"
+
 [tool.setuptools.packages.find]
 include = ["pyggy*"]
 
