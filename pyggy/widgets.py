@@ -410,6 +410,9 @@ def _render_text_box(
         ui.hot_id = widget_id
 
     focused = ui.focused_id == widget_id
+    if focused and ui.disabled:
+        ui.clear_focus(commit=True)
+        focused = False
     bg = theme["input_hot"] if (hovered or focused) else theme["input_bg"]
     border_col = theme["focus_border"] if focused else theme["border"]
     order = ui.layer(graphics.LAYER_WIDGET + (2 if focused else 0))
@@ -631,6 +634,9 @@ def render_prop_number(
     """Render a Blender-style draggable number field or slider."""
     theme = ui.theme
     rad = _default_radii(ui, radii)
+
+    if ui.focused_id == widget_id and ui.disabled:
+        ui.clear_focus(commit=True)
 
     if ui.focused_id == widget_id:
         _render_number_edit_mode(

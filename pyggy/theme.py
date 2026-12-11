@@ -64,6 +64,7 @@ DEFAULT_THEME: dict[str, Any] = {
     "text_padding": 6,
     "border_width": 1.0,
     "corner_radius": 4.0,
+    "disabled_alpha": 0.42,
     "scrollbar_width": 8.0,
     "tooltip_delay": 0.45,
     "separator_height": 10,

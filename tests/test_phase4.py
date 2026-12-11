@@ -214,6 +214,131 @@ class TestPhase4Widgets(unittest.TestCase):
             any("Transient" in k for k in ctx.rects if isinstance(k, tuple)),
         )
 
+    def test_disabled_container_widgets_and_tooltip(self) -> None:
+        ctx, fake = make_p4_ui(600.0, 500.0)
+        data: dict[str, Any] = {
+            "flag": False,
+            "val": 2.0,
+            "tab": "a",
+            "item_idx": 0,
+            "can_edit": False,
+        }
+        clicks: list[str] = []
+        alphas: dict[str, float] = {}
+        orig_upsert = fake._upsert
+
+        def spy_upsert(kind: str, key_id: Any, state: dict[str, Any]) -> Any:
+            if isinstance(key_id, tuple) and kind == "bordered_rect":
+                alphas[str(key_id)] = getattr(fake, "alpha_scale", 1.0)
+            return orig_upsert(kind, key_id, state)
+
+        fake._upsert = spy_upsert  # type: ignore[method-assign]
+
+        def draw_ui(layout: Any) -> None:
+            col = layout.column()
+            col.enabled = data["can_edit"]
+            if col.button("Blocked"):
+                clicks.append("blocked")
+            col.tooltip("Enable editing first")
+            col.prop(data, "flag", widget="checkbox")
+            col.prop(
+                data, "val", widget="slider", min_val=0.0, max_val=10.0,
+            )
+            col.tabs(data, "tab", ["a", "b"])
+            col.list_view(["One", "Two"], data, "item_idx", height=60.0)
+
+            if layout.button("Locked", enabled=False):
+                clicks.append("locked")
+            if layout.button("Active"):
+                clicks.append("active")
+
+        ctx.build(draw_ui)
+        blocked_id = next(
+            k for k in ctx.rects
+            if isinstance(k, tuple) and "Blocked" in k
+        )
+        locked_id = next(
+            k for k in ctx.rects
+            if isinstance(k, tuple) and "Locked" in k
+        )
+        active_id = next(
+            k for k in ctx.rects
+            if isinstance(k, tuple) and "Active" in k
+        )
+        flag_id = next(
+            k for k in ctx.rects
+            if isinstance(k, tuple) and "flag" in k
+        )
+        tab_id = next(
+            k for k in ctx.rects
+            if isinstance(k, tuple) and "tabs" in k
+        )
+
+        # Disabled alpha applied to blocked/locked and restored for active
+        expected_a = float(ctx.theme["disabled_alpha"])
+        self.assertAlmostEqual(
+            alphas[str((blocked_id, "bg"))], expected_a, places=2,
+        )
+        self.assertAlmostEqual(
+            alphas[str((locked_id, "bg"))], expected_a, places=2,
+        )
+        self.assertAlmostEqual(alphas[str((active_id, "bg"))], 1.0, places=2)
+
+        # Clicks on disabled button, checkbox, and tabs are ignored
+        bx, by, bw, bh = ctx.rects[blocked_id]
+        click_at(ctx, draw_ui, bx + bw * 0.5, by + bh * 0.5)
+        self.assertEqual(clicks, [])
+
+        # Tooltip still triggers when hovering the disabled button
+        ctx.on_mouse_motion(
+            bx + bw * 0.5, ctx.win_height - (by + bh * 0.5), 0.0, 0.0,
+        )
+        ctx.build(draw_ui)
+        self.assertEqual(ctx.tooltip_text, "Enable editing first")
+
+        fx, fy, fw, fh = ctx.rects[flag_id]
+        click_at(ctx, draw_ui, fx + 10.0, fy + fh * 0.5)
+        self.assertFalse(data["flag"])
+
+        tx, ty, tw, th = ctx.rects[tab_id]
+        click_at(ctx, draw_ui, tx + tw * 0.75, ty + th * 0.5)
+        self.assertEqual(data["tab"], "a")
+
+        lx, ly, lw, lh = ctx.rects[locked_id]
+        click_at(ctx, draw_ui, lx + lw * 0.5, ly + lh * 0.5)
+        self.assertEqual(clicks, [])
+
+        # Enabled sibling still receives clicks normally
+        ax, ay, aw, ah = ctx.rects[active_id]
+        click_at(ctx, draw_ui, ax + aw * 0.5, ay + ah * 0.5)
+        self.assertEqual(clicks, ["active"])
+
+    def test_disabling_focused_text_input_releases_focus(self) -> None:
+        ctx, _ = make_p4_ui(500.0, 300.0)
+        data = {"name": "Alice", "editable": True}
+
+        def draw_ui(layout: Any) -> None:
+            layout.prop(
+                data, "name", label="Name", enabled=data["editable"],
+            )
+
+        ctx.build(draw_ui)
+        str_id = next(
+            k for k in ctx.rects
+            if isinstance(k, tuple) and "name" in k
+        )
+        sx, sy, sw, sh = ctx.rects[str_id]
+        # Focus the text field while enabled
+        click_at(ctx, draw_ui, sx + sw * 0.75, sy + sh * 0.5)
+        self.assertEqual(ctx.focused_id, str_id)
+
+        # Disabling the field releases focus immediately
+        data["editable"] = False
+        ctx.build(draw_ui)
+        self.assertIsNone(ctx.focused_id)
+        ctx.on_text("Z")
+        self.assertEqual(data["name"], "Alice")
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -60,12 +60,14 @@ def make_default_data() -> dict[str, Any]:
                 "id": "scene",
                 "name": "Scene Collection",
                 "visible": True,
+                "locked": True,
                 "pos": [0.0, 0.0, 0.0],
                 "children": [
                     {
                         "id": "cam",
                         "name": "Main Camera",
                         "visible": True,
+                        "locked": False,
                         "pos": [0.0, -6.0, 2.5],
                         "children": [],
                     },
@@ -73,12 +75,14 @@ def make_default_data() -> dict[str, Any]:
                         "id": "lights",
                         "name": "Lighting",
                         "visible": True,
+                        "locked": False,
                         "pos": [0.0, 0.0, 0.0],
                         "children": [
                             {
                                 "id": "key",
                                 "name": "Key Light",
                                 "visible": True,
+                                "locked": False,
                                 "pos": [4.0, -2.0, 5.0],
                                 "children": [],
                             },
@@ -86,6 +90,7 @@ def make_default_data() -> dict[str, Any]:
                                 "id": "rim",
                                 "name": "Rim Light",
                                 "visible": True,
+                                "locked": False,
                                 "pos": [-3.5, 4.0, 3.0],
                                 "children": [],
                             },
@@ -95,12 +100,14 @@ def make_default_data() -> dict[str, Any]:
                         "id": "assets",
                         "name": "Assets",
                         "visible": True,
+                        "locked": False,
                         "pos": [0.0, 0.0, 0.0],
                         "children": [
                             {
                                 "id": "hero",
                                 "name": "Hero Mesh",
                                 "visible": True,
+                                "locked": False,
                                 "pos": [0.0, 0.0, 1.0],
                                 "children": [],
                             },
@@ -108,6 +115,7 @@ def make_default_data() -> dict[str, Any]:
                                 "id": "floor",
                                 "name": "Floor Plane",
                                 "visible": True,
+                                "locked": True,
                                 "pos": [0.0, 0.0, 0.0],
                                 "children": [],
                             },
@@ -115,6 +123,7 @@ def make_default_data() -> dict[str, Any]:
                                 "id": "card",
                                 "name": "Texture Card",
                                 "visible": True,
+                                "locked": False,
                                 "pos": [2.0, 1.5, 0.5],
                                 "children": [],
                             },
@@ -167,6 +176,7 @@ def main() -> None:
             "id": nid,
             "name": f"New Item {app_data['next_id'] - 1}",
             "visible": True,
+            "locked": False,
             "pos": [0.0, 0.0, 0.0],
             "children": [],
         })
@@ -244,9 +254,28 @@ def main() -> None:
                 sel_id = str(app_data["selected_id"])
                 sel = _find_node(app_data["tree"], sel_id)
                 if sel is not None:
-                    p.prop(sel, "name", label="Name")
-                    p.prop(sel, "pos", label="Position", step=0.1)
-                    p.prop(sel, "visible", label="Visible", widget="checkbox")
+                    sel.setdefault("locked", False)
+                    p.prop(
+                        sel, "locked", label="Lock Item", widget="checkbox",
+                    )
+                    fields = p.column()
+                    fields.enabled = not sel["locked"]
+                    fields.prop(sel, "name", label="Name")
+                    fields.prop(sel, "pos", label="Position", step=0.1)
+                    fields.prop(
+                        sel, "visible", label="Visible", widget="checkbox",
+                    )
+                    can_reset = (
+                        not sel["locked"]
+                        and any(float(v) != 0.0 for v in sel["pos"])
+                    )
+                    if p.button("Reset Position", enabled=can_reset):
+                        sel["pos"] = [0.0, 0.0, 0.0]
+                        ui_state["status"] = (
+                            f"Reset position of {sel['name']}."
+                        )
+                    if not can_reset:
+                        p.tooltip("Unlock item or move it from (0, 0, 0)")
             elif tab == "Preview":
                 p.image(
                     get_preview_image(),

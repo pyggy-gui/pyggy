@@ -28,7 +28,8 @@ def handle_scrollbar_v(
     scroll_state[1] = max(0.0, min(max_scroll, scroll_state[1]))
 
     if (
-        max_scroll > 0.5
+        not ui.disabled
+        and max_scroll > 0.5
         and ui.scroll_dy != 0.0
         and ui.open_menu is None
         and (ui.open_popup is None or ui.in_overlay)

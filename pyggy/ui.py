@@ -133,6 +133,7 @@ class UiContext:
         self.current_clip_rect: Rect | None = None
         self.layer_offset = 0
         self.in_overlay = False
+        self.disabled = False
 
         # Tooltip state (event-driven one-shot timer, 0% idle CPU)
         self.tooltip_hover_id: Any = None
@@ -281,8 +282,15 @@ class UiContext:
         x, y, w, h = rect
         return x <= mx <= x + w and y <= my <= y + h
 
-    def hit_test(self, rect: Rect, widget_id: Any = None) -> bool:
+    def hit_test(
+        self,
+        rect: Rect,
+        widget_id: Any = None,
+        allow_disabled: bool = False,
+    ) -> bool:
         """Test pointer hover against rect, respecting overlays & clipping."""
+        if self.disabled and not allow_disabled:
+            return False
         if self.open_menu is not None:
             kind = self.open_menu["kind"]
             is_dd_btn = (
@@ -521,6 +529,8 @@ class UiContext:
         self._next_rect_clips = {}
         self.layer_offset = 0
         self.in_overlay = False
+        self.disabled = False
+        self.cache.alpha_scale = 1.0
         self.current_clip = None
         self.current_clip_rect = None
 

@@ -387,6 +387,18 @@ def _delete_entry(entry: dict[str, Any]) -> None:
         obj.delete()
 
 
+def _scale_color(color: Color, alpha_scale: float) -> Color:
+    """Scale a color's alpha channel when rendering disabled widgets."""
+    if alpha_scale >= 0.999:
+        return color
+    return (
+        color[0],
+        color[1],
+        color[2],
+        max(0, min(255, int(round(color[3] * alpha_scale)))),
+    )
+
+
 class PrimitiveCache:
     """Dirty-checked cache of Pyglet 2.x SDF shapes, labels, and editors."""
 
@@ -394,6 +406,7 @@ class PrimitiveCache:
         self.batch = batch
         self.entries: dict[Any, dict[str, Any]] = {}
         self.used_keys: set[Any] = set()
+        self.alpha_scale: float = 1.0
         self.groups: dict[tuple[int, graphics.Group | None], graphics.Group]
         self.groups = {}
         self._scissor_groups: dict[Any, ScissorGroup] = {}
@@ -580,6 +593,8 @@ class PrimitiveCache:
     ) -> Any:
         """Create or dirty-update a 4-vertex SDF rounded box in the Batch."""
         self.used_keys.add(key)
+        color = _scale_color(color, self.alpha_scale)
+        border_color = _scale_color(border_color, self.alpha_scale)
         group = self._get_shader_group("box", order, parent)
         entry = self.entries.get(key)
         _, _, w, h = gl_rect
@@ -659,6 +674,7 @@ class PrimitiveCache:
     ) -> Any:
         """Create or dirty-update a crisp anti-aliased SDF chevron."""
         self.used_keys.add(key)
+        color = _scale_color(color, self.alpha_scale)
         group = self._get_shader_group("chevron", order, parent)
         geom_key = (cx, cy, size, direction, thickness)
         entry = self.entries.get(key)
@@ -726,6 +742,7 @@ class PrimitiveCache:
     ) -> shapes.Line:
         """Create or dirty-update a Pyglet 2.x shapes.Line."""
         self.used_keys.add(key)
+        color = _scale_color(color, self.alpha_scale)
         group = self.get_group(order, parent)
         geom = (x1, y1, x2, y2, thickness)
         entry = self.entries.get(key)
@@ -783,6 +800,7 @@ class PrimitiveCache:
         if len(points) < 2:
             return None
         self.used_keys.add(key)
+        color = _scale_color(color, self.alpha_scale)
         group = self._get_shader_group("poly", order, parent)
         pts_key = (tuple(points), thickness)
         vert_count = (len(points) - 1) * 4
@@ -862,6 +880,8 @@ class PrimitiveCache:
         if img is None:
             return None
         self.used_keys.add(key)
+        if self.alpha_scale < 0.999:
+            opacity = max(0, min(255, int(round(opacity * self.alpha_scale))))
         gx, gy, w, h = gl_rect
         img_w = max(1.0, float(img.width))
         img_h = max(1.0, float(img.height))
@@ -926,6 +946,7 @@ class PrimitiveCache:
     ) -> text.Label:
         """Create or dirty-update a Pyglet text.Label."""
         self.used_keys.add(key)
+        color = _scale_color(color, self.alpha_scale)
         group = self.get_group(order, parent)
         entry = self.entries.get(key)
         if entry is None:
@@ -999,10 +1020,11 @@ class PrimitiveCache:
         int_w = max(1, int(w))
         int_h = max(1, int(h))
         geom = (gx, gy, int_w, int_h)
+        text_col = _scale_color(theme["text"], self.alpha_scale)
         style_key = (
             theme["font_name"],
             theme["font_size"],
-            theme["text"],
+            text_col,
             theme["selection_bg"],
             theme["selection_text"],
             theme["caret"],
@@ -1015,7 +1037,7 @@ class PrimitiveCache:
             doc.set_style(0, 0, {
                 "font_name": theme["font_name"],
                 "font_size": theme["font_size"],
-                "color": theme["text"],
+                "color": text_col,
             })
             txt_layout = pyglet.text.layout.IncrementalTextLayout(
                 doc,
@@ -1074,7 +1096,7 @@ class PrimitiveCache:
             bundle["doc"].set_style(0, len(bundle["doc"].text), {
                 "font_name": theme["font_name"],
                 "font_size": theme["font_size"],
-                "color": theme["text"],
+                "color": text_col,
             })
             txt_layout.selection_background_color = theme["selection_bg"]
             txt_layout.selection_color = theme["selection_text"]

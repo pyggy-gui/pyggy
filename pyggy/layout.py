@@ -252,6 +252,31 @@ def solve_node(
     ui: Any,
 ) -> float:
     """Resolve Top-Left geometry for node, store ui.rects, and render."""
+    if not node.get("enabled", True) and not ui.disabled:
+        prev_disabled = ui.disabled
+        prev_alpha = getattr(ui.cache, "alpha_scale", 1.0)
+        ui.disabled = True
+        ui.cache.alpha_scale = float(ui.theme["disabled_alpha"])
+        try:
+            return _solve_node_inner(
+                node, x, y, w, corner_mask, box_depth, ui,
+            )
+        finally:
+            ui.disabled = prev_disabled
+            ui.cache.alpha_scale = prev_alpha
+    return _solve_node_inner(node, x, y, w, corner_mask, box_depth, ui)
+
+
+def _solve_node_inner(
+    node: dict[str, Any],
+    x: float,
+    y: float,
+    w: float,
+    corner_mask: CornerMask,
+    box_depth: int,
+    ui: Any,
+) -> float:
+    """Inner solver for solve_node."""
     theme = ui.theme
     r = float(theme["corner_radius"])
     kind = node["kind"]
@@ -299,9 +324,22 @@ def solve_node(
             iw = float(child["width"])
             irect = (cx, by, iw, bh)
             ui.store_rect(child["id"], irect)
-            overlays.render_menu_bar_item(
-                ui, child["id"], irect, child["title"],
-            )
+            if not child.get("enabled", True) and not ui.disabled:
+                prev_d = ui.disabled
+                prev_a = getattr(ui.cache, "alpha_scale", 1.0)
+                ui.disabled = True
+                ui.cache.alpha_scale = float(ui.theme["disabled_alpha"])
+                try:
+                    overlays.render_menu_bar_item(
+                        ui, child["id"], irect, child["title"],
+                    )
+                finally:
+                    ui.disabled = prev_d
+                    ui.cache.alpha_scale = prev_a
+            else:
+                overlays.render_menu_bar_item(
+                    ui, child["id"], irect, child["title"],
+                )
             cx += iw + 2.0
         return bh if not full else max(0.0, bh - y)
 
@@ -423,21 +461,37 @@ class Layout:
         suppressed: bool = False,
         parent: "Layout | None" = None,
         in_overlay: bool = False,
+        enabled: bool = True,
     ) -> None:
         self.ui = ui
         self._node: dict[str, Any] = node if node is not None else {}
         self._suppressed = suppressed
         self._parent = parent
         self._in_overlay = in_overlay
+        self._enabled = bool(enabled)
         self._last_widget_id: Any = None
+        self._last_widget_enabled = True
         self._with_depth = 0
+
+    @property
+    def enabled(self) -> bool:
+        """Whether widgets inside this container accept user interaction."""
+        return self._enabled
+
+    @enabled.setter
+    def enabled(self, value: bool) -> None:
+        self._enabled = bool(value)
+        if self._node:
+            self._node["enabled"] = self._enabled
 
     def reset(self, width: float, height: float) -> None:
         """Create a fresh root column node for a new frame."""
         pad = float(self.ui.theme["padding"])
         self._suppressed = False
         self._in_overlay = False
+        self._enabled = True
         self._last_widget_id = None
+        self._last_widget_enabled = True
         self._with_depth = 0
         self.ui._with_stack.clear()
         self._node = {
@@ -449,6 +503,7 @@ class Layout:
             "h": max(1.0, height - 2.0 * pad),
             "spacing": float(self.ui.theme["spacing"]),
             "align": False,
+            "enabled": True,
             "child_index": 0,
             "children": [],
         }
@@ -509,6 +564,17 @@ class Layout:
             return -float(self.ui.theme["border_width"])
         return float(self.ui.theme["spacing"])
 
+    def _is_enabled(self, target: "Layout", explicit: bool = True) -> bool:
+        """Return True if explicit and every ancestor layout is enabled."""
+        if not explicit:
+            return False
+        cur: Layout | None = target
+        while cur is not None:
+            if not cur._enabled:
+                return False
+            cur = cur._parent
+        return True
+
     def _run_in_target_context(self, target: "Layout", fn: Callable[[], Any]):
         """Run interaction callback with ui.in_overlay matching target."""
         prev = self.ui.in_overlay
@@ -527,6 +593,7 @@ class Layout:
         scrollable: bool = False,
         border: bool = True,
         padding: float | None = None,
+        enabled: bool = True,
     ) -> "Layout":
         """Create a clipped, optionally scrollable container (flat or with)."""
         target = self._target()
@@ -534,6 +601,7 @@ class Layout:
             return self._suppressed_child(target)
         cid = self._next_id(target, "frame")
         is_abs = x is not None or y is not None
+        is_en = self._is_enabled(target, enabled)
         pad = (
             float(self.ui.theme["padding"])
             if padding is None
@@ -551,13 +619,19 @@ class Layout:
             "border": border,
             "padding": pad,
             "spacing": float(self.ui.theme["spacing"]),
+            "enabled": is_en,
             "child_index": 0,
             "children": [],
         }
         target._node["children"].append(node)
         target._last_widget_id = cid
+        target._last_widget_enabled = is_en
         return Layout(
-            self.ui, node, parent=target, in_overlay=target._in_overlay,
+            self.ui,
+            node,
+            parent=target,
+            in_overlay=target._in_overlay,
+            enabled=is_en,
         )
 
     def scroll_area(
@@ -567,6 +641,7 @@ class Layout:
         width: float | None = None,
         height: float | None = None,
         padding: float | None = None,
+        enabled: bool = True,
     ) -> "Layout":
         """Direct alias to frame(scrollable=True, border=False)."""
         return self.frame(
@@ -577,6 +652,7 @@ class Layout:
             scrollable=True,
             border=False,
             padding=padding,
+            enabled=enabled,
         )
 
     def canvas(
@@ -639,12 +715,14 @@ class Layout:
         self,
         height: float | None = None,
         full_width: bool | None = None,
+        enabled: bool = True,
     ) -> "Layout":
         """Create a horizontal top menu bar container (use ``.menu()``)."""
         target = self._target()
         if target._suppressed:
             return self._suppressed_child(target)
         cid = self._next_id(target, "menu_bar")
+        is_en = self._is_enabled(target, enabled)
         bh = (
             float(self.ui.theme["panel_header_height"]) + 2.0
             if height is None
@@ -660,19 +738,26 @@ class Layout:
             "id": cid,
             "height": bh,
             "full_width": is_full,
+            "enabled": is_en,
             "child_index": 0,
             "children": [],
         }
         target._node["children"].append(node)
         target._last_widget_id = cid
+        target._last_widget_enabled = is_en
         return Layout(
-            self.ui, node, parent=target, in_overlay=target._in_overlay,
+            self.ui,
+            node,
+            parent=target,
+            in_overlay=target._in_overlay,
+            enabled=is_en,
         )
 
     def menu(
         self,
         title: str,
         items: list[Any] | tuple[Any, ...],
+        enabled: bool = True,
     ) -> Any:
         """Add a top-level dropdown menu inside a menu_bar."""
         target = self._target()
@@ -681,6 +766,7 @@ class Layout:
         bar_id = target._node["id"]
         item_id = (bar_id, "menu", target._node["child_index"], title)
         target._node["child_index"] += 1
+        is_en = self._is_enabled(target, enabled)
         norm = widgets.normalize_items(items)
         width = max(44.0, len(title) * 7.5 + 20.0)
         target._node["children"].append({
@@ -688,8 +774,12 @@ class Layout:
             "id": item_id,
             "title": title,
             "width": width,
+            "enabled": is_en,
         })
         target._last_widget_id = item_id
+        target._last_widget_enabled = is_en
+        if not is_en:
+            return None
         return self._run_in_target_context(
             target,
             lambda: overlays.interact_menu_bar_item(
@@ -703,24 +793,29 @@ class Layout:
         key: str,
         items: list[Any] | tuple[Any, ...],
         height: float | None = None,
+        enabled: bool = True,
     ) -> Any:
         """Display a horizontal tab bar bound to data[key] and return value."""
         target = self._target()
         if target._suppressed:
             return prop.get_prop(data, key)
         wid = self._next_id(target, "tabs", id(data), key)
+        is_en = self._is_enabled(target, enabled)
         norm = widgets.normalize_items(items)
         h = (
             float(self.ui.theme["row_height"]) + 2.0
             if height is None
             else float(height)
         )
-        current = self._run_in_target_context(
-            target,
-            lambda: overlays.interact_tabs(
-                self.ui, wid, self.ui.rects.get(wid), data, key, norm,
-            ),
-        )
+        if is_en:
+            current = self._run_in_target_context(
+                target,
+                lambda: overlays.interact_tabs(
+                    self.ui, wid, self.ui.rects.get(wid), data, key, norm,
+                ),
+            )
+        else:
+            current = prop.get_prop(data, key)
         self._add_leaf(
             target,
             wid,
@@ -728,6 +823,7 @@ class Layout:
             lambda rect, _rad: overlays.render_tabs(
                 self.ui, wid, rect, data, key, norm,
             ),
+            enabled=is_en,
         )
         return current
 
@@ -741,26 +837,32 @@ class Layout:
         label_key: str = "name",
         children_key: str = "children",
         default_open: bool = True,
+        enabled: bool = True,
     ) -> bool:
         """Display a Blender Outliner-style collapsible tree view."""
         target = self._target()
         if target._suppressed:
             return False
         wid = self._next_id(target, "tree", id(data), active_id_key)
-        changed = self._run_in_target_context(
-            target,
-            lambda: overlays.interact_tree_view(
-                self.ui,
-                wid,
-                self.ui.rects.get(wid),
-                nodes,
-                data,
-                active_id_key,
-                id_key=id_key,
-                label_key=label_key,
-                children_key=children_key,
-                default_open=default_open,
-            ),
+        is_en = self._is_enabled(target, enabled)
+        changed = (
+            self._run_in_target_context(
+                target,
+                lambda: overlays.interact_tree_view(
+                    self.ui,
+                    wid,
+                    self.ui.rects.get(wid),
+                    nodes,
+                    data,
+                    active_id_key,
+                    id_key=id_key,
+                    label_key=label_key,
+                    children_key=children_key,
+                    default_open=default_open,
+                ),
+            )
+            if is_en
+            else False
         )
         self._add_leaf(
             target,
@@ -779,6 +881,7 @@ class Layout:
                 default_open=default_open,
                 radii=rad,
             ),
+            enabled=is_en,
         )
         return changed
 
@@ -789,12 +892,14 @@ class Layout:
         fit: str = "contain",
         border: bool = True,
         opacity: int = 255,
+        enabled: bool = True,
     ) -> None:
         """Display a cached image/texture (file path or Pyglet image)."""
         target = self._target()
         if target._suppressed:
             return
         wid = self._next_id(target, "img")
+        is_en = self._is_enabled(target, enabled)
         self._add_leaf(
             target,
             wid,
@@ -809,29 +914,37 @@ class Layout:
                 opacity=opacity,
                 radii=rad,
             ),
+            enabled=is_en,
         )
 
     def column(
         self,
         spacing: float | None = None,
         align: bool = False,
+        enabled: bool = True,
     ) -> "Layout":
         """Create a vertical sub-layout (flat or ``with``)."""
         target = self._target()
         if target._suppressed:
             return self._suppressed_child(target)
         cid = self._next_id(target, "col")
+        is_en = self._is_enabled(target, enabled)
         node = {
             "kind": "column",
             "id": cid,
             "spacing": self._resolve_gap(spacing, align),
             "align": align,
+            "enabled": is_en,
             "child_index": 0,
             "children": [],
         }
         target._node["children"].append(node)
         return Layout(
-            self.ui, node, parent=target, in_overlay=target._in_overlay,
+            self.ui,
+            node,
+            parent=target,
+            in_overlay=target._in_overlay,
+            enabled=is_en,
         )
 
     def row(
@@ -839,24 +952,31 @@ class Layout:
         spacing: float | None = None,
         columns: int | None = None,
         align: bool = False,
+        enabled: bool = True,
     ) -> "Layout":
         """Create a horizontal equal-width sub-layout (flat or ``with``)."""
         target = self._target()
         if target._suppressed:
             return self._suppressed_child(target)
         cid = self._next_id(target, "row")
+        is_en = self._is_enabled(target, enabled)
         node = {
             "kind": "row",
             "id": cid,
             "spacing": self._resolve_gap(spacing, align),
             "columns": columns,
             "align": align,
+            "enabled": is_en,
             "child_index": 0,
             "children": [],
         }
         target._node["children"].append(node)
         return Layout(
-            self.ui, node, parent=target, in_overlay=target._in_overlay,
+            self.ui,
+            node,
+            parent=target,
+            in_overlay=target._in_overlay,
+            enabled=is_en,
         )
 
     def split(
@@ -864,32 +984,44 @@ class Layout:
         factor: float = 0.4,
         spacing: float | None = None,
         align: bool = False,
+        enabled: bool = True,
     ) -> "Layout":
         """Create a two-column split sub-layout (flat or ``with``)."""
         target = self._target()
         if target._suppressed:
             return self._suppressed_child(target)
         cid = self._next_id(target, "split")
+        is_en = self._is_enabled(target, enabled)
         node = {
             "kind": "split",
             "id": cid,
             "factor": max(0.05, min(0.95, float(factor))),
             "spacing": self._resolve_gap(spacing, align),
             "align": align,
+            "enabled": is_en,
             "child_index": 0,
             "children": [],
         }
         target._node["children"].append(node)
         return Layout(
-            self.ui, node, parent=target, in_overlay=target._in_overlay,
+            self.ui,
+            node,
+            parent=target,
+            in_overlay=target._in_overlay,
+            enabled=is_en,
         )
 
-    def box(self, padding: float | None = None) -> "Layout":
+    def box(
+        self,
+        padding: float | None = None,
+        enabled: bool = True,
+    ) -> "Layout":
         """Create a bordered rounded group box sub-layout."""
         target = self._target()
         if target._suppressed:
             return self._suppressed_child(target)
         cid = self._next_id(target, "box")
+        is_en = self._is_enabled(target, enabled)
         pad = (
             float(self.ui.theme["box_padding"])
             if padding is None
@@ -900,30 +1032,41 @@ class Layout:
             "id": cid,
             "padding": pad,
             "spacing": float(self.ui.theme["spacing"]),
+            "enabled": is_en,
             "child_index": 0,
             "children": [],
         }
         target._node["children"].append(node)
         return Layout(
-            self.ui, node, parent=target, in_overlay=target._in_overlay,
+            self.ui,
+            node,
+            parent=target,
+            in_overlay=target._in_overlay,
+            enabled=is_en,
         )
 
     def panel(
         self,
         title: str,
         default_open: bool = True,
+        enabled: bool = True,
     ) -> "Layout":
         """Create a collapsible panel; truthy when open, falsy when closed."""
         target = self._target()
         if target._suppressed:
             return self._suppressed_child(target)
         cid = self._next_id(target, "panel", title)
+        is_en = self._is_enabled(target, enabled)
         is_open = self.ui.get_panel_open(cid, default_open)
-        clicked = self._run_in_target_context(
-            target,
-            lambda: widgets.interact_click(
-                self.ui, cid, self.ui.rects.get(cid),
-            ),
+        clicked = (
+            self._run_in_target_context(
+                target,
+                lambda: widgets.interact_click(
+                    self.ui, cid, self.ui.rects.get(cid),
+                ),
+            )
+            if is_en
+            else False
         )
         if clicked:
             is_open = not is_open
@@ -934,17 +1077,20 @@ class Layout:
             "title": title,
             "is_open": is_open,
             "spacing": float(self.ui.theme["spacing"]),
+            "enabled": is_en,
             "child_index": 0,
             "children": [],
         }
         target._node["children"].append(node)
         target._last_widget_id = cid
+        target._last_widget_enabled = is_en
         return Layout(
             self.ui,
             node,
             suppressed=not is_open,
             parent=target,
             in_overlay=target._in_overlay,
+            enabled=is_en,
         )
 
     def open_popup(
@@ -990,7 +1136,12 @@ class Layout:
         mid = menu_id if menu_id is not None else (anchor_id, "ctx")
         norm = widgets.normalize_items(items)
 
-        if self.ui.right_pressed and anchor_id is not None:
+        if (
+            self.ui.right_pressed
+            and anchor_id is not None
+            and target._last_widget_enabled
+            and self._is_enabled(target)
+        ):
             rect = self.ui.rects.get(anchor_id)
             if rect is not None and self._run_in_target_context(
                 target, lambda: self.ui.hit_test(rect, anchor_id),
@@ -1010,7 +1161,8 @@ class Layout:
         if rect is None:
             return
         hovered = self._run_in_target_context(
-            target, lambda: self.ui.hit_test(rect, anchor_id),
+            target,
+            lambda: self.ui.hit_test(rect, anchor_id, allow_disabled=True),
         )
         if hovered:
             self.ui.register_tooltip(anchor_id, text)
@@ -1021,14 +1173,17 @@ class Layout:
         wid: Any,
         height: float,
         render_fn: Any,
+        enabled: bool = True,
     ) -> None:
         target._node["children"].append({
             "kind": "leaf",
             "id": wid,
             "height": height,
             "render": render_fn,
+            "enabled": enabled,
         })
         target._last_widget_id = wid
+        target._last_widget_enabled = enabled
 
     def separator(
         self,
@@ -1060,12 +1215,14 @@ class Layout:
         align: str = "left",
         height: float | None = None,
         muted: bool = False,
+        enabled: bool = True,
     ) -> None:
         """Display a non-interactive text label."""
         target = self._target()
         if target._suppressed:
             return
         wid = self._next_id(target, "label")
+        is_en = self._is_enabled(target, enabled)
         h = (
             float(self.ui.theme["row_height"])
             if height is None
@@ -1082,24 +1239,34 @@ class Layout:
                 self.ui, wid, rect, text, align=align, color=col,
             )
 
-        self._add_leaf(target, wid, h, render)
+        self._add_leaf(target, wid, h, render, enabled=is_en)
 
-    def button(self, text: str, height: float | None = None) -> bool:
+    def button(
+        self,
+        text: str,
+        height: float | None = None,
+        enabled: bool = True,
+    ) -> bool:
         """Display a push button and return True when clicked."""
         target = self._target()
         if target._suppressed:
             return False
         wid = self._next_id(target, "btn", text)
+        is_en = self._is_enabled(target, enabled)
         h = (
             float(self.ui.theme["row_height"])
             if height is None
             else float(height)
         )
-        clicked = self._run_in_target_context(
-            target,
-            lambda: widgets.interact_click(
-                self.ui, wid, self.ui.rects.get(wid),
-            ),
+        clicked = (
+            self._run_in_target_context(
+                target,
+                lambda: widgets.interact_click(
+                    self.ui, wid, self.ui.rects.get(wid),
+                ),
+            )
+            if is_en
+            else False
         )
         self._add_leaf(
             target,
@@ -1108,6 +1275,7 @@ class Layout:
             lambda rect, rad: widgets.render_button(
                 self.ui, wid, rect, text, radii=rad,
             ),
+            enabled=is_en,
         )
         return clicked
 
@@ -1116,12 +1284,14 @@ class Layout:
         value: float,
         text: str | None = None,
         height: float | None = None,
+        enabled: bool = True,
     ) -> None:
         """Display a read-only progress bar for values in [0.0, 1.0]."""
         target = self._target()
         if target._suppressed:
             return
         wid = self._next_id(target, "prog")
+        is_en = self._is_enabled(target, enabled)
         h = (
             float(self.ui.theme["row_height"])
             if height is None
@@ -1134,6 +1304,7 @@ class Layout:
             lambda rect, rad: widgets.draw_progress_bar(
                 self.ui, wid, rect, value, text=text, radii=rad,
             ),
+            enabled=is_en,
         )
 
     def list_view(
@@ -1143,22 +1314,28 @@ class Layout:
         active_index_key: str,
         height: float = 140.0,
         label_fn: Callable[[Any], str] | None = None,
+        enabled: bool = True,
     ) -> bool:
         """Display a Blender UIList-style scrollable selectable list."""
         target = self._target()
         if target._suppressed:
             return False
         wid = self._next_id(target, "list", id(data), active_index_key)
-        changed = self._run_in_target_context(
-            target,
-            lambda: overlays.interact_list_view(
-                self.ui,
-                wid,
-                self.ui.rects.get(wid),
-                items,
-                data,
-                active_index_key,
-            ),
+        is_en = self._is_enabled(target, enabled)
+        changed = (
+            self._run_in_target_context(
+                target,
+                lambda: overlays.interact_list_view(
+                    self.ui,
+                    wid,
+                    self.ui.rects.get(wid),
+                    items,
+                    data,
+                    active_index_key,
+                ),
+            )
+            if is_en
+            else False
         )
         self._add_leaf(
             target,
@@ -1174,6 +1351,7 @@ class Layout:
                 label_fn=label_fn,
                 radii=rad,
             ),
+            enabled=is_en,
         )
         return changed
 
@@ -1190,6 +1368,7 @@ class Layout:
         items: list[Any] | tuple[Any, ...] | None = None,
         expand: bool = False,
         height: float | None = None,
+        enabled: bool = True,
     ) -> bool:
         """Bind a data property directly to an interactive widget."""
         target = self._target()
@@ -1197,6 +1376,7 @@ class Layout:
             return False
         owner_id = getattr(data, "prop_id", id(data))
         wid = self._next_id(target, "prop", owner_id, key)
+        is_en = self._is_enabled(target, enabled)
         value = prop.get_prop(data, key)
         kind = prop.resolve_widget(value, widget)
         lbl = prop.default_label(key) if label is None else label
@@ -1205,11 +1385,15 @@ class Layout:
         prev_rect = self.ui.rects.get(wid)
 
         if kind in ("toggle", "checkbox"):
-            changed = self._run_in_target_context(
-                target,
-                lambda: widgets.interact_prop_bool(
-                    self.ui, wid, prev_rect, data, key,
-                ),
+            changed = (
+                self._run_in_target_context(
+                    target,
+                    lambda: widgets.interact_prop_bool(
+                        self.ui, wid, prev_rect, data, key,
+                    ),
+                )
+                if is_en
+                else False
             )
             self._add_leaf(
                 target,
@@ -1218,6 +1402,7 @@ class Layout:
                 lambda rect, rad: widgets.render_prop_bool(
                     self.ui, wid, rect, data, key, lbl, kind, radii=rad,
                 ),
+                enabled=is_en,
             )
             return changed
 
@@ -1229,8 +1414,9 @@ class Layout:
                 lambda rect, rad: widgets.render_prop_str(
                     self.ui, wid, rect, data, key, lbl, radii=rad,
                 ),
+                enabled=is_en,
             )
-            return self.ui.was_modified(wid)
+            return self.ui.was_modified(wid) if is_en else False
 
         if kind == "text_area":
             ta_h = 110.0 if height is None else float(height)
@@ -1241,8 +1427,9 @@ class Layout:
                 lambda rect, rad: widgets.render_prop_text_area(
                     self.ui, wid, rect, data, key, lbl, radii=rad,
                 ),
+                enabled=is_en,
             )
-            return self.ui.was_modified(wid)
+            return self.ui.was_modified(wid) if is_en else False
 
         if kind in ("int", "float", "slider"):
             is_int = isinstance(value, int) and not isinstance(value, bool)
@@ -1250,12 +1437,16 @@ class Layout:
                 is_int = True
             elif kind == "float":
                 is_int = False
-            changed = self._run_in_target_context(
-                target,
-                lambda: widgets.interact_prop_number(
-                    self.ui, wid, prev_rect, data, key, is_int, kind,
-                    min_val, max_val, step, precision,
-                ),
+            changed = (
+                self._run_in_target_context(
+                    target,
+                    lambda: widgets.interact_prop_number(
+                        self.ui, wid, prev_rect, data, key, is_int, kind,
+                        min_val, max_val, step, precision,
+                    ),
+                )
+                if is_en
+                else False
             )
             self._add_leaf(
                 target,
@@ -1266,16 +1457,21 @@ class Layout:
                     min_val=min_val, max_val=max_val, precision=precision,
                     radii=rad,
                 ),
+                enabled=is_en,
             )
             return changed
 
         if kind == "vec":
-            changed = self._run_in_target_context(
-                target,
-                lambda: widgets.interact_prop_vec(
-                    self.ui, wid, prev_rect, data, key, lbl,
-                    min_val, max_val, step, precision,
-                ),
+            changed = (
+                self._run_in_target_context(
+                    target,
+                    lambda: widgets.interact_prop_vec(
+                        self.ui, wid, prev_rect, data, key, lbl,
+                        min_val, max_val, step, precision,
+                    ),
+                )
+                if is_en
+                else False
             )
             self._add_leaf(
                 target,
@@ -1286,6 +1482,7 @@ class Layout:
                     min_val=min_val, max_val=max_val, precision=precision,
                     radii=rad,
                 ),
+                enabled=is_en,
             )
             return changed
 
@@ -1297,11 +1494,15 @@ class Layout:
                 if expand
                 else row_h
             )
-            changed = self._run_in_target_context(
-                target,
-                lambda: widgets.interact_prop_color(
-                    self.ui, wid, prev_rect, data, key, lbl, expand,
-                ),
+            changed = (
+                self._run_in_target_context(
+                    target,
+                    lambda: widgets.interact_prop_color(
+                        self.ui, wid, prev_rect, data, key, lbl, expand,
+                    ),
+                )
+                if is_en
+                else False
             )
             self._add_leaf(
                 target,
@@ -1311,20 +1512,27 @@ class Layout:
                     self.ui, wid, rect, data, key, lbl,
                     expand=expand, radii=rad,
                 ),
+                enabled=is_en,
             )
-            if not expand:
+            if not expand and is_en:
                 pop = self.popup((wid, "color_pop"), width=210.0)
                 if pop:
                     widgets.build_color_popup(pop, data, key)
+            elif not expand and self.ui.is_popup_open((wid, "color_pop")):
+                self.ui.close_popup()
             return changed
 
         if kind == "enum":
-            changed = self._run_in_target_context(
-                target,
-                lambda: widgets.interact_prop_enum(
-                    self.ui, wid, prev_rect, data, key, lbl, items,
-                    expand=expand,
-                ),
+            changed = (
+                self._run_in_target_context(
+                    target,
+                    lambda: widgets.interact_prop_enum(
+                        self.ui, wid, prev_rect, data, key, lbl, items,
+                        expand=expand,
+                    ),
+                )
+                if is_en
+                else False
             )
             self._add_leaf(
                 target,
@@ -1334,6 +1542,7 @@ class Layout:
                     self.ui, wid, rect, data, key, lbl, items,
                     expand=expand, radii=rad,
                 ),
+                enabled=is_en,
             )
             return changed
 
