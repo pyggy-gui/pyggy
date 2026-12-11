@@ -1,19 +1,32 @@
 """Geometry layout layer (layout): pure Top-Left (0, 0) single-pass tree.
 
 Supports both flat Blender-style sub-layouts (``col = layout.column();
-col.prop(...)``) and optional ``with`` blocks (``with layout.row(): ...``)
-without OpenGL dependencies.
+col.prop(...)``) and optional ``with`` blocks (``with layout.frame(...):``).
 """
 
+from collections.abc import Callable
 from typing import Any
 
-from pyggy import prop, widgets
+from pyggy import graphics, overlays, prop, widgets
 
 Rect = tuple[float, float, float, float]
 CornerMask = tuple[bool, bool, bool, bool]
 Radii = tuple[float, float, float, float]
 
 _ALL_CORNERS: CornerMask = (True, True, True, True)
+
+
+def _intersect_rects(a: Rect | None, b: Rect | None) -> Rect | None:
+    """Return the intersection of two optional Top-Left rectangles."""
+    if a is None:
+        return b
+    if b is None:
+        return a
+    x0 = max(a[0], b[0])
+    y0 = max(a[1], b[1])
+    x1 = min(a[0] + a[2], b[0] + b[2])
+    y1 = min(a[1] + a[3], b[1] + b[3])
+    return (x0, y0, max(0.0, x1 - x0), max(0.0, y1 - y0))
 
 
 def _child_mask(
@@ -66,15 +79,169 @@ def _solve_children_column(
     ui: Any,
 ) -> float:
     """Lay out children vertically and return their combined height."""
-    total = len(children)
-    if total == 0:
-        return 0.0
+    flow = [c for c in children if not c.get("absolute")]
+    absolute = [c for c in children if c.get("absolute")]
+    total = len(flow)
     cy = y
-    for idx, child in enumerate(children):
+    for idx, child in enumerate(flow):
         mask = _child_mask(corner_mask, align, False, idx, total)
         ch = solve_node(child, x, cy, w, mask, box_depth, ui)
         cy += ch + gap
-    return max(0.0, cy - gap - y)
+    for child in absolute:
+        solve_node(child, x, y, w, _ALL_CORNERS, 0, ui)
+    return max(0.0, cy - gap - y) if total > 0 else 0.0
+
+
+def _solve_frame(
+    node: dict[str, Any],
+    x: float,
+    y: float,
+    w: float,
+    corner_mask: CornerMask,
+    box_depth: int,
+    ui: Any,
+) -> float:
+    """Resolve a clipped, optionally scrollable frame or scroll_area."""
+    theme = ui.theme
+    pad = float(node["padding"])
+    r = float(theme["corner_radius"])
+    is_abs = node["absolute"]
+
+    fx = float(node["x"]) if is_abs else x
+    fy = float(node["y"]) if is_abs else y
+    if node["width"] is not None:
+        fw = float(node["width"])
+    elif is_abs:
+        fw = max(40.0, ui.win_width - fx - float(theme["padding"]))
+    else:
+        fw = w
+    if node["height"] is not None:
+        fh = float(node["height"])
+    elif is_abs:
+        fh = max(40.0, ui.win_height - fy - float(theme["padding"]))
+    else:
+        fh = 200.0
+
+    frame_rect = (fx, fy, fw, fh)
+    ui.rects[node["id"]] = frame_rect
+    ui.rect_clips[node["id"]] = ui.current_clip_rect
+
+    if node["border"]:
+        widgets.draw_box_bg(
+            ui,
+            node["id"],
+            frame_rect,
+            depth=box_depth,
+            bg_color=theme["frame_bg"],
+            radii=_mask_to_radii(corner_mask, r),
+        )
+
+    scrollable = node["scrollable"]
+    sb_reserve = (float(theme["scrollbar_width"]) + 6.0) if scrollable else 0.0
+    view_rect = (
+        fx + 1.0,
+        fy + 1.0,
+        max(1.0, fw - 2.0),
+        max(1.0, fh - 2.0),
+    )
+    scroll_state = ui.get_scroll(node["id"])
+    scroll_y = scroll_state[1] if scrollable else 0.0
+
+    # Push nested ScissorGroup and Top-Left clip rect
+    prev_clip = ui.current_clip
+    prev_clip_rect = ui.current_clip_rect
+    ui._frame_seq += 1
+    scissor_px = graphics.to_gl_scissor(
+        view_rect, ui.win_height, ui.pixel_ratio,
+    )
+    clip_order = ui.layer(graphics.LAYER_WIDGET + min(box_depth, 8))
+    clip_group = ui.cache.get_scissor(
+        (node["id"], "clip"),
+        scissor_px,
+        order=clip_order,
+        parent=prev_clip,
+    )
+    ui.current_clip = clip_group
+    ui.current_clip_rect = _intersect_rects(prev_clip_rect, view_rect)
+
+    inner_x = fx + pad
+    inner_y = fy + pad - scroll_y
+    inner_w = max(1.0, fw - 2.0 * pad - sb_reserve)
+    inner_h = _solve_children_column(
+        node["children"],
+        inner_x,
+        inner_y,
+        inner_w,
+        node["spacing"],
+        False,
+        _ALL_CORNERS,
+        0,
+        ui,
+    )
+
+    ui.current_clip = prev_clip
+    ui.current_clip_rect = prev_clip_rect
+
+    if scrollable:
+        total_content_h = inner_h + 2.0 * pad
+        overlays.handle_scrollbar_v(
+            ui, node["id"], view_rect, total_content_h, scroll_state,
+        )
+
+    return 0.0 if is_abs else fh
+
+
+def solve_popup(node: dict[str, Any], ui: Any) -> Rect:
+    """Resolve and render a floating popup panel on the overlay layer."""
+    theme = ui.theme
+    pad = float(theme["padding"])
+    r = float(theme["corner_radius"])
+    pw = float(node["width"])
+    px, py = node["pos"]
+
+    # Clamp initial X inside window; clamp Y after measuring height
+    px = max(4.0, min(px, ui.win_width - pw - 4.0))
+    py = max(4.0, min(py, ui.win_height - 40.0))
+
+    inner_h = _solve_children_column(
+        node["children"],
+        px + pad,
+        py + pad,
+        max(1.0, pw - 2.0 * pad),
+        node["spacing"],
+        False,
+        _ALL_CORNERS,
+        1,
+        ui,
+    )
+    total_h = inner_h + 2.0 * pad
+
+    # Re-position upwards if popup overflows bottom edge
+    if py + total_h > ui.win_height - 4.0:
+        py = max(4.0, ui.win_height - total_h - 4.0)
+        _solve_children_column(
+            node["children"],
+            px + pad,
+            py + pad,
+            max(1.0, pw - 2.0 * pad),
+            node["spacing"],
+            False,
+            _ALL_CORNERS,
+            1,
+            ui,
+        )
+
+    pop_rect = (px, py, pw, total_h)
+    widgets.draw_box_bg(
+        ui,
+        node["id"],
+        pop_rect,
+        depth=0,
+        bg_color=theme["overlay_bg"],
+        border_color=theme["overlay_border"],
+        radii=(r, r, r, r),
+    )
+    return pop_rect
 
 
 def solve_node(
@@ -95,8 +262,12 @@ def solve_node(
         h = node["height"]
         rect = (x, y, w, h)
         ui.rects[node["id"]] = rect
+        ui.rect_clips[node["id"]] = ui.current_clip_rect
         node["render"](rect, _mask_to_radii(corner_mask, r))
         return h
+
+    if kind == "frame":
+        return _solve_frame(node, x, y, w, corner_mask, box_depth, ui)
 
     if kind == "column":
         return _solve_children_column(
@@ -172,6 +343,7 @@ def solve_node(
         hdr_h = float(theme["panel_header_height"])
         hdr_rect = (x, y, w, hdr_h)
         ui.rects[node["id"]] = hdr_rect
+        ui.rect_clips[node["id"]] = ui.current_clip_rect
         is_open = node["is_open"]
         widgets.render_panel_header(
             ui, node["id"], hdr_rect, node["title"], is_open,
@@ -215,17 +387,22 @@ class Layout:
         node: dict[str, Any] | None = None,
         suppressed: bool = False,
         parent: "Layout | None" = None,
+        in_overlay: bool = False,
     ) -> None:
         self.ui = ui
         self._node: dict[str, Any] = node if node is not None else {}
         self._suppressed = suppressed
         self._parent = parent
+        self._in_overlay = in_overlay
+        self._last_widget_id: Any = None
         self._with_depth = 0
 
     def reset(self, width: float, height: float) -> None:
         """Create a fresh root column node for a new frame."""
         pad = float(self.ui.theme["padding"])
         self._suppressed = False
+        self._in_overlay = False
+        self._last_widget_id = None
         self._with_depth = 0
         self.ui._with_stack.clear()
         self._node = {
@@ -247,7 +424,7 @@ class Layout:
         solve_node(n, n["x"], n["y"], n["w"], _ALL_CORNERS, 0, self.ui)
 
     def __bool__(self) -> bool:
-        """False for collapsed panels so ``if p := layout.panel():`` works."""
+        """False for collapsed panels or closed popups."""
         return not self._suppressed
 
     def __enter__(self) -> "Layout":
@@ -287,6 +464,7 @@ class Layout:
             {"kind": "column", "id": (), "children": [], "child_index": 0},
             suppressed=True,
             parent=target,
+            in_overlay=target._in_overlay,
         )
 
     def _resolve_gap(self, spacing: float | None, align: bool) -> float:
@@ -295,6 +473,76 @@ class Layout:
         if align:
             return -float(self.ui.theme["border_width"])
         return float(self.ui.theme["spacing"])
+
+    def _run_in_target_context(self, target: "Layout", fn: Callable[[], Any]):
+        """Run interaction callback with ui.in_overlay matching target."""
+        prev = self.ui.in_overlay
+        self.ui.in_overlay = target._in_overlay
+        try:
+            return fn()
+        finally:
+            self.ui.in_overlay = prev
+
+    def frame(
+        self,
+        x: float | None = None,
+        y: float | None = None,
+        width: float | None = None,
+        height: float | None = None,
+        scrollable: bool = False,
+        border: bool = True,
+        padding: float | None = None,
+    ) -> "Layout":
+        """Create a clipped, optionally scrollable container (flat or with)."""
+        target = self._target()
+        if target._suppressed:
+            return self._suppressed_child(target)
+        cid = self._next_id(target, "frame")
+        is_abs = x is not None or y is not None
+        pad = (
+            float(self.ui.theme["padding"])
+            if padding is None
+            else float(padding)
+        )
+        node = {
+            "kind": "frame",
+            "id": cid,
+            "x": 0.0 if x is None else float(x),
+            "y": 0.0 if y is None else float(y),
+            "width": width,
+            "height": height,
+            "absolute": is_abs,
+            "scrollable": scrollable,
+            "border": border,
+            "padding": pad,
+            "spacing": float(self.ui.theme["spacing"]),
+            "child_index": 0,
+            "children": [],
+        }
+        target._node["children"].append(node)
+        target._last_widget_id = cid
+        return Layout(
+            self.ui, node, parent=target, in_overlay=target._in_overlay,
+        )
+
+    def scroll_area(
+        self,
+        x: float | None = None,
+        y: float | None = None,
+        width: float | None = None,
+        height: float | None = None,
+        padding: float | None = None,
+    ) -> "Layout":
+        """Direct alias to frame(scrollable=True, border=False)."""
+        return self.frame(
+            x=x,
+            y=y,
+            width=width,
+            height=height,
+            scrollable=True,
+            border=False,
+            padding=padding,
+        )
 
     def column(
         self,
@@ -315,7 +563,9 @@ class Layout:
             "children": [],
         }
         target._node["children"].append(node)
-        return Layout(self.ui, node, parent=target)
+        return Layout(
+            self.ui, node, parent=target, in_overlay=target._in_overlay,
+        )
 
     def row(
         self,
@@ -338,7 +588,9 @@ class Layout:
             "children": [],
         }
         target._node["children"].append(node)
-        return Layout(self.ui, node, parent=target)
+        return Layout(
+            self.ui, node, parent=target, in_overlay=target._in_overlay,
+        )
 
     def split(
         self,
@@ -361,7 +613,9 @@ class Layout:
             "children": [],
         }
         target._node["children"].append(node)
-        return Layout(self.ui, node, parent=target)
+        return Layout(
+            self.ui, node, parent=target, in_overlay=target._in_overlay,
+        )
 
     def box(self, padding: float | None = None) -> "Layout":
         """Create a bordered rounded group box sub-layout."""
@@ -383,7 +637,9 @@ class Layout:
             "children": [],
         }
         target._node["children"].append(node)
-        return Layout(self.ui, node, parent=target)
+        return Layout(
+            self.ui, node, parent=target, in_overlay=target._in_overlay,
+        )
 
     def panel(
         self,
@@ -396,7 +652,13 @@ class Layout:
             return self._suppressed_child(target)
         cid = self._next_id(target, "panel", title)
         is_open = self.ui.get_panel_open(cid, default_open)
-        if widgets.interact_click(self.ui, cid, self.ui.rects.get(cid)):
+        clicked = self._run_in_target_context(
+            target,
+            lambda: widgets.interact_click(
+                self.ui, cid, self.ui.rects.get(cid),
+            ),
+        )
+        if clicked:
             is_open = not is_open
             self.ui.panel_states[cid] = is_open
         node = {
@@ -409,7 +671,82 @@ class Layout:
             "children": [],
         }
         target._node["children"].append(node)
-        return Layout(self.ui, node, suppressed=not is_open, parent=target)
+        target._last_widget_id = cid
+        return Layout(
+            self.ui,
+            node,
+            suppressed=not is_open,
+            parent=target,
+            in_overlay=target._in_overlay,
+        )
+
+    def open_popup(
+        self,
+        popup_id: Any,
+        pos: tuple[float, float] | None = None,
+    ) -> None:
+        """Open a floating popup panel identified by popup_id."""
+        self.ui.open_popup_at(popup_id, pos=pos)
+
+    def close_popup(self) -> None:
+        """Close the currently open popup panel."""
+        self.ui.close_popup()
+
+    def popup(self, popup_id: Any, width: float = 240.0) -> "Layout":
+        """Return a truthy overlay sub-layout when popup_id is open."""
+        target = self._target()
+        if not self.ui.is_popup_open(popup_id):
+            return self._suppressed_child(target)
+        pos = self.ui.open_popup["pos"]
+        node = {
+            "kind": "popup",
+            "id": popup_id,
+            "pos": pos,
+            "width": float(width),
+            "spacing": float(self.ui.theme["spacing"]),
+            "child_index": 0,
+            "children": [],
+        }
+        self.ui.popup_nodes.append(node)
+        return Layout(self.ui, node, parent=target, in_overlay=True)
+
+    def context_menu(
+        self,
+        items: list[Any] | tuple[Any, ...],
+        menu_id: Any = None,
+    ) -> Any:
+        """Attach a right-click context menu to the previous widget."""
+        target = self._target()
+        if target._suppressed:
+            return None
+        anchor_id = target._last_widget_id
+        mid = menu_id if menu_id is not None else (anchor_id, "ctx")
+        norm = widgets.normalize_items(items)
+
+        if self.ui.right_pressed and anchor_id is not None:
+            rect = self.ui.rects.get(anchor_id)
+            if rect is not None and self._run_in_target_context(
+                target, lambda: self.ui.hit_test(rect, anchor_id),
+            ):
+                self.ui.open_context_menu(mid, norm)
+        return self.ui.consume_menu_result(mid)
+
+    def tooltip(self, text: str) -> None:
+        """Attach a delayed hover tooltip to the previous widget."""
+        target = self._target()
+        if target._suppressed or not text:
+            return
+        anchor_id = target._last_widget_id
+        if anchor_id is None:
+            return
+        rect = self.ui.rects.get(anchor_id)
+        if rect is None:
+            return
+        hovered = self._run_in_target_context(
+            target, lambda: self.ui.hit_test(rect, anchor_id),
+        )
+        if hovered:
+            self.ui.register_tooltip(anchor_id, text)
 
     def _add_leaf(
         self,
@@ -424,6 +761,7 @@ class Layout:
             "height": height,
             "render": render_fn,
         })
+        target._last_widget_id = wid
 
     def separator(
         self,
@@ -490,8 +828,11 @@ class Layout:
             if height is None
             else float(height)
         )
-        clicked = widgets.interact_click(
-            self.ui, wid, self.ui.rects.get(wid),
+        clicked = self._run_in_target_context(
+            target,
+            lambda: widgets.interact_click(
+                self.ui, wid, self.ui.rects.get(wid),
+            ),
         )
         self._add_leaf(
             target,
@@ -528,6 +869,47 @@ class Layout:
             ),
         )
 
+    def list_view(
+        self,
+        items: list[Any] | tuple[Any, ...],
+        data: Any,
+        active_index_key: str,
+        height: float = 140.0,
+        label_fn: Callable[[Any], str] | None = None,
+    ) -> bool:
+        """Display a Blender UIList-style scrollable selectable list."""
+        target = self._target()
+        if target._suppressed:
+            return False
+        wid = self._next_id(target, "list", id(data), active_index_key)
+        changed = self._run_in_target_context(
+            target,
+            lambda: overlays.interact_list_view(
+                self.ui,
+                wid,
+                self.ui.rects.get(wid),
+                items,
+                data,
+                active_index_key,
+            ),
+        )
+        self._add_leaf(
+            target,
+            wid,
+            float(height),
+            lambda rect, rad: overlays.render_list_view(
+                self.ui,
+                wid,
+                rect,
+                items,
+                data,
+                active_index_key,
+                label_fn=label_fn,
+                radii=rad,
+            ),
+        )
+        return changed
+
     def prop(
         self,
         data: Any,
@@ -546,20 +928,21 @@ class Layout:
         target = self._target()
         if target._suppressed:
             return False
-        wid = self._next_id(target, "prop", id(data), key)
+        owner_id = getattr(data, "prop_id", id(data))
+        wid = self._next_id(target, "prop", owner_id, key)
         value = prop.get_prop(data, key)
         kind = prop.resolve_widget(value, widget)
         lbl = prop.default_label(key) if label is None else label
-        h = (
-            float(self.ui.theme["row_height"])
-            if height is None
-            else float(height)
-        )
+        row_h = float(self.ui.theme["row_height"])
+        h = row_h if height is None else float(height)
         prev_rect = self.ui.rects.get(wid)
 
         if kind in ("toggle", "checkbox"):
-            changed = widgets.interact_prop_bool(
-                self.ui, wid, prev_rect, data, key,
+            changed = self._run_in_target_context(
+                target,
+                lambda: widgets.interact_prop_bool(
+                    self.ui, wid, prev_rect, data, key,
+                ),
             )
             self._add_leaf(
                 target,
@@ -582,71 +965,107 @@ class Layout:
             )
             return self.ui.was_modified(wid)
 
+        if kind == "text_area":
+            ta_h = 110.0 if height is None else float(height)
+            self._add_leaf(
+                target,
+                wid,
+                ta_h,
+                lambda rect, rad: widgets.render_prop_text_area(
+                    self.ui, wid, rect, data, key, lbl, radii=rad,
+                ),
+            )
+            return self.ui.was_modified(wid)
+
         if kind in ("int", "float", "slider"):
             is_int = isinstance(value, int) and not isinstance(value, bool)
             if kind == "int":
                 is_int = True
             elif kind == "float":
                 is_int = False
-            changed = widgets.interact_prop_number(
-                self.ui,
-                wid,
-                prev_rect,
-                data,
-                key,
-                is_int,
-                kind,
-                min_val,
-                max_val,
-                step,
-                precision,
+            changed = self._run_in_target_context(
+                target,
+                lambda: widgets.interact_prop_number(
+                    self.ui, wid, prev_rect, data, key, is_int, kind,
+                    min_val, max_val, step, precision,
+                ),
             )
             self._add_leaf(
                 target,
                 wid,
                 h,
                 lambda rect, rad: widgets.render_prop_number(
-                    self.ui,
-                    wid,
-                    rect,
-                    data,
-                    key,
-                    lbl,
-                    is_int,
-                    kind,
-                    min_val=min_val,
-                    max_val=max_val,
-                    precision=precision,
+                    self.ui, wid, rect, data, key, lbl, is_int, kind,
+                    min_val=min_val, max_val=max_val, precision=precision,
                     radii=rad,
                 ),
             )
             return changed
 
-        if kind == "enum":
-            changed = widgets.interact_prop_enum(
-                self.ui,
+        if kind == "vec":
+            changed = self._run_in_target_context(
+                target,
+                lambda: widgets.interact_prop_vec(
+                    self.ui, wid, prev_rect, data, key, lbl,
+                    min_val, max_val, step, precision,
+                ),
+            )
+            self._add_leaf(
+                target,
                 wid,
-                prev_rect,
-                data,
-                key,
-                lbl,
-                items,
-                expand=expand,
+                h,
+                lambda rect, rad: widgets.render_prop_vec(
+                    self.ui, wid, rect, data, key, lbl,
+                    min_val=min_val, max_val=max_val, precision=precision,
+                    radii=rad,
+                ),
+            )
+            return changed
+
+        if kind == "color":
+            count = min(4, len(value))
+            border = float(self.ui.theme["border_width"])
+            col_h = (
+                row_h + 4.0 + count * (row_h - border) + border
+                if expand
+                else row_h
+            )
+            changed = self._run_in_target_context(
+                target,
+                lambda: widgets.interact_prop_color(
+                    self.ui, wid, prev_rect, data, key, lbl, expand,
+                ),
+            )
+            self._add_leaf(
+                target,
+                wid,
+                col_h,
+                lambda rect, rad: widgets.render_prop_color(
+                    self.ui, wid, rect, data, key, lbl,
+                    expand=expand, radii=rad,
+                ),
+            )
+            if not expand:
+                pop = self.popup((wid, "color_pop"), width=210.0)
+                if pop:
+                    widgets.build_color_popup(pop, data, key)
+            return changed
+
+        if kind == "enum":
+            changed = self._run_in_target_context(
+                target,
+                lambda: widgets.interact_prop_enum(
+                    self.ui, wid, prev_rect, data, key, lbl, items,
+                    expand=expand,
+                ),
             )
             self._add_leaf(
                 target,
                 wid,
                 h,
                 lambda rect, rad: widgets.render_prop_enum(
-                    self.ui,
-                    wid,
-                    rect,
-                    data,
-                    key,
-                    lbl,
-                    items,
-                    expand=expand,
-                    radii=rad,
+                    self.ui, wid, rect, data, key, lbl, items,
+                    expand=expand, radii=rad,
                 ),
             )
             return changed

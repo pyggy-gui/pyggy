@@ -15,9 +15,12 @@ LAYER_BOX = 10
 LAYER_WIDGET = 20
 LAYER_WIDGET_FG = 30
 LAYER_CONTENT = 40
-LAYER_OVERLAY_BG = 100
-LAYER_OVERLAY_WIDGET = 110
-LAYER_OVERLAY_CONTENT = 120
+LAYER_OVERLAY_OFFSET = 100
+LAYER_OVERLAY_BG = 150
+LAYER_OVERLAY_WIDGET = 160
+LAYER_OVERLAY_CONTENT = 170
+LAYER_TOOLTIP_BG = 180
+LAYER_TOOLTIP_CONTENT = 190
 
 _BOX_VERT = """#version 150 core
 in vec2 position;
@@ -149,6 +152,22 @@ def to_gl_rect(rect: Rect, win_height: float) -> Rect:
     """Convert a Top-Left (x, y, w, h) rect to OpenGL Bottom-Left coords."""
     x, y, w, h = rect
     return (x, win_height - y - h, w, h)
+
+
+def to_gl_scissor(
+    rect: Rect,
+    win_height: float,
+    pixel_ratio: float = 1.0,
+) -> tuple[int, int, int, int]:
+    """Convert a Top-Left rect to OpenGL framebuffer scissor pixels."""
+    gx, gy, w, h = to_gl_rect(rect, win_height)
+    scale = max(1.0, float(pixel_ratio))
+    return (
+        int(round(gx * scale)),
+        int(round(gy * scale)),
+        max(0, int(round(w * scale))),
+        max(0, int(round(h * scale))),
+    )
 
 
 class ScissorGroup(graphics.Group):
@@ -285,6 +304,10 @@ def _chevron_geometry(
         a = (-half, half * 0.45)
         b = (0.0, -half * 0.55)
         c = (half, half * 0.45)
+    elif direction == "check":
+        a = (-half * 0.82, half * 0.02)
+        b = (-half * 0.18, -half * 0.68)
+        c = (half * 0.88, half * 0.68)
     else:
         a = (-half * 0.45, half)
         b = (half * 0.55, 0.0)
@@ -301,6 +324,7 @@ class PrimitiveCache:
         self.used_keys: set[Any] = set()
         self.groups: dict[tuple[int, graphics.Group | None], graphics.Group]
         self.groups = {}
+        self._scissor_groups: dict[Any, ScissorGroup] = {}
         self._shader_groups: dict[
             tuple[str, int, graphics.Group | None], _ShaderGroup
         ] = {}
@@ -334,6 +358,21 @@ class PrimitiveCache:
         if group is None:
             group = graphics.Group(order=order, parent=parent)
             self.groups[key] = group
+        return group
+
+    def get_scissor(
+        self,
+        key: Any,
+        scissor_rect: tuple[int, int, int, int],
+        order: int = 0,
+        parent: graphics.Group | None = None,
+    ) -> ScissorGroup:
+        """Return a persistent ScissorGroup updated in place."""
+        group = self._scissor_groups.get(key)
+        if group is None or group.parent is not parent or group.order != order:
+            group = ScissorGroup(order=order, parent=parent)
+            self._scissor_groups[key] = group
+        group.set_rect(*scissor_rect)
         return group
 
     def _get_shader_group(

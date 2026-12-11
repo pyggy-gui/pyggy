@@ -39,6 +39,10 @@ def resolve_widget(value: Any, widget: str | None = None) -> str:
         return "float"
     if isinstance(value, str):
         return "str"
+    if isinstance(value, (list, tuple)) and 2 <= len(value) <= 4:
+        if all(isinstance(v, (int, float)) and not isinstance(v, bool)
+               for v in value):
+            return "vec"
     raise TypeError(
         f"Unsupported property type {type(value).__name__!r}; "
         "pass widget='...' explicitly."

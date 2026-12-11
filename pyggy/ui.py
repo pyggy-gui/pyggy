@@ -67,6 +67,19 @@ def clipboard_get() -> str:
     return _CLIPBOARD_FALLBACK[0]
 
 
+def intersect_rects(a: Rect | None, b: Rect | None) -> Rect | None:
+    """Return the intersection of two optional Top-Left rectangles."""
+    if a is None:
+        return b
+    if b is None:
+        return a
+    x0 = max(a[0], b[0])
+    y0 = max(a[1], b[1])
+    x1 = min(a[0] + a[2], b[0] + b[2])
+    y1 = min(a[1] + a[3], b[1] + b[3])
+    return (x0, y0, max(0.0, x1 - x0), max(0.0, y1 - y0))
+
+
 class UiContext:
     """Holds all transient UI state, Pyglet batch/cache, and input routing."""
 
@@ -80,6 +93,7 @@ class UiContext:
     ) -> None:
         self.win_width = float(width)
         self.win_height = float(height)
+        self.pixel_ratio = 1.0
         self.theme = theme_mod.bind_theme(theme)
         self.batch = batch if batch is not None else pg_graphics.Batch()
         self.cache = graphics.PrimitiveCache(self.batch)
@@ -91,13 +105,31 @@ class UiContext:
         self.active_id: Any = None
         self.focused_id: Any = None
         self.focused_editor: dict[str, Any] | None = None
-        self.open_dropdown: dict[str, Any] | None = None
+        self.open_menu: dict[str, Any] | None = None
+        self.menu_result: tuple[Any, Any] | None = None
+        self.open_popup: dict[str, Any] | None = None
+        self.popup_nodes: list[dict[str, Any]] = []
         self.overlay_rect: Rect | None = None
         self.panel_states: dict[Any, bool] = {}
         self.rects: dict[Any, Rect] = {}
+        self.rect_clips: dict[Any, Rect | None] = {}
+        self.scroll_states: dict[Any, list[float]] = {}
+        self.scroll_drag: dict[str, Any] | None = None
         self._with_stack: list[layout_mod.Layout] = []
         self.drag_state: dict[str, Any] | None = None
         self.current_clip: pg_graphics.Group | None = None
+        self.current_clip_rect: Rect | None = None
+        self.layer_offset = 0
+        self.in_overlay = False
+        self._frame_seq = 0
+
+        # Tooltip state (event-driven one-shot timer, 0% idle CPU)
+        self.tooltip_hover_id: Any = None
+        self.tooltip_text: str | None = None
+        self.tooltip_ready = False
+        self.tooltip_pos: tuple[float, float] = (0.0, 0.0)
+        self._frame_tooltip: tuple[Any, str] | None = None
+        self._tooltip_timer_active = False
 
         # Frame and redraw flags
         self.needs_redraw = True
@@ -111,7 +143,30 @@ class UiContext:
         self.mouse_down = False
         self.mouse_pressed = False
         self.mouse_released = False
+        self.right_pressed = False
+        self.scroll_dx = 0.0
+        self.scroll_dy = 0.0
         self.shift_down = False
+
+    @property
+    def open_dropdown(self) -> dict[str, Any] | None:
+        """Return active dropdown state if the open menu is a dropdown."""
+        if self.open_menu and self.open_menu["kind"] == "dropdown":
+            return self.open_menu
+        return None
+
+    @open_dropdown.setter
+    def open_dropdown(self, value: dict[str, Any] | None) -> None:
+        if value is None:
+            if self.open_menu and self.open_menu["kind"] == "dropdown":
+                self.open_menu = None
+        else:
+            value.setdefault("kind", "dropdown")
+            self.open_menu = value
+
+    def layer(self, base_order: int) -> int:
+        """Return layer order adjusted for active overlay popups."""
+        return base_order + self.layer_offset
 
     def request_redraw(self) -> None:
         """Mark the UI dirty so the next event-loop tick repaints once."""
@@ -127,9 +182,12 @@ class UiContext:
     def invalidate(self) -> None:
         """Release focus and force all widgets to resync from app_data."""
         self.clear_focus(commit=False)
-        self.close_dropdown()
+        self.close_menu()
+        self.close_popup()
+        self._cancel_tooltip()
         self.active_id = None
         self.drag_state = None
+        self.scroll_drag = None
         self.force_sync = True
         self.request_redraw()
 
@@ -138,6 +196,14 @@ class UiContext:
         if panel_id not in self.panel_states:
             self.panel_states[panel_id] = default_open
         return self.panel_states[panel_id]
+
+    def get_scroll(self, frame_id: Any) -> list[float]:
+        """Return mutable [scroll_x, scroll_y] offset for a scrollable zone."""
+        state = self.scroll_states.get(frame_id)
+        if state is None:
+            state = [0.0, 0.0]
+            self.scroll_states[frame_id] = state
+        return state
 
     def mark_modified(self, widget_id: Any) -> None:
         """Record that widget_id mutated data on this frame."""
@@ -160,11 +226,24 @@ class UiContext:
         x, y, w, h = rect
         return x <= mx <= x + w and y <= my <= y + h
 
-    def hit_test(self, rect: Rect) -> bool:
-        """Test pointer hover against rect, respecting active overlays."""
-        if self.open_dropdown is not None:
-            if rect != self.open_dropdown["rect"]:
+    def hit_test(self, rect: Rect, widget_id: Any = None) -> bool:
+        """Test pointer hover against rect, respecting overlays & clipping."""
+        if self.open_menu is not None:
+            is_dd_btn = (
+                self.open_menu["kind"] == "dropdown"
+                and rect == self.open_menu.get("rect")
+            )
+            if not is_dd_btn:
                 return False
+        if self.open_popup is not None and not self.in_overlay:
+            return False
+        clip = (
+            self.rect_clips.get(widget_id)
+            if widget_id is not None
+            else self.current_clip_rect
+        )
+        if clip is not None and not self.point_in_rect(clip):
+            return False
         return self.point_in_rect(rect)
 
     def handle_button_click(self, widget_id: Any, hovered: bool) -> bool:
@@ -178,11 +257,113 @@ class UiContext:
                 return True
         return False
 
-    def close_dropdown(self) -> None:
-        """Close any currently open dropdown menu."""
-        self.open_dropdown = None
+    def open_context_menu(
+        self,
+        menu_id: Any,
+        items: list[tuple[Any, str]],
+        pos: tuple[float, float] | None = None,
+    ) -> None:
+        """Open a floating context menu at pos (or pointer position)."""
+        px, py = (self.mouse_x, self.mouse_y) if pos is None else pos
+        self._cancel_tooltip()
+        self.open_menu = {
+            "id": menu_id,
+            "kind": "context",
+            "rect": (px, py, 0.0, 0.0),
+            "pos": (px, py),
+            "items": items,
+        }
+        self.request_redraw()
+
+    def consume_menu_result(self, menu_id: Any) -> Any:
+        """Return and clear the chosen item for menu_id if just selected."""
+        if self.menu_result is not None and self.menu_result[0] == menu_id:
+            value = self.menu_result[1]
+            self.menu_result = None
+            return value
+        return None
+
+    def close_menu(self) -> None:
+        """Close any currently open dropdown or context menu."""
+        self.open_menu = None
         self.overlay_rect = None
         self.request_redraw()
+
+    def close_dropdown(self) -> None:
+        """Alias to close_menu for dropdown overlays."""
+        self.close_menu()
+
+    def open_popup_at(
+        self,
+        popup_id: Any,
+        pos: tuple[float, float] | None = None,
+    ) -> None:
+        """Open a floating popup panel at pos (or pointer position)."""
+        px, py = (self.mouse_x, self.mouse_y) if pos is None else pos
+        self.close_menu()
+        self._cancel_tooltip()
+        self.open_popup = {
+            "id": popup_id,
+            "pos": (px, py),
+            "rect": None,
+            "just_opened": True,
+        }
+        self.request_redraw()
+
+    def is_popup_open(self, popup_id: Any) -> bool:
+        """Return True if popup_id is currently open."""
+        return (
+            self.open_popup is not None
+            and self.open_popup["id"] == popup_id
+        )
+
+    def close_popup(self) -> None:
+        """Close the active floating popup panel."""
+        if self.open_popup is not None:
+            self.open_popup = None
+            self.request_redraw()
+
+    def register_tooltip(self, widget_id: Any, text: str) -> None:
+        """Record a hovered widget's tooltip text for this frame."""
+        if not text or self.mouse_down or self.open_menu is not None:
+            return
+        self._frame_tooltip = (widget_id, text)
+
+    def _cancel_tooltip(self) -> None:
+        if self._tooltip_timer_active:
+            clock.unschedule(self._on_tooltip_ready)
+            self._tooltip_timer_active = False
+        self.tooltip_hover_id = None
+        self.tooltip_text = None
+        self.tooltip_ready = False
+
+    def _on_tooltip_ready(self, _dt: float) -> None:
+        self._tooltip_timer_active = False
+        if self.tooltip_hover_id is not None and not self.mouse_down:
+            self.tooltip_ready = True
+            self.request_redraw()
+
+    def _update_tooltip(self) -> None:
+        if self._frame_tooltip is None:
+            if self.tooltip_hover_id is not None or self.tooltip_ready:
+                self._cancel_tooltip()
+            return
+        wid, text = self._frame_tooltip
+        if wid != self.tooltip_hover_id:
+            self._cancel_tooltip()
+            self.tooltip_hover_id = wid
+            self.tooltip_text = text
+            self.tooltip_pos = (self.mouse_x, self.mouse_y)
+            delay = float(self.theme["tooltip_delay"])
+            if delay <= 0.0:
+                self.tooltip_ready = True
+            else:
+                clock.schedule_once(self._on_tooltip_ready, delay)
+                self._tooltip_timer_active = True
+        else:
+            self.tooltip_text = text
+        if self.tooltip_ready and self.tooltip_text:
+            widgets.draw_tooltip_overlay(self)
 
     def _start_caret_timer(self) -> None:
         if not self._caret_timer_active:
@@ -269,23 +450,66 @@ class UiContext:
         self.request_redraw()
 
     def build(self, draw_fn: DrawFunc) -> None:
-        """Execute draw_fn, solve layout in a single pass, and update cache."""
+        """Execute draw_fn, solve layout & overlays, and update cache."""
         self.hot_id = None
         self.overlay_rect = None
+        self.popup_nodes.clear()
+        self._frame_tooltip = None
+        self._frame_seq = 0
+        self.layer_offset = 0
+        self.in_overlay = False
+        self.current_clip = None
+        self.current_clip_rect = None
+
         self.cache.begin_frame()
         self.layout.reset(self.win_width, self.win_height)
         draw_fn(self.layout)
         self.layout.solve()
 
-        widgets.draw_dropdown_overlay(self)
+        # Solve any open floating popup on the overlay layer
+        if self.popup_nodes:
+            self._solve_popups()
+
+        widgets.draw_menu_overlay(self)
+        self._update_tooltip()
         self.cache.end_frame()
+
         if self.mouse_released:
             self.active_id = None
             self.drag_state = None
+            self.scroll_drag = None
+        if self.open_popup is not None:
+            self.open_popup["just_opened"] = False
         self.mouse_pressed = False
         self.mouse_released = False
+        self.right_pressed = False
+        self.scroll_dx = 0.0
+        self.scroll_dy = 0.0
         self.force_sync = False
         self.modified_ids.clear()
+
+    def _solve_popups(self) -> None:
+        """Lay out and render open popup panels on top of the main UI."""
+        self.layer_offset = graphics.LAYER_OVERLAY_OFFSET
+        self.in_overlay = True
+        self.current_clip = None
+        self.current_clip_rect = None
+        try:
+            for pnode in self.popup_nodes:
+                rect = layout_mod.solve_popup(pnode, self)
+                if self.open_popup and self.open_popup["id"] == pnode["id"]:
+                    self.open_popup["rect"] = rect
+                    just_opened = self.open_popup.get("just_opened", False)
+                    if (
+                        self.mouse_pressed
+                        and not just_opened
+                        and not self.point_in_rect(rect)
+                        and self.open_menu is None
+                    ):
+                        self.close_popup()
+        finally:
+            self.layer_offset = 0
+            self.in_overlay = False
 
     def _sync_editor_change(self) -> None:
         editor = self.focused_editor
@@ -333,10 +557,16 @@ class UiContext:
     def on_mouse_press(
         self, x: float, y: float, button: int, modifiers: int,
     ) -> None:
-        """Handle mouse button press and outside-click unfocus."""
+        """Handle left/right mouse press and outside-click unfocus."""
         self.mouse_x = float(x)
         self.mouse_y = self.win_height - float(y)
         self.shift_down = bool(modifiers & key.MOD_SHIFT)
+        self._cancel_tooltip()
+
+        if button == mouse.RIGHT:
+            self.right_pressed = True
+            self.request_redraw()
+            return
         if button != mouse.LEFT:
             return
 
@@ -367,7 +597,11 @@ class UiContext:
         self.shift_down = bool(modifiers & key.MOD_SHIFT)
         if not (buttons & mouse.LEFT):
             return
-        if self.focused_editor is not None and self.active_id is None:
+        if (
+            self.focused_editor is not None
+            and self.active_id is None
+            and self.scroll_drag is None
+        ):
             caret = self.focused_editor["bundle"]["caret"]
             caret.on_mouse_drag(x, y, dx, dy, buttons, modifiers)
             self.request_redraw()
@@ -387,12 +621,41 @@ class UiContext:
         self.mouse_released = True
         self.request_redraw()
 
+    def on_mouse_scroll(
+        self, x: float, y: float, scroll_x: float, scroll_y: float,
+    ) -> None:
+        """Route scroll wheel to focused multiline text_area or scroll area."""
+        self.mouse_x = float(x)
+        self.mouse_y = self.win_height - float(y)
+        self._cancel_tooltip()
+
+        editor = self.focused_editor
+        if (
+            editor is not None
+            and editor["multiline"]
+            and self.point_in_rect(editor["rect"])
+        ):
+            txt_layout = editor["bundle"]["layout"]
+            if txt_layout.content_height > txt_layout.height:
+                editor["bundle"]["caret"].on_mouse_scroll(
+                    x, y, scroll_x, scroll_y,
+                )
+                self.request_redraw()
+                return
+
+        self.scroll_dx += float(scroll_x)
+        self.scroll_dy += float(scroll_y)
+        self.request_redraw()
+
     def on_key_press(self, symbol: int, modifiers: int) -> bool:
         """Handle shortcut keys, focus exit, and clipboard operations."""
         self.shift_down = bool(modifiers & key.MOD_SHIFT)
         if symbol == key.ESCAPE:
-            if self.open_dropdown is not None:
-                self.close_dropdown()
+            if self.open_menu is not None:
+                self.close_menu()
+                return True
+            if self.open_popup is not None:
+                self.close_popup()
                 return True
             if self.focused_editor is not None:
                 self.clear_focus(commit=False)
@@ -486,6 +749,7 @@ class UiContext:
     def delete(self) -> None:
         """Release all timers and Pyglet GPU resources."""
         self._stop_caret_timer()
+        self._cancel_tooltip()
         self.cache.delete_all()
 
 
@@ -516,6 +780,7 @@ class App:
             theme=theme,
             redraw_hook=self._schedule_redraw,
         )
+        self.ui.pixel_ratio = float(self.window.get_pixel_ratio())
         self._bind_events()
 
     def _bind_events(self) -> None:
@@ -532,6 +797,7 @@ class App:
 
         @win.event
         def on_resize(width: int, height: int) -> None:
+            self.ui.pixel_ratio = float(win.get_pixel_ratio())
             self.ui.on_resize(width, height)
 
         @win.event
@@ -568,6 +834,12 @@ class App:
             x: float, y: float, button: int, modifiers: int,
         ) -> None:
             self.ui.on_mouse_release(x, y, button, modifiers)
+
+        @win.event
+        def on_mouse_scroll(
+            x: float, y: float, scroll_x: float, scroll_y: float,
+        ) -> None:
+            self.ui.on_mouse_scroll(x, y, scroll_x, scroll_y)
 
         @win.event
         def on_key_press(symbol: int, modifiers: int) -> object:

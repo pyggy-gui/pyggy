@@ -11,10 +11,15 @@ from typing import Any
 DEFAULT_THEME: dict[str, Any] = {
     # Window and container surfaces (RGBA)
     "window_bg": (36, 36, 36, 255),
+    "frame_bg": (40, 40, 40, 255),
     "panel_bg": (48, 48, 48, 255),
     "panel_header": (56, 56, 56, 255),
     "panel_header_hot": (66, 66, 66, 255),
     "box_bg": (42, 42, 42, 255),
+    "list_row_alt": (44, 44, 44, 255),
+    "scrollbar_track": (30, 30, 30, 255),
+    "scrollbar_thumb": (96, 96, 96, 255),
+    "scrollbar_thumb_hot": (136, 136, 136, 255),
     "border": (26, 26, 26, 255),
     "separator": (66, 66, 66, 255),
     # Interactive widgets
@@ -30,10 +35,12 @@ DEFAULT_THEME: dict[str, Any] = {
     "progress_bg": (32, 32, 32, 255),
     "progress_fill": (120, 120, 120, 255),
     "slider_fill": (118, 118, 118, 255),
-    # Overlays (dropdowns, popups)
+    # Overlays (dropdowns, popups, tooltips)
     "overlay_bg": (38, 38, 38, 255),
     "overlay_border": (22, 22, 22, 255),
     "overlay_hot": (208, 208, 208, 255),
+    "tooltip_bg": (28, 28, 28, 245),
+    "tooltip_border": (90, 90, 90, 255),
     # Text and caret
     "text": (230, 230, 230, 255),
     "text_muted": (162, 162, 162, 255),
@@ -53,6 +60,8 @@ DEFAULT_THEME: dict[str, Any] = {
     "text_padding": 6,
     "border_width": 1.0,
     "corner_radius": 4.0,
+    "scrollbar_width": 8.0,
+    "tooltip_delay": 0.45,
     "separator_height": 10,
     "split_factor": 0.4,
 }
