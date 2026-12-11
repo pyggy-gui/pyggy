@@ -63,6 +63,23 @@ class Phase3FakeCache(Phase2FakeCache):
             "parent": parent,
         })
 
+    def polyline(
+        self,
+        key_id: Any,
+        points: list[tuple[float, float]],
+        thickness: float,
+        color: Any,
+        order: int,
+        parent: Any = None,
+    ) -> Any:
+        return self._upsert("polyline", key_id, {
+            "pts": tuple(points),
+            "thickness": thickness,
+            "color": color,
+            "order": order,
+            "parent": parent,
+        })
+
     def get_group(self, order: int, parent: Any = None) -> Any:
         return ("group", order, parent)
 

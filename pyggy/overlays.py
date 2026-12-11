@@ -539,7 +539,7 @@ def render_tabs(
         tw = (x + w - tx) if idx == count - 1 else step_w
         tab_rect = (tx, y, tw, h)
         tab_id = (widget_id, "tab", idx)
-        ui.rect_clips[tab_id] = ui.current_clip_rect
+        ui.store_rect(tab_id, tab_rect)
         active = val == current
         hovered = ui.hit_test(tab_rect, tab_id)
 
@@ -818,11 +818,7 @@ def draw_menu_overlay(ui: Any) -> None:
     ui.overlay_rect = menu_rect
 
     if ui.mouse_pressed and not ui.point_in_rect(menu_rect):
-        keep_open = (is_dropdown and ui.point_in_rect(menu["rect"])) or (
-            is_bar
-            and ui.rects.get(menu.get("bar_id")) is not None
-            and ui.point_in_rect(ui.rects[menu["bar_id"]])
-        )
+        keep_open = (is_dropdown or is_bar) and ui.point_in_rect(menu["rect"])
         if not keep_open:
             ui.close_menu()
             return

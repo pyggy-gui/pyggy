@@ -925,7 +925,7 @@ def render_prop_vec(
     for idx in range(count):
         sub_id = (widget_id, "vec", idx)
         sub_rect = _joined_sub_rect(ctrl_rect, idx, count, border)
-        ui.rect_clips[sub_id] = ui.current_clip_rect
+        ui.store_rect(sub_id, sub_rect)
         sub_radii = _joined_sub_radii(rad, idx, count)
         axis_lbl = _VEC_AXES[idx] if sub_rect[2] >= 54.0 else ""
         slot = _SeqSlot(data, key, idx)
@@ -1058,7 +1058,7 @@ def render_prop_color(
     for idx in range(count):
         sy = y + row_h + 4.0 + idx * (row_h - border)
         sub_id = (widget_id, "col", idx)
-        ui.rect_clips[sub_id] = ui.current_clip_rect
+        ui.store_rect(sub_id, (x, sy, w, row_h))
         first = idx == 0
         last = idx == count - 1
         sub_rad = (
@@ -1201,7 +1201,7 @@ def _render_enum_radio(
     for idx, (item_val, item_lbl) in enumerate(items):
         btn_rect = _joined_sub_rect(rect, idx, count, border)
         btn_id = (widget_id, "radio", idx)
-        ui.rect_clips[btn_id] = ui.current_clip_rect
+        ui.store_rect(btn_id, btn_rect)
         render_button(
             ui,
             btn_id,

@@ -189,6 +189,31 @@ class TestPhase4Widgets(unittest.TestCase):
         w_rect = sprites[0]["state"]["rect"]
         self.assertAlmostEqual(w_rect[2] / w_rect[3], 2.0, places=2)
 
+    def test_rects_pruned_per_frame_and_bezier_single_polyline(self) -> None:
+        ctx, fake = make_p4_ui(600.0, 400.0)
+        state = {"show": True}
+
+        def draw_ui(layout: Any) -> None:
+            if state["show"]:
+                layout.button("Transient")
+            cv = layout.canvas(x=10, y=50, width=300, height=200)
+            cv.draw_bezier("w1", 0.0, 0.0, 100.0, 50.0, (200, 200, 200, 255))
+
+        ctx.build(draw_ui)
+        self.assertTrue(
+            any("Transient" in k for k in ctx.rects if isinstance(k, tuple)),
+        )
+        # Single batched polyline entry per Bezier curve (not 20 lines)
+        polys = [e for e in fake.entries.values() if e["kind"] == "polyline"]
+        self.assertEqual(len(polys), 1)
+
+        # Hiding widget immediately removes its stale entry from ctx.rects
+        state["show"] = False
+        ctx.build(draw_ui)
+        self.assertFalse(
+            any("Transient" in k for k in ctx.rects if isinstance(k, tuple)),
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

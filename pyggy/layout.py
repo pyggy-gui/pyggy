@@ -123,8 +123,7 @@ def _solve_frame(
         fh = 200.0
 
     frame_rect = (fx, fy, fw, fh)
-    ui.rects[node["id"]] = frame_rect
-    ui.rect_clips[node["id"]] = ui.current_clip_rect
+    ui.store_rect(node["id"], frame_rect)
 
     if node["border"]:
         widgets.draw_box_bg(
@@ -150,7 +149,6 @@ def _solve_frame(
     # Push nested ScissorGroup and Top-Left clip rect
     prev_clip = ui.current_clip
     prev_clip_rect = ui.current_clip_rect
-    ui._frame_seq += 1
     scissor_px = graphics.to_gl_scissor(
         view_rect, ui.win_height, ui.pixel_ratio,
     )
@@ -261,8 +259,7 @@ def solve_node(
     if kind == "leaf":
         h = node["height"]
         rect = (x, y, w, h)
-        ui.rects[node["id"]] = rect
-        ui.rect_clips[node["id"]] = ui.current_clip_rect
+        ui.store_rect(node["id"], rect)
         node["render"](rect, _mask_to_radii(corner_mask, r))
         return h
 
@@ -286,8 +283,7 @@ def solve_node(
         by = 0.0 if full else y
         bw = ui.win_width if full else w
         bar_rect = (bx, by, bw, bh)
-        ui.rects[node["id"]] = bar_rect
-        ui.rect_clips[node["id"]] = ui.current_clip_rect
+        ui.store_rect(node["id"], bar_rect)
         widgets.draw_box_bg(
             ui,
             node["id"],
@@ -302,8 +298,7 @@ def solve_node(
         for child in node["children"]:
             iw = float(child["width"])
             irect = (cx, by, iw, bh)
-            ui.rects[child["id"]] = irect
-            ui.rect_clips[child["id"]] = ui.current_clip_rect
+            ui.store_rect(child["id"], irect)
             overlays.render_menu_bar_item(
                 ui, child["id"], irect, child["title"],
             )
@@ -383,8 +378,7 @@ def solve_node(
     if kind == "panel":
         hdr_h = float(theme["panel_header_height"])
         hdr_rect = (x, y, w, hdr_h)
-        ui.rects[node["id"]] = hdr_rect
-        ui.rect_clips[node["id"]] = ui.current_clip_rect
+        ui.store_rect(node["id"], hdr_rect)
         is_open = node["is_open"]
         widgets.render_panel_header(
             ui, node["id"], hdr_rect, node["title"], is_open,

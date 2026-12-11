@@ -148,6 +148,36 @@ void main() {
 }
 """
 
+_POLY_VERT = """#version 150 core
+in vec2 position;
+in vec4 color;
+out vec4 v_color;
+
+uniform WindowBlock {
+    mat4 projection;
+    mat4 view;
+} window;
+
+void main() {
+    gl_Position = window.projection * window.view * vec4(position, 0.0, 1.0);
+    v_color = color;
+}
+"""
+
+_POLY_FRAG = """#version 150 core
+in vec4 v_color;
+out vec4 final_color;
+
+void main() {
+    if (v_color.a < 0.01) {
+        discard;
+    }
+    final_color = v_color;
+}
+"""
+
+_STALE_FRAME_LIMIT = 60
+
 
 def to_gl_rect(rect: Rect, win_height: float) -> Rect:
     """Convert a Top-Left (x, y, w, h) rect to OpenGL Bottom-Left coords."""
@@ -316,6 +346,47 @@ def _chevron_geometry(
     return pos, loc, a * 4, b * 4, c * 4
 
 
+def _polyline_quads(
+    points: list[tuple[float, float]],
+    thickness: float,
+) -> tuple[list[float], list[int]]:
+    """Build quad-strip triangle vertices and indices for a 2D polyline."""
+    half = max(0.5, thickness * 0.5)
+    verts: list[float] = []
+    indices: list[int] = []
+    segs = len(points) - 1
+    for i in range(segs):
+        x1, y1 = points[i]
+        x2, y2 = points[i + 1]
+        dx = x2 - x1
+        dy = y2 - y1
+        length = (dx * dx + dy * dy) ** 0.5
+        if length < 1e-6:
+            nx, ny = 0.0, half
+        else:
+            inv = half / length
+            nx, ny = -dy * inv, dx * inv
+        verts.extend((
+            x1 - nx, y1 - ny,
+            x1 + nx, y1 + ny,
+            x2 + nx, y2 + ny,
+            x2 - nx, y2 - ny,
+        ))
+        base = i * 4
+        indices.extend((base, base + 1, base + 2, base, base + 2, base + 3))
+    return verts, indices
+
+
+def _delete_entry(entry: dict[str, Any]) -> None:
+    """Release Pyglet GPU resources held by a single cache entry."""
+    obj = entry["obj"]
+    if entry["kind"] == "text_input":
+        obj["caret"].delete()
+        obj["layout"].delete()
+    else:
+        obj.delete()
+
+
 class PrimitiveCache:
     """Dirty-checked cache of Pyglet 2.x SDF shapes, labels, and editors."""
 
@@ -332,6 +403,7 @@ class PrimitiveCache:
         ] = {}
         self._box_program: shader.ShaderProgram | None = None
         self._chevron_program: shader.ShaderProgram | None = None
+        self._poly_program: shader.ShaderProgram | None = None
 
     def _get_box_program(self) -> shader.ShaderProgram:
         if self._box_program is None:
@@ -348,6 +420,14 @@ class PrimitiveCache:
                 shader.Shader(_CHEVRON_FRAG, "fragment"),
             )
         return self._chevron_program
+
+    def _get_poly_program(self) -> shader.ShaderProgram:
+        if self._poly_program is None:
+            self._poly_program = shader.ShaderProgram(
+                shader.Shader(_POLY_VERT, "vertex"),
+                shader.Shader(_POLY_FRAG, "fragment"),
+            )
+        return self._poly_program
 
     def get_group(
         self,
@@ -386,11 +466,12 @@ class PrimitiveCache:
         key = (kind, order, parent)
         group = self._shader_groups.get(key)
         if group is None:
-            prog = (
-                self._get_box_program()
-                if kind == "box"
-                else self._get_chevron_program()
-            )
+            if kind == "box":
+                prog = self._get_box_program()
+            elif kind == "poly":
+                prog = self._get_poly_program()
+            else:
+                prog = self._get_chevron_program()
             group = _ShaderGroup(prog, order=order, parent=parent)
             self._shader_groups[key] = group
         return group
@@ -400,33 +481,45 @@ class PrimitiveCache:
         self.used_keys.clear()
 
     def end_frame(self) -> None:
-        """Hide cached primitives that were not touched during this frame."""
+        """Hide unused primitives and prune entries stale past threshold."""
+        to_delete: list[Any] = []
         for key, entry in self.entries.items():
             if key in self.used_keys:
+                entry["stale"] = 0
                 continue
-            if not entry["visible"]:
-                continue
-            entry["visible"] = False
-            kind = entry["kind"]
-            obj = entry["obj"]
-            if kind == "text_input":
-                obj["vis_group"].visible = False
-                obj["layout"].visible = False
-                obj["caret"].visible = False
-            elif kind in ("rounded_box", "chevron"):
-                obj.position[:] = (0.0,) * 8
+            if entry["visible"]:
+                entry["visible"] = False
+                entry["stale"] = 1
+                kind = entry["kind"]
+                obj = entry["obj"]
+                if kind == "text_input":
+                    obj["vis_group"].visible = False
+                    obj["layout"].visible = False
+                    obj["caret"].visible = False
+                elif kind in ("rounded_box", "chevron", "polyline"):
+                    obj.position[:] = (0.0,) * len(obj.position)
+                else:
+                    obj.visible = False
             else:
-                obj.visible = False
+                stale = entry.get("stale", 0) + 1
+                entry["stale"] = stale
+                if stale >= _STALE_FRAME_LIMIT:
+                    to_delete.append(key)
+        for key in to_delete:
+            _delete_entry(self.entries.pop(key))
+
+    def prune_hidden(self) -> None:
+        """Immediately free all currently hidden cache entries."""
+        to_delete = [
+            key for key, entry in self.entries.items() if not entry["visible"]
+        ]
+        for key in to_delete:
+            _delete_entry(self.entries.pop(key))
 
     def delete_all(self) -> None:
         """Delete every Pyglet primitive owned by this cache."""
         for entry in self.entries.values():
-            obj = entry["obj"]
-            if entry["kind"] == "text_input":
-                obj["caret"].delete()
-                obj["layout"].delete()
-            else:
-                obj.delete()
+            _delete_entry(entry)
         self.entries.clear()
         self.used_keys.clear()
 
@@ -676,6 +769,65 @@ class PrimitiveCache:
             obj.group = group
             entry["group"] = group
         return obj
+
+    def polyline(
+        self,
+        key: Any,
+        points: list[tuple[float, float]],
+        thickness: float,
+        color: Color,
+        order: int,
+        parent: graphics.Group | None = None,
+    ) -> Any:
+        """Create or dirty-update a single batched quad-strip polyline."""
+        if len(points) < 2:
+            return None
+        self.used_keys.add(key)
+        group = self._get_shader_group("poly", order, parent)
+        pts_key = (tuple(points), thickness)
+        vert_count = (len(points) - 1) * 4
+        entry = self.entries.get(key)
+
+        if entry is not None and (
+            entry["group"] is not group or entry["count"] != vert_count
+        ):
+            entry["obj"].delete()
+            entry = None
+
+        if entry is None:
+            verts, indices = _polyline_quads(points, thickness)
+            vlist = group.program.vertex_list_indexed(
+                vert_count,
+                gl.GL_TRIANGLES,
+                indices,
+                self.batch,
+                group,
+                position=("f", verts),
+                color=("Bn", color * vert_count),
+            )
+            self.entries[key] = {
+                "kind": "polyline",
+                "obj": vlist,
+                "visible": True,
+                "count": vert_count,
+                "pts": pts_key,
+                "color": color,
+                "group": group,
+            }
+            return vlist
+
+        vlist = entry["obj"]
+        was_hidden = not entry["visible"]
+        if was_hidden:
+            entry["visible"] = True
+        if was_hidden or entry["pts"] != pts_key:
+            verts, _ = _polyline_quads(points, thickness)
+            vlist.position[:] = verts
+            entry["pts"] = pts_key
+        if entry["color"] != color:
+            vlist.color[:] = color * vert_count
+            entry["color"] = color
+        return vlist
 
     def resolve_image(self, source: Any) -> Any | None:
         """Resolve a file path or Pyglet image into a cached image object."""
@@ -930,8 +1082,21 @@ class PrimitiveCache:
             entry["style"] = style_key
         if entry["parent"] is not parent or entry["order"] != order:
             new_group = _VisibilityGroup(order=order, parent=parent)
+            old_caret = bundle["caret"]
+            was_vis = old_caret.visible
+            old_pos = old_caret.position
+            old_caret.delete()
             bundle["vis_group"] = new_group
             txt_layout.group = new_group
+            new_caret = pyglet.text.caret.Caret(
+                txt_layout,
+                batch=self.batch,
+                color=theme["caret"],
+                window=None,
+            )
+            new_caret.visible = was_vis
+            new_caret.position = min(old_pos, len(bundle["doc"].text))
+            bundle["caret"] = new_caret
             entry["parent"] = parent
             entry["order"] = order
         return bundle

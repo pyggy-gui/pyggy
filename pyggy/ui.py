@@ -15,69 +15,74 @@ Rect = tuple[float, float, float, float]
 DrawFunc = Callable[[layout_mod.Layout], None]
 
 _CLIPBOARD_FALLBACK: list[str] = [""]
+_CLIPBOARD_CACHE: dict[str, list[str] | None] = {}
+
+
+def _detect_clipboard_cmd(
+    mode: str,
+    candidates: tuple[list[str], ...],
+) -> list[str] | None:
+    """Detect and cache an available OS clipboard CLI command."""
+    if mode not in _CLIPBOARD_CACHE:
+        found: list[str] | None = None
+        for cmd in candidates:
+            if shutil.which(cmd[0]) is not None:
+                found = cmd
+                break
+        _CLIPBOARD_CACHE[mode] = found
+    return _CLIPBOARD_CACHE[mode]
 
 
 def clipboard_set(value: str) -> bool:
     """Write text to the OS clipboard with silent fallback."""
     _CLIPBOARD_FALLBACK[0] = value
-    commands = (
-        ["wl-copy"],
-        ["xclip", "-selection", "clipboard"],
-        ["xsel", "--clipboard", "--input"],
+    cmd = _detect_clipboard_cmd(
+        "set",
+        (
+            ["wl-copy"],
+            ["xclip", "-selection", "clipboard"],
+            ["xsel", "--clipboard", "--input"],
+        ),
     )
-    for cmd in commands:
-        if shutil.which(cmd[0]) is None:
-            continue
-        try:
-            subprocess.run(
-                cmd,
-                input=value.encode("utf-8"),
-                stdout=subprocess.DEVNULL,
-                stderr=subprocess.DEVNULL,
-                timeout=1.0,
-                check=True,
-            )
-            return True
-        except (OSError, subprocess.SubprocessError):
-            continue
-    return False
+    if cmd is None:
+        return False
+    try:
+        subprocess.run(
+            cmd,
+            input=value.encode("utf-8"),
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            timeout=1.0,
+            check=True,
+        )
+        return True
+    except (OSError, subprocess.SubprocessError):
+        return False
 
 
 def clipboard_get() -> str:
     """Read text from the OS clipboard with silent fallback."""
-    commands = (
-        ["wl-paste", "--no-newline"],
-        ["xclip", "-selection", "clipboard", "-o"],
-        ["xsel", "--clipboard", "--output"],
+    cmd = _detect_clipboard_cmd(
+        "get",
+        (
+            ["wl-paste", "--no-newline"],
+            ["xclip", "-selection", "clipboard", "-o"],
+            ["xsel", "--clipboard", "--output"],
+        ),
     )
-    for cmd in commands:
-        if shutil.which(cmd[0]) is None:
-            continue
-        try:
-            proc = subprocess.run(
-                cmd,
-                stdout=subprocess.PIPE,
-                stderr=subprocess.DEVNULL,
-                timeout=1.0,
-                check=True,
-            )
-            return proc.stdout.decode("utf-8", errors="replace")
-        except (OSError, subprocess.SubprocessError):
-            continue
-    return _CLIPBOARD_FALLBACK[0]
-
-
-def intersect_rects(a: Rect | None, b: Rect | None) -> Rect | None:
-    """Return the intersection of two optional Top-Left rectangles."""
-    if a is None:
-        return b
-    if b is None:
-        return a
-    x0 = max(a[0], b[0])
-    y0 = max(a[1], b[1])
-    x1 = min(a[0] + a[2], b[0] + b[2])
-    y1 = min(a[1] + a[3], b[1] + b[3])
-    return (x0, y0, max(0.0, x1 - x0), max(0.0, y1 - y0))
+    if cmd is None:
+        return _CLIPBOARD_FALLBACK[0]
+    try:
+        proc = subprocess.run(
+            cmd,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+            timeout=1.0,
+            check=True,
+        )
+        return proc.stdout.decode("utf-8", errors="replace")
+    except (OSError, subprocess.SubprocessError):
+        return _CLIPBOARD_FALLBACK[0]
 
 
 class UiContext:
@@ -114,6 +119,8 @@ class UiContext:
         self.tree_states: dict[Any, dict[Any, bool]] = {}
         self.rects: dict[Any, Rect] = {}
         self.rect_clips: dict[Any, Rect | None] = {}
+        self._next_rects: dict[Any, Rect] = {}
+        self._next_rect_clips: dict[Any, Rect | None] = {}
         self.scroll_states: dict[Any, list[float]] = {}
         self.scroll_drag: dict[str, Any] | None = None
         self.canvas_states: dict[Any, dict[str, float]] = {}
@@ -125,7 +132,6 @@ class UiContext:
         self.current_clip_rect: Rect | None = None
         self.layer_offset = 0
         self.in_overlay = False
-        self._frame_seq = 0
 
         # Tooltip state (event-driven one-shot timer, 0% idle CPU)
         self.tooltip_hover_id: Any = None
@@ -201,7 +207,16 @@ class UiContext:
         self.canvas_pan_id = None
         self.canvas_left_id = None
         self.force_sync = True
+        if hasattr(self.cache, "prune_hidden"):
+            self.cache.prune_hidden()
         self.request_redraw()
+
+    def store_rect(self, widget_id: Any, rect: Rect) -> None:
+        """Record a solved widget rect and its active clip for next frame."""
+        self._next_rects[widget_id] = rect
+        self._next_rect_clips[widget_id] = self.current_clip_rect
+        self.rects[widget_id] = rect
+        self.rect_clips[widget_id] = self.current_clip_rect
 
     def get_canvas_state(self, canvas_id: Any) -> dict[str, float]:
         """Return persistent pan/zoom state dict for a canvas."""
@@ -501,7 +516,8 @@ class UiContext:
         self.overlay_rect = None
         self.popup_nodes.clear()
         self._frame_tooltip = None
-        self._frame_seq = 0
+        self._next_rects = {}
+        self._next_rect_clips = {}
         self.layer_offset = 0
         self.in_overlay = False
         self.current_clip = None
@@ -519,6 +535,8 @@ class UiContext:
         widgets.draw_menu_overlay(self)
         self._update_tooltip()
         self.cache.end_frame()
+        self.rects = self._next_rects
+        self.rect_clips = self._next_rect_clips
 
         if self.mouse_released:
             self.active_id = None
@@ -596,9 +614,11 @@ class UiContext:
         return True
 
     def on_resize(self, width: int, height: int) -> None:
-        """Update viewport dimensions and request a redraw."""
+        """Update viewport dimensions, dismiss floating menus, and redraw."""
         self.win_width = float(width)
         self.win_height = float(height)
+        if self.open_menu is not None:
+            self.close_menu()
         self.request_redraw()
 
     def on_mouse_motion(

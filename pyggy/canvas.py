@@ -37,16 +37,18 @@ class Canvas:
 
         # Public Pyglet 2.x Batch and clipped ScissorGroup
         self.batch = ui.batch
-        inner = self._inner_rect()
-        scissor_px = graphics.to_gl_scissor(
-            inner, ui.win_height, ui.pixel_ratio,
-        )
-        self.group: graphics.ScissorGroup = ui.cache.get_scissor(
-            (canvas_id, "clip"),
-            scissor_px,
-            order=ui.layer(graphics.LAYER_WIDGET),
-            parent=ui.current_clip,
-        )
+        self.group: graphics.ScissorGroup | None = None
+        if rect[2] > 0.0 and rect[3] > 0.0:
+            inner = self._inner_rect()
+            scissor_px = graphics.to_gl_scissor(
+                inner, ui.win_height, ui.pixel_ratio,
+            )
+            self.group = ui.cache.get_scissor(
+                (canvas_id, "clip"),
+                scissor_px,
+                order=ui.layer(graphics.LAYER_WIDGET),
+                parent=ui.current_clip,
+            )
 
         # Filtered pointer state (computed once for this frame)
         self.hovered = False
@@ -420,20 +422,14 @@ class Canvas:
                 if space == "world"
                 else max(1.0, thickness)
             )
-            for idx in range(steps):
-                gx1, gy1 = pts[idx]
-                gx2, gy2 = pts[idx + 1]
-                self.ui.cache.line(
-                    (self.id, "bez", key, idx),
-                    gx1,
-                    gy1,
-                    gx2,
-                    gy2,
-                    thick,
-                    color,
-                    order,
-                    parent=clip,
-                )
+            self.ui.cache.polyline(
+                (self.id, "bez", key),
+                pts,
+                thick,
+                color,
+                order,
+                parent=clip,
+            )
 
         self._draw_ops.append(op)
 
@@ -595,8 +591,7 @@ class Canvas:
         self.rect = rect
         ui = self.ui
         theme = ui.theme
-        ui.rects[self.id] = rect
-        ui.rect_clips[self.id] = ui.current_clip_rect
+        ui.store_rect(self.id, rect)
 
         bg = self.bg_color or theme["canvas_bg"]
         widgets.draw_box_bg(
