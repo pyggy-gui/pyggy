@@ -3,6 +3,7 @@
 import shutil
 import subprocess
 from collections.abc import Callable
+from pathlib import Path
 from typing import Any
 
 import pyglet
@@ -861,6 +862,7 @@ class App:
         height: int = 600,
         resizable: bool = True,
         theme: dict[str, Any] | None = None,
+        icon: str | Path | Any | None = None,
     ) -> None:
         self.draw_fn = draw_fn
         self._redraw_scheduled = False
@@ -871,6 +873,8 @@ class App:
             caption=title,
             resizable=resizable,
         )
+        if icon is not None:
+            self.set_icon(icon)
         self.ui = UiContext(
             width=width,
             height=height,
@@ -879,6 +883,15 @@ class App:
         )
         self.ui.pixel_ratio = float(self.window.get_pixel_ratio())
         self._bind_events()
+
+    def set_icon(self, icon: str | Path | Any) -> None:
+        """Set the window/taskbar icon from a file path or Pyglet image."""
+        img = (
+            pyglet.image.load(str(icon))
+            if isinstance(icon, (str, Path))
+            else icon
+        )
+        self.window.set_icon(img)
 
     def _bind_events(self) -> None:
         win = self.window
@@ -1012,6 +1025,7 @@ def run(
     height: int = 600,
     resizable: bool = True,
     theme: dict[str, Any] | None = None,
+    icon: str | Path | Any | None = None,
 ) -> None:
     """Create and run an event-driven pyggy application window."""
     app = App(
@@ -1021,5 +1035,6 @@ def run(
         height=height,
         resizable=resizable,
         theme=theme,
+        icon=icon,
     )
     app.run()
