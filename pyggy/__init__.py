@@ -13,6 +13,8 @@ from pyggy.theme import (
 )
 from pyggy.ui import App, UiContext, run
 
+__version__ = "0.0.1"
+
 __all__ = [
     "App",
     "Canvas",
@@ -20,6 +22,7 @@ __all__ = [
     "Layout",
     "ScissorGroup",
     "UiContext",
+    "__version__",
     "bind_theme",
     "get_prop",
     "load_theme",
