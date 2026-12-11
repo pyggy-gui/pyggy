@@ -1,0 +1,194 @@
+"""Headless unit tests for menu_bar, tabs, tree_view, and image widgets."""
+
+import json
+import sys
+import unittest
+from pathlib import Path
+from typing import Any
+
+import pyglet
+
+pyglet.options["shadow_window"] = False
+
+ROOT = Path(__file__).resolve().parent.parent
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+from pyglet.window import mouse  # noqa: E402
+
+from pyggy import ui as ui_mod  # noqa: E402
+from tests.test_phase1 import click_at  # noqa: E402
+from tests.test_phase3 import Phase3FakeCache  # noqa: E402
+
+
+class FakeImage:
+    """Minimal image object carrying width/height for headless tests."""
+
+    def __init__(self, width: int = 100, height: int = 50) -> None:
+        self.width = width
+        self.height = height
+
+
+class Phase4FakeCache(Phase3FakeCache):
+    """Extend Phase3FakeCache with resolve_image and sprite recording."""
+
+    def resolve_image(self, source: Any) -> Any | None:
+        return source
+
+    def sprite(
+        self,
+        key_id: Any,
+        source: Any,
+        gl_rect: Any,
+        order: int,
+        parent: Any = None,
+        opacity: int = 255,
+    ) -> Any:
+        return self._upsert("sprite", key_id, {
+            "img": source,
+            "rect": gl_rect,
+            "order": order,
+            "parent": parent,
+            "opacity": opacity,
+        })
+
+
+def make_p4_ui(
+    width: float = 600.0,
+    height: float = 500.0,
+) -> tuple[ui_mod.UiContext, Phase4FakeCache]:
+    """Create a headless UiContext wired to Phase4FakeCache."""
+    ctx = ui_mod.UiContext(width=width, height=height, batch=object())
+    fake = Phase4FakeCache()
+    ctx.cache = fake  # type: ignore[assignment]
+    return ctx, fake
+
+
+class TestPhase4Widgets(unittest.TestCase):
+    """Verify menu_bar, tabs, tree_view, and image widgets."""
+
+    def test_menu_bar_open_hover_switch_and_separators(self) -> None:
+        ctx, _ = make_p4_ui(600.0, 400.0)
+        actions: list[str] = []
+
+        def draw_ui(layout: Any) -> None:
+            mb = layout.menu_bar()
+            if act := mb.menu("File", ["New", "---", "Save"]):
+                actions.append(f"file:{act}")
+            if act := mb.menu("Edit", ["Undo", "Redo"]):
+                actions.append(f"edit:{act}")
+
+        ctx.build(draw_ui)
+        file_rect = [
+            r for k, r in ctx.rects.items()
+            if isinstance(k, tuple) and "File" in k
+        ][0]
+        edit_rect = [
+            r for k, r in ctx.rects.items()
+            if isinstance(k, tuple) and "Edit" in k
+        ][0]
+
+        # Click File to open menu
+        ctx.on_mouse_press(
+            file_rect[0] + 10.0, ctx.win_height - 12.0, mouse.LEFT, 0,
+        )
+        ctx.build(draw_ui)
+        ctx.on_mouse_release(
+            file_rect[0] + 10.0, ctx.win_height - 12.0, mouse.LEFT, 0,
+        )
+        ctx.build(draw_ui)
+        self.assertIsNotNone(ctx.open_menu)
+        self.assertEqual(ctx.open_menu["kind"], "menu_bar")
+        self.assertIn("File", ctx.open_menu["id"])
+
+        # Hover over Edit switches menu seamlessly without clicking
+        ctx.on_mouse_motion(
+            edit_rect[0] + 10.0, ctx.win_height - 12.0, 0.0, 0.0,
+        )
+        ctx.build(draw_ui)
+        self.assertIn("Edit", ctx.open_menu["id"])
+
+        # Click second item ("Redo") in Edit menu: y_tl = 26 + 1 + 2 + 24 + 12
+        ctx.on_mouse_press(
+            edit_rect[0] + 20.0, ctx.win_height - 65.0, mouse.LEFT, 0,
+        )
+        ctx.build(draw_ui)
+        ctx.build(draw_ui)
+        self.assertEqual(actions, ["edit:Redo"])
+        self.assertIsNone(ctx.open_menu)
+
+    def test_tabs_switching(self) -> None:
+        ctx, _ = make_p4_ui(400.0, 300.0)
+        data = {"tab": "General"}
+        active_seen: list[str] = []
+
+        def draw_ui(layout: Any) -> None:
+            cur = layout.tabs(data, "tab", ["General", "Materials", "Export"])
+            active_seen.append(cur)
+
+        ctx.build(draw_ui)
+        self.assertEqual(active_seen[-1], "General")
+
+        # Click third tab ("Export"): right third of [8..392], y_tl=20
+        click_at(ctx, draw_ui, 340.0, 20.0)
+        self.assertEqual(data["tab"], "Export")
+        self.assertEqual(active_seen[-1], "Export")
+
+    def test_tree_view_collapse_and_selection(self) -> None:
+        ctx, _ = make_p4_ui(400.0, 400.0)
+        data: dict[str, Any] = {
+            "selected": "root",
+            "tree": [
+                {
+                    "id": "root",
+                    "name": "Root",
+                    "children": [
+                        {"id": "c1", "name": "Child 1", "children": []},
+                        {"id": "c2", "name": "Child 2", "children": []},
+                    ],
+                },
+            ],
+        }
+
+        def draw_ui(layout: Any) -> None:
+            layout.tree_view(data["tree"], data, "selected", height=160)
+
+        ctx.build(draw_ui)
+        # Click Child 1 (row 1: y_tl = 8 + 2 + 24 + 12 = 46, x = 80)
+        ctx.on_mouse_press(80.0, ctx.win_height - 46.0, mouse.LEFT, 0)
+        ctx.build(draw_ui)
+        ctx.on_mouse_release(80.0, ctx.win_height - 46.0, mouse.LEFT, 0)
+        ctx.build(draw_ui)
+        self.assertEqual(data["selected"], "c1")
+
+        # Click Root chevron (row 0: y_tl = 20, x = 18) -> collapses Root
+        ctx.on_mouse_press(18.0, ctx.win_height - 20.0, mouse.LEFT, 0)
+        ctx.build(draw_ui)
+        ctx.on_mouse_release(18.0, ctx.win_height - 20.0, mouse.LEFT, 0)
+        ctx.build(draw_ui)
+        tree_id = next(iter(ctx.tree_states))
+        self.assertFalse(ctx.tree_states[tree_id]["root"])
+        # Ensure app_data stayed 100% JSON serializable (no UI flags injected)
+        self.assertEqual(json.loads(json.dumps(data)), data)
+
+    def test_image_widget_and_canvas_draw_image(self) -> None:
+        ctx, fake = make_p4_ui(600.0, 400.0)
+        img = FakeImage(200, 100)
+
+        def draw_ui(layout: Any) -> None:
+            layout.image(img, height=100, fit="contain")
+            cv = layout.canvas(x=20, y=140, width=300, height=200)
+            cv.draw_image("spr", img, 10.0, 20.0, 100.0, 50.0)
+
+        ctx.build(draw_ui)
+        sprites = [
+            e for e in fake.entries.values() if e["kind"] == "sprite"
+        ]
+        self.assertEqual(len(sprites), 2)
+        # Contain fit of 200x100 inside ~580x96 => preserves 2:1 aspect ratio
+        w_rect = sprites[0]["state"]["rect"]
+        self.assertAlmostEqual(w_rect[2] / w_rect[3], 2.0, places=2)
+
+
+if __name__ == "__main__":
+    unittest.main()

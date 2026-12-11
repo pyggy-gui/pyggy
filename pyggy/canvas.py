@@ -437,6 +437,40 @@ class Canvas:
 
         self._draw_ops.append(op)
 
+    def draw_image(
+        self,
+        key: Any,
+        source: Any,
+        x: float,
+        y: float,
+        w: float | None = None,
+        h: float | None = None,
+        opacity: int = 255,
+        order: int = 18,
+        space: str = "world",
+    ) -> None:
+        """Draw a cached image/texture sprite inside the clipped canvas."""
+        def op(clip: graphics.ScissorGroup) -> None:
+            img = self.ui.cache.resolve_image(source)
+            if img is None:
+                return
+            iw = float(img.width) if w is None else float(w)
+            ih = float(img.height) if h is None else float(h)
+            if space == "world":
+                gl_rect = self.world_rect_to_gl(x, y, iw, ih)
+            else:
+                gl_rect = self.local_rect_to_gl(x, y, iw, ih)
+            self.ui.cache.sprite(
+                (self.id, "img", key),
+                img,
+                gl_rect,
+                order,
+                parent=clip,
+                opacity=opacity,
+            )
+
+        self._draw_ops.append(op)
+
     def draw_text(
         self,
         key: Any,

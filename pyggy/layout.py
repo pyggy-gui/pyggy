@@ -279,6 +279,37 @@ def solve_node(
         cv.commit(rect, _mask_to_radii(corner_mask, r), box_depth)
         return 0.0 if is_abs else rect[3]
 
+    if kind == "menu_bar":
+        bh = float(node["height"])
+        full = node["full_width"]
+        bx = 0.0 if full else x
+        by = 0.0 if full else y
+        bw = ui.win_width if full else w
+        bar_rect = (bx, by, bw, bh)
+        ui.rects[node["id"]] = bar_rect
+        ui.rect_clips[node["id"]] = ui.current_clip_rect
+        widgets.draw_box_bg(
+            ui,
+            node["id"],
+            bar_rect,
+            depth=box_depth,
+            bg_color=theme["panel_header"],
+            radii=(0.0, 0.0, 0.0, 0.0) if full else _mask_to_radii(
+                corner_mask, r,
+            ),
+        )
+        cx = bx + 4.0
+        for child in node["children"]:
+            iw = float(child["width"])
+            irect = (cx, by, iw, bh)
+            ui.rects[child["id"]] = irect
+            ui.rect_clips[child["id"]] = ui.current_clip_rect
+            overlays.render_menu_bar_item(
+                ui, child["id"], irect, child["title"],
+            )
+            cx += iw + 2.0
+        return bh if not full else max(0.0, bh - y)
+
     if kind == "column":
         return _solve_children_column(
             node["children"],
@@ -609,6 +640,182 @@ class Layout:
             })
             target._last_widget_id = cid
         return cv
+
+    def menu_bar(
+        self,
+        height: float | None = None,
+        full_width: bool | None = None,
+    ) -> "Layout":
+        """Create a horizontal top menu bar container (use ``.menu()``)."""
+        target = self._target()
+        if target._suppressed:
+            return self._suppressed_child(target)
+        cid = self._next_id(target, "menu_bar")
+        bh = (
+            float(self.ui.theme["panel_header_height"]) + 2.0
+            if height is None
+            else float(height)
+        )
+        is_full = (
+            target._node.get("id") == ("root",)
+            if full_width is None
+            else bool(full_width)
+        )
+        node = {
+            "kind": "menu_bar",
+            "id": cid,
+            "height": bh,
+            "full_width": is_full,
+            "child_index": 0,
+            "children": [],
+        }
+        target._node["children"].append(node)
+        target._last_widget_id = cid
+        return Layout(
+            self.ui, node, parent=target, in_overlay=target._in_overlay,
+        )
+
+    def menu(
+        self,
+        title: str,
+        items: list[Any] | tuple[Any, ...],
+    ) -> Any:
+        """Add a top-level dropdown menu inside a menu_bar."""
+        target = self._target()
+        if target._suppressed:
+            return None
+        bar_id = target._node["id"]
+        item_id = (bar_id, "menu", target._node["child_index"], title)
+        target._node["child_index"] += 1
+        norm = widgets.normalize_items(items)
+        width = max(44.0, len(title) * 7.5 + 20.0)
+        target._node["children"].append({
+            "kind": "menu_item",
+            "id": item_id,
+            "title": title,
+            "width": width,
+        })
+        target._last_widget_id = item_id
+        return self._run_in_target_context(
+            target,
+            lambda: overlays.interact_menu_bar_item(
+                self.ui, bar_id, item_id, self.ui.rects.get(item_id), norm,
+            ),
+        )
+
+    def tabs(
+        self,
+        data: Any,
+        key: str,
+        items: list[Any] | tuple[Any, ...],
+        height: float | None = None,
+    ) -> Any:
+        """Display a horizontal tab bar bound to data[key] and return value."""
+        target = self._target()
+        if target._suppressed:
+            return prop.get_prop(data, key)
+        wid = self._next_id(target, "tabs", id(data), key)
+        norm = widgets.normalize_items(items)
+        h = (
+            float(self.ui.theme["row_height"]) + 2.0
+            if height is None
+            else float(height)
+        )
+        current = self._run_in_target_context(
+            target,
+            lambda: overlays.interact_tabs(
+                self.ui, wid, self.ui.rects.get(wid), data, key, norm,
+            ),
+        )
+        self._add_leaf(
+            target,
+            wid,
+            h,
+            lambda rect, _rad: overlays.render_tabs(
+                self.ui, wid, rect, data, key, norm,
+            ),
+        )
+        return current
+
+    def tree_view(
+        self,
+        nodes: list[Any] | tuple[Any, ...],
+        data: Any,
+        active_id_key: str,
+        height: float = 180.0,
+        id_key: str = "id",
+        label_key: str = "name",
+        children_key: str = "children",
+        default_open: bool = True,
+    ) -> bool:
+        """Display a Blender Outliner-style collapsible tree view."""
+        target = self._target()
+        if target._suppressed:
+            return False
+        wid = self._next_id(target, "tree", id(data), active_id_key)
+        changed = self._run_in_target_context(
+            target,
+            lambda: overlays.interact_tree_view(
+                self.ui,
+                wid,
+                self.ui.rects.get(wid),
+                nodes,
+                data,
+                active_id_key,
+                id_key=id_key,
+                label_key=label_key,
+                children_key=children_key,
+                default_open=default_open,
+            ),
+        )
+        self._add_leaf(
+            target,
+            wid,
+            float(height),
+            lambda rect, rad: overlays.render_tree_view(
+                self.ui,
+                wid,
+                rect,
+                nodes,
+                data,
+                active_id_key,
+                id_key=id_key,
+                label_key=label_key,
+                children_key=children_key,
+                default_open=default_open,
+                radii=rad,
+            ),
+        )
+        return changed
+
+    def image(
+        self,
+        source: Any,
+        height: float = 150.0,
+        fit: str = "contain",
+        border: bool = True,
+        opacity: int = 255,
+    ) -> None:
+        """Display a cached image/texture (file path or Pyglet image)."""
+        target = self._target()
+        if target._suppressed:
+            return
+        wid = self._next_id(target, "img")
+        self._add_leaf(
+            target,
+            wid,
+            float(height),
+            lambda rect, rad: overlays.render_image_widget(
+                self.ui,
+                wid,
+                rect,
+                source,
+                fit=fit,
+                border=border,
+                opacity=opacity,
+                radii=rad,
+            ),
+        )
 
     def column(
         self,

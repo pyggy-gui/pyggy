@@ -111,6 +111,7 @@ class UiContext:
         self.popup_nodes: list[dict[str, Any]] = []
         self.overlay_rect: Rect | None = None
         self.panel_states: dict[Any, bool] = {}
+        self.tree_states: dict[Any, dict[Any, bool]] = {}
         self.rects: dict[Any, Rect] = {}
         self.rect_clips: dict[Any, Rect | None] = {}
         self.scroll_states: dict[Any, list[float]] = {}
@@ -216,6 +217,25 @@ class UiContext:
             self.panel_states[panel_id] = default_open
         return self.panel_states[panel_id]
 
+    def get_tree_open(
+        self, tree_id: Any, node_id: Any, default_open: bool = True,
+    ) -> bool:
+        """Return whether a tree_view node is currently expanded."""
+        states = self.tree_states.setdefault(tree_id, {})
+        if node_id not in states:
+            states[node_id] = default_open
+        return states[node_id]
+
+    def toggle_tree_open(
+        self, tree_id: Any, node_id: Any, default_open: bool = True,
+    ) -> bool:
+        """Toggle expanded state of a tree_view node and return new value."""
+        states = self.tree_states.setdefault(tree_id, {})
+        new_val = not states.get(node_id, default_open)
+        states[node_id] = new_val
+        self.request_redraw()
+        return new_val
+
     def get_scroll(self, frame_id: Any) -> list[float]:
         """Return mutable [scroll_x, scroll_y] offset for a scrollable zone."""
         state = self.scroll_states.get(frame_id)
@@ -248,11 +268,18 @@ class UiContext:
     def hit_test(self, rect: Rect, widget_id: Any = None) -> bool:
         """Test pointer hover against rect, respecting overlays & clipping."""
         if self.open_menu is not None:
+            kind = self.open_menu["kind"]
             is_dd_btn = (
-                self.open_menu["kind"] == "dropdown"
+                kind == "dropdown"
                 and rect == self.open_menu.get("rect")
             )
-            if not is_dd_btn:
+            is_bar_item = (
+                kind == "menu_bar"
+                and isinstance(widget_id, tuple)
+                and len(widget_id) >= 2
+                and widget_id[0] == self.open_menu.get("bar_id")
+            )
+            if not (is_dd_btn or is_bar_item):
                 return False
         if self.open_popup is not None and not self.in_overlay:
             return False

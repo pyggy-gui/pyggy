@@ -1,9 +1,10 @@
 """Pyglet 2.x primitive cache, SDF rounded boxes, chevrons, and clipping."""
 
+from pathlib import Path
 from typing import Any
 
 import pyglet
-from pyglet import gl, graphics, shapes, text
+from pyglet import gl, graphics, image as pg_image, shapes, sprite, text
 from pyglet.graphics import shader
 
 Rect = tuple[float, float, float, float]
@@ -325,6 +326,7 @@ class PrimitiveCache:
         self.groups: dict[tuple[int, graphics.Group | None], graphics.Group]
         self.groups = {}
         self._scissor_groups: dict[Any, ScissorGroup] = {}
+        self._textures: dict[str, tuple[float, Any]] = {}
         self._shader_groups: dict[
             tuple[str, int, graphics.Group | None], _ShaderGroup
         ] = {}
@@ -670,6 +672,87 @@ class PrimitiveCache:
         if entry["color"] != color:
             obj.color = color
             entry["color"] = color
+        if entry["group"] is not group:
+            obj.group = group
+            entry["group"] = group
+        return obj
+
+    def resolve_image(self, source: Any) -> Any | None:
+        """Resolve a file path or Pyglet image into a cached image object."""
+        if source is None:
+            return None
+        if isinstance(source, (str, Path)):
+            path = Path(source)
+            key = str(path)
+            try:
+                mtime = path.stat().st_mtime
+            except OSError:
+                return None
+            cached = self._textures.get(key)
+            if cached is not None and cached[0] == mtime:
+                return cached[1]
+            loaded = pg_image.load(key)
+            self._textures[key] = (mtime, loaded)
+            return loaded
+        return source
+
+    def sprite(
+        self,
+        key: Any,
+        source: Any,
+        gl_rect: Rect,
+        order: int,
+        parent: graphics.Group | None = None,
+        opacity: int = 255,
+    ) -> Any:
+        """Create or dirty-update a Pyglet 2.x Sprite inside the Batch."""
+        img = self.resolve_image(source)
+        if img is None:
+            return None
+        self.used_keys.add(key)
+        gx, gy, w, h = gl_rect
+        img_w = max(1.0, float(img.width))
+        img_h = max(1.0, float(img.height))
+        sx = max(0.001, w / img_w)
+        sy = max(0.001, h / img_h)
+        group = self.get_group(order, parent)
+        geom = (gx, gy, sx, sy)
+        entry = self.entries.get(key)
+
+        if entry is None:
+            obj = sprite.Sprite(
+                img, x=gx, y=gy, batch=self.batch, group=group,
+            )
+            obj.scale_x = sx
+            obj.scale_y = sy
+            obj.opacity = opacity
+            self.entries[key] = {
+                "kind": "sprite",
+                "obj": obj,
+                "visible": True,
+                "img": img,
+                "geom": geom,
+                "opacity": opacity,
+                "group": group,
+            }
+            return obj
+
+        obj = entry["obj"]
+        if not entry["visible"]:
+            obj.visible = True
+            entry["visible"] = True
+        if entry["img"] is not img:
+            obj.image = img
+            entry["img"] = img
+        if entry["geom"] != geom:
+            obj.x = gx
+            obj.y = gy
+            obj.scale_x = sx
+            obj.scale_y = sy
+            entry["geom"] = geom
+        if entry["opacity"] != opacity:
+            obj.opacity = opacity
+            entry["opacity"] = opacity
         if entry["group"] is not group:
             obj.group = group
             entry["group"] = group
