@@ -74,14 +74,15 @@ pyggy.run(
 
 ### Containers & Layout
 
-- `column(spacing=None, align=False)` / `row(spacing=None, columns=None, align=False)`
-- `split(factor=0.4, spacing=None, align=False)`
-- `box(padding=None)`
-- `panel(title, default_open=True)` (`p = layout.panel("...")`; also truthy when open so `if p := layout.panel("..."):` can skip expensive work)
-- `frame(x, y, width, height, scrollable=False, border=True)` & `scroll_area(...)`
-- `menu_bar()` + `.menu(title, items)` (hover-switching, `"---"` separators)
-- `tabs(data, key, items)`
+- `column(spacing=None, align=False, enabled=True)` / `row(spacing=None, columns=None, align=False, enabled=True)`
+- `split(factor=0.4, spacing=None, align=False, enabled=True)`
+- `box(padding=None, enabled=True)`
+- `panel(title, default_open=True, enabled=True)` (`p = layout.panel("...")`; also truthy when open so `if p := layout.panel("..."):` can skip expensive work)
+- `frame(x, y, width, height, scrollable=False, border=True, enabled=True)` & `scroll_area(...)`
+- `menu_bar(enabled=True)` + `.menu(title, items, enabled=True)` (hover-switching, `"---"` separators)
+- `tabs(data, key, items, enabled=True)`
 - `separator(height=None, line=True)`
+- **Disabling**: set `col.enabled = False` on any container (Blender style) or pass `enabled=False` to any widget; hover tooltips still work on disabled widgets.
 
 ### Data-Bound Properties (`layout.prop(data, key, ...)`)
 
@@ -115,13 +116,17 @@ app = pyggy.App(draw_ui, theme=theme, icon="assets/pyggy_icon.png")
 app.run()
 ```
 
+## Documentation
+
+See the full API reference and examples in [docs/guide.md](docs/guide.md).
+
 ## Demos & Tests
 
 ```bash
-python3 demos/demo_phase1.py     # Core widgets, aligned layouts, live theme
-python3 demos/demo_phase2.py     # Scrollable frames, text_area, overlays, list_view, Save/Load JSON
-python3 demos/demo_phase3.py     # Interactive pan/zoom Canvas node graph
-python3 demos/demo_phase4.py     # Studio layout: menu_bar, Outliner tree_view, tabs, image
+python3 demos/demo_phase1.py  # Core widgets, aligned layouts, live theme
+python3 demos/demo_phase2.py  # Scrollable frames, text_area, overlays, list_view, Save/Load JSON
+python3 demos/demo_phase3.py  # Interactive pan/zoom Canvas node graph
+python3 demos/demo_phase4.py  # Studio layout: menu_bar, Outliner tree_view, tabs, image
 python3 demos/demo_multiview.py  # Single dict synced live across 4 different views & widgets
 
 python3 -m unittest discover -s tests -v
