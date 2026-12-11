@@ -12,6 +12,10 @@ DEFAULT_THEME: dict[str, Any] = {
     # Window and container surfaces (RGBA)
     "window_bg": (36, 36, 36, 255),
     "frame_bg": (40, 40, 40, 255),
+    "canvas_bg": (30, 30, 30, 255),
+    "canvas_grid": (40, 40, 40, 255),
+    "canvas_grid_major": (52, 52, 52, 255),
+    "canvas_axis": (74, 74, 74, 255),
     "panel_bg": (48, 48, 48, 255),
     "panel_header": (56, 56, 56, 255),
     "panel_header_hot": (66, 66, 66, 255),

@@ -1,5 +1,6 @@
 """pyggy: lightweight 100% Python immediate-mode UI library on Pyglet 2.x."""
 
+from pyggy.canvas import Canvas
 from pyggy.graphics import ScissorGroup
 from pyggy.layout import Layout
 from pyggy.prop import get_prop, set_prop
@@ -14,6 +15,7 @@ from pyggy.ui import App, UiContext, run
 
 __all__ = [
     "App",
+    "Canvas",
     "DEFAULT_THEME",
     "Layout",
     "ScissorGroup",

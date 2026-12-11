@@ -3,7 +3,7 @@
 from typing import Any
 
 import pyglet
-from pyglet import gl, graphics, text
+from pyglet import gl, graphics, shapes, text
 from pyglet.graphics import shader
 
 Rect = tuple[float, float, float, float]
@@ -616,6 +616,64 @@ class PrimitiveCache:
             vlist.color[:] = color * 4
             entry["color"] = color
         return vlist
+
+    def line(
+        self,
+        key: Any,
+        x1: float,
+        y1: float,
+        x2: float,
+        y2: float,
+        thickness: float,
+        color: Color,
+        order: int,
+        parent: graphics.Group | None = None,
+    ) -> shapes.Line:
+        """Create or dirty-update a Pyglet 2.x shapes.Line."""
+        self.used_keys.add(key)
+        group = self.get_group(order, parent)
+        geom = (x1, y1, x2, y2, thickness)
+        entry = self.entries.get(key)
+        if entry is None:
+            obj = shapes.Line(
+                x1,
+                y1,
+                x2,
+                y2,
+                thickness=thickness,
+                color=color,
+                batch=self.batch,
+                group=group,
+            )
+            self.entries[key] = {
+                "kind": "line",
+                "obj": obj,
+                "visible": True,
+                "geom": geom,
+                "color": color,
+                "group": group,
+            }
+            return obj
+
+        obj = entry["obj"]
+        if not entry["visible"]:
+            obj.visible = True
+            entry["visible"] = True
+        if entry["geom"] != geom:
+            obj.x = x1
+            obj.y = y1
+            obj.x2 = x2
+            obj.y2 = y2
+            if entry["geom"][4] != thickness:
+                obj.thickness = thickness
+            entry["geom"] = geom
+        if entry["color"] != color:
+            obj.color = color
+            entry["color"] = color
+        if entry["group"] is not group:
+            obj.group = group
+            entry["group"] = group
+        return obj
 
     def label(
         self,

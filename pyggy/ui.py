@@ -115,6 +115,9 @@ class UiContext:
         self.rect_clips: dict[Any, Rect | None] = {}
         self.scroll_states: dict[Any, list[float]] = {}
         self.scroll_drag: dict[str, Any] | None = None
+        self.canvas_states: dict[Any, dict[str, float]] = {}
+        self.canvas_pan_id: Any = None
+        self.canvas_left_id: Any = None
         self._with_stack: list[layout_mod.Layout] = []
         self.drag_state: dict[str, Any] | None = None
         self.current_clip: pg_graphics.Group | None = None
@@ -140,13 +143,19 @@ class UiContext:
         # Pointer and modifier state (Top-Left coordinates)
         self.mouse_x = -1.0
         self.mouse_y = -1.0
+        self.mouse_dx = 0.0
+        self.mouse_dy = 0.0
         self.mouse_down = False
         self.mouse_pressed = False
         self.mouse_released = False
+        self.middle_down = False
+        self.middle_pressed = False
+        self.middle_released = False
         self.right_pressed = False
         self.scroll_dx = 0.0
         self.scroll_dy = 0.0
         self.shift_down = False
+        self.alt_down = False
 
     @property
     def open_dropdown(self) -> dict[str, Any] | None:
@@ -188,8 +197,18 @@ class UiContext:
         self.active_id = None
         self.drag_state = None
         self.scroll_drag = None
+        self.canvas_pan_id = None
+        self.canvas_left_id = None
         self.force_sync = True
         self.request_redraw()
+
+    def get_canvas_state(self, canvas_id: Any) -> dict[str, float]:
+        """Return persistent pan/zoom state dict for a canvas."""
+        state = self.canvas_states.get(canvas_id)
+        if state is None:
+            state = {"pan_x": 0.0, "pan_y": 0.0, "zoom": 1.0}
+            self.canvas_states[canvas_id] = state
+        return state
 
     def get_panel_open(self, panel_id: Any, default_open: bool) -> bool:
         """Return whether a collapsible panel is currently expanded."""
@@ -478,10 +497,19 @@ class UiContext:
             self.active_id = None
             self.drag_state = None
             self.scroll_drag = None
+            self.canvas_left_id = None
+            if not self.middle_down:
+                self.canvas_pan_id = None
+        if self.middle_released:
+            self.canvas_pan_id = None
         if self.open_popup is not None:
             self.open_popup["just_opened"] = False
+        self.mouse_dx = 0.0
+        self.mouse_dy = 0.0
         self.mouse_pressed = False
         self.mouse_released = False
+        self.middle_pressed = False
+        self.middle_released = False
         self.right_pressed = False
         self.scroll_dx = 0.0
         self.scroll_dy = 0.0
@@ -547,22 +575,30 @@ class UiContext:
         self.request_redraw()
 
     def on_mouse_motion(
-        self, x: float, y: float, _dx: float, _dy: float,
+        self, x: float, y: float, dx: float, dy: float,
     ) -> None:
         """Track pointer position in Top-Left coordinates."""
         self.mouse_x = float(x)
         self.mouse_y = self.win_height - float(y)
+        self.mouse_dx += float(dx)
+        self.mouse_dy -= float(dy)
         self.request_redraw()
 
     def on_mouse_press(
         self, x: float, y: float, button: int, modifiers: int,
     ) -> None:
-        """Handle left/right mouse press and outside-click unfocus."""
+        """Handle left/middle/right mouse press and outside-click unfocus."""
         self.mouse_x = float(x)
         self.mouse_y = self.win_height - float(y)
         self.shift_down = bool(modifiers & key.MOD_SHIFT)
+        self.alt_down = bool(modifiers & key.MOD_ALT)
         self._cancel_tooltip()
 
+        if button == mouse.MIDDLE:
+            self.middle_down = True
+            self.middle_pressed = True
+            self.request_redraw()
+            return
         if button == mouse.RIGHT:
             self.right_pressed = True
             self.request_redraw()
@@ -591,10 +627,16 @@ class UiContext:
         buttons: int,
         modifiers: int,
     ) -> None:
-        """Route drag to focused Caret or active draggable widget."""
+        """Route drag to focused Caret, canvas pan, or draggable widgets."""
         self.mouse_x = float(x)
         self.mouse_y = self.win_height - float(y)
+        self.mouse_dx += float(dx)
+        self.mouse_dy -= float(dy)
         self.shift_down = bool(modifiers & key.MOD_SHIFT)
+        self.alt_down = bool(modifiers & key.MOD_ALT)
+        if buttons & mouse.MIDDLE:
+            self.request_redraw()
+            return
         if not (buttons & mouse.LEFT):
             return
         if (
@@ -615,6 +657,12 @@ class UiContext:
         self.mouse_x = float(x)
         self.mouse_y = self.win_height - float(y)
         self.shift_down = bool(modifiers & key.MOD_SHIFT)
+        self.alt_down = bool(modifiers & key.MOD_ALT)
+        if button == mouse.MIDDLE:
+            self.middle_down = False
+            self.middle_released = True
+            self.request_redraw()
+            return
         if button != mouse.LEFT:
             return
         self.mouse_down = False
@@ -650,6 +698,7 @@ class UiContext:
     def on_key_press(self, symbol: int, modifiers: int) -> bool:
         """Handle shortcut keys, focus exit, and clipboard operations."""
         self.shift_down = bool(modifiers & key.MOD_SHIFT)
+        self.alt_down = bool(modifiers & key.MOD_ALT)
         if symbol == key.ESCAPE:
             if self.open_menu is not None:
                 self.close_menu()
@@ -710,6 +759,7 @@ class UiContext:
     def on_key_release(self, _symbol: int, modifiers: int) -> None:
         """Track modifier key release."""
         self.shift_down = bool(modifiers & key.MOD_SHIFT)
+        self.alt_down = bool(modifiers & key.MOD_ALT)
 
     def on_text(self, text_value: str) -> bool:
         """Route typed text exclusively to the focused Caret."""

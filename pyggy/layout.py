@@ -7,7 +7,7 @@ col.prop(...)``) and optional ``with`` blocks (``with layout.frame(...):``).
 from collections.abc import Callable
 from typing import Any
 
-from pyggy import graphics, overlays, prop, widgets
+from pyggy import canvas as canvas_mod, graphics, overlays, prop, widgets
 
 Rect = tuple[float, float, float, float]
 CornerMask = tuple[bool, bool, bool, bool]
@@ -268,6 +268,16 @@ def solve_node(
 
     if kind == "frame":
         return _solve_frame(node, x, y, w, corner_mask, box_depth, ui)
+
+    if kind == "canvas":
+        cv = node["canvas"]
+        is_abs = node["absolute"]
+        if is_abs:
+            rect = cv.rect
+        else:
+            rect = (x, y, w, float(node["height"]))
+        cv.commit(rect, _mask_to_radii(corner_mask, r), box_depth)
+        return 0.0 if is_abs else rect[3]
 
     if kind == "column":
         return _solve_children_column(
@@ -543,6 +553,62 @@ class Layout:
             border=False,
             padding=padding,
         )
+
+    def canvas(
+        self,
+        x: float | None = None,
+        y: float | None = None,
+        width: float | None = None,
+        height: float | None = None,
+        pan_zoom: bool = True,
+        min_zoom: float = 0.2,
+        max_zoom: float = 5.0,
+        border: bool = True,
+        bg_color: tuple[int, int, int, int] | None = None,
+    ) -> canvas_mod.Canvas:
+        """Create a clipped 2D custom canvas (flat or ``with``)."""
+        target = self._target()
+        cid = self._next_id(target, "canvas")
+        is_abs = x is not None or y is not None
+        pad = float(self.ui.theme["padding"])
+        if is_abs:
+            cx = 0.0 if x is None else float(x)
+            cy = 0.0 if y is None else float(y)
+            cw = (
+                float(width)
+                if width is not None
+                else max(40.0, self.ui.win_width - cx - pad)
+            )
+            ch = (
+                float(height)
+                if height is not None
+                else max(40.0, self.ui.win_height - cy - pad)
+            )
+            rect = (cx, cy, cw, ch)
+        else:
+            ch = 240.0 if height is None else float(height)
+            rect = self.ui.rects.get(cid, (0.0, 0.0, 200.0, ch))
+
+        cv = canvas_mod.Canvas(
+            self.ui,
+            cid,
+            rect,
+            pan_zoom=pan_zoom,
+            min_zoom=min_zoom,
+            max_zoom=max_zoom,
+            border=border,
+            bg_color=bg_color,
+        )
+        if not target._suppressed:
+            target._node["children"].append({
+                "kind": "canvas",
+                "id": cid,
+                "absolute": is_abs,
+                "height": ch,
+                "canvas": cv,
+            })
+            target._last_widget_id = cid
+        return cv
 
     def column(
         self,
