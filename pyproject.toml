@@ -31,6 +31,9 @@ dependencies = [
     "pyglet>=2.0",
 ]
 
+[project.optional-dependencies]
+qt = ["PySide6"]
+
 [project.urls]
 Homepage = "https://github.com/pyggy-gui/pyggy"
 Repository = "https://github.com/pyggy-gui/pyggy"

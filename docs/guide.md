@@ -16,7 +16,8 @@ Complete reference of all containers, widgets, overlays, custom `Canvas` drawing
 8. [Custom 2D `Canvas`](#8-custom-2d-canvas)
 9. [JSON Save / Load & `invalidate()`](#9-json-save--load--invalidate)
 10. [Live Themes](#10-live-themes)
-11. [Best Practices](#11-best-practices)
+11. [Embedding in Qt / PySide (`pyggy.qt`)](#11-embedding-in-qt--pyside-pyggyqt)
+12. [Best Practices](#12-best-practices)
 
 ---
 
@@ -651,7 +652,39 @@ layout.prop(theme, "disabled_alpha", widget="slider", min_val=0.15, max_val=0.85
 
 ---
 
-## 11. Best Practices
+## 11. Embedding in Qt / PySide (`pyggy.qt`)
+
+`pyggy.qt` is an optional module (core `pyggy` keeps zero Qt dependencies) that embeds a `pyggy` UI inside any PySide window or DCC panel (Nuke, Maya, Houdini) via `QOpenGLWidget`. It supports `PySide6` and `PySide2`.
+
+```python
+from PySide6 import QtWidgets
+import pyggy
+from pyggy.qt import PyggyWidget, configure_opengl
+
+configure_opengl()  # standalone PySide apps only (skip inside DCCs)
+qt_app = QtWidgets.QApplication([])
+
+app_data = {"speed": 2.5, "active": True}
+
+def draw_ui(layout: pyggy.Layout) -> None:
+    p = layout.panel("Controls")
+    p.prop(app_data, "speed", widget="slider", min_val=0.0, max_val=10.0)
+    p.prop(app_data, "active", widget="checkbox")
+
+win = QtWidgets.QMainWindow()
+view = PyggyWidget(draw_ui)
+win.setCentralWidget(view)
+win.show()
+qt_app.exec()
+```
+
+- Call `view.refresh()` after mutating `app_data` from Qt callbacks.
+- Call `view.invalidate()` after replacing/reloading `app_data`.
+- See [demo_pyside6.py](../demos/demo_pyside6.py) for a full bidirectional Qt ↔ `pyggy` example.
+
+---
+
+## 12. Best Practices
 
 - **Keep `draw_ui` fast and deterministic**: `draw_ui` runs only on user events (0% idle CPU), and widget IDs are derived from the layout path plus `(id(data), key)`.
 - **Keep `app_data` separate from `ui_state`**: Put persistent domain data in `app_data` and ephemeral flags (drag state, status messages, cached textures) in `ui_state`.

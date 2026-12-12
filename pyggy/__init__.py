@@ -1,33 +1,48 @@
 """pyggy: lightweight 100% Python immediate-mode UI library on Pyglet 2.x."""
 
-from pyggy.canvas import Canvas
-from pyggy.graphics import ScissorGroup
-from pyggy.layout import Layout
-from pyggy.prop import get_prop, set_prop
-from pyggy.theme import (
-    DEFAULT_THEME,
-    bind_theme,
-    load_theme,
-    make_theme,
-    save_theme,
-)
-from pyggy.ui import App, UiContext, run
+from importlib import import_module
+from typing import TYPE_CHECKING, Any
 
 __version__ = "0.0.1"
 
-__all__ = [
-    "App",
-    "Canvas",
-    "DEFAULT_THEME",
-    "Layout",
-    "ScissorGroup",
-    "UiContext",
-    "__version__",
-    "bind_theme",
-    "get_prop",
-    "load_theme",
-    "make_theme",
-    "run",
-    "save_theme",
-    "set_prop",
-]
+if TYPE_CHECKING:
+    from pyggy.canvas import Canvas
+    from pyggy.graphics import ScissorGroup
+    from pyggy.layout import Layout
+    from pyggy.prop import get_prop, set_prop
+    from pyggy.theme import (
+        DEFAULT_THEME,
+        bind_theme,
+        load_theme,
+        make_theme,
+        save_theme,
+    )
+    from pyggy.ui import App, UiContext, run
+
+_EXPORTS: dict[str, tuple[str, str]] = {
+    "App": ("pyggy.ui", "App"),
+    "Canvas": ("pyggy.canvas", "Canvas"),
+    "DEFAULT_THEME": ("pyggy.theme", "DEFAULT_THEME"),
+    "Layout": ("pyggy.layout", "Layout"),
+    "ScissorGroup": ("pyggy.graphics", "ScissorGroup"),
+    "UiContext": ("pyggy.ui", "UiContext"),
+    "bind_theme": ("pyggy.theme", "bind_theme"),
+    "get_prop": ("pyggy.prop", "get_prop"),
+    "load_theme": ("pyggy.theme", "load_theme"),
+    "make_theme": ("pyggy.theme", "make_theme"),
+    "run": ("pyggy.ui", "run"),
+    "save_theme": ("pyggy.theme", "save_theme"),
+    "set_prop": ("pyggy.prop", "set_prop"),
+}
+
+__all__ = sorted([*list(_EXPORTS.keys()), "__version__"])
+
+
+def __getattr__(name: str) -> Any:
+    target = _EXPORTS.get(name)
+    if target is None:
+        raise AttributeError(f"module 'pyggy' has no attribute {name!r}")
+    mod_name, attr_name = target
+    value = getattr(import_module(mod_name), attr_name)
+    globals()[name] = value
+    return value
