@@ -187,6 +187,81 @@ def _draw_split_handles(
         )
 
 
+def _measure_column_height(
+    children: list[dict[str, Any]],
+    w: float,
+    gap: float,
+    ui: Any,
+) -> float:
+    """Measure non-stretch vertical height of a column without rendering."""
+    flow = [
+        c for c in children
+        if not c.get("absolute") and c["kind"] != "stretch"
+    ]
+    if not flow:
+        return 0.0
+    total = sum(_measure_height(c, w, ui) for c in flow)
+    return total + gap * (len(flow) - 1)
+
+
+def _measure_height(node: dict[str, Any], w: float, ui: Any) -> float:
+    """Estimate natural height of a node for stretch slack computation."""
+    kind = node["kind"]
+    if kind == "stretch":
+        return 0.0
+    if kind == "leaf":
+        return float(node["height"])
+    if kind == "frame":
+        if node.get("absolute"):
+            return 0.0
+        return float(node["height"]) if node["height"] is not None else 200.0
+    if kind == "canvas":
+        if node.get("absolute"):
+            return 0.0
+        return float(node["height"]) if node["height"] is not None else 200.0
+    if kind == "menu_bar":
+        bh = float(node["height"])
+        if node.get("full_width"):
+            return max(0.0, bh - float(ui.theme["padding"]))
+        return bh
+    if kind == "column":
+        if node.get("height") is not None:
+            return float(node["height"])
+        return _measure_column_height(
+            node["children"], w, float(node["spacing"]), ui,
+        )
+    if kind == "row":
+        children = [c for c in node["children"] if c["kind"] != "stretch"]
+        if not children:
+            return 0.0
+        cw = max(1.0, w / len(children))
+        return max(_measure_height(c, cw, ui) for c in children)
+    if kind == "box":
+        pad = float(node["padding"])
+        inner = _measure_column_height(
+            node["children"],
+            max(1.0, w - 2.0 * pad),
+            float(node["spacing"]),
+            ui,
+        )
+        return inner + 2.0 * pad
+    if kind == "panel":
+        theme = ui.theme
+        hdr_h = float(theme["panel_header_height"])
+        if not node.get("is_open", True):
+            return hdr_h
+        pad = float(theme["padding"])
+        border = float(theme["border_width"])
+        inner = _measure_column_height(
+            node["children"],
+            max(1.0, w - 2.0 * pad),
+            float(node["spacing"]),
+            ui,
+        )
+        return hdr_h + inner + 2.0 * pad - border
+    return 0.0
+
+
 def _solve_children_column(
     children: list[dict[str, Any]],
     x: float,
@@ -203,20 +278,49 @@ def _solve_children_column(
     flow = [c for c in children if not c.get("absolute")]
     absolute = [c for c in children if c.get("absolute")]
     total = len(flow)
+    stretches = [c for c in flow if c["kind"] == "stretch"]
+
+    if not stretches:
+        cy = y
+        bottom = (y + avail_h) if avail_h is not None else None
+        for idx, child in enumerate(flow):
+            mask = _child_mask(corner_mask, align, False, idx, total)
+            child_avail = (
+                max(40.0, bottom - cy) if bottom is not None else None
+            )
+            ch = solve_node(
+                child, x, cy, w, mask, box_depth, ui, avail_h=child_avail,
+            )
+            cy += ch + gap
+        for child in absolute:
+            solve_node(child, x, y, w, _ALL_CORNERS, 0, ui)
+        return max(0.0, cy - gap - y) if total > 0 else 0.0
+
+    non_stretch = [c for c in flow if c["kind"] != "stretch"]
+    ns_total = len(non_stretch)
+    fixed_h = (
+        sum(_measure_height(c, w, ui) for c in non_stretch)
+        + gap * max(0, ns_total - 1)
+    )
+    total_h = avail_h if avail_h is not None else _fill_height(y, ui)
+    slack = max(0.0, total_h - fixed_h)
+    w_sum = sum(float(c.get("weight", 1.0)) for c in stretches)
+
     cy = y
-    bottom = (y + avail_h) if avail_h is not None else None
-    for idx, child in enumerate(flow):
-        mask = _child_mask(corner_mask, align, False, idx, total)
-        child_avail = (
-            max(40.0, bottom - cy) if bottom is not None else None
-        )
-        ch = solve_node(
-            child, x, cy, w, mask, box_depth, ui, avail_h=child_avail,
-        )
-        cy += ch + gap
+    ns_idx = 0
+    for child in flow:
+        if child["kind"] == "stretch":
+            cy += slack * (float(child.get("weight", 1.0)) / w_sum)
+            continue
+        mask = _child_mask(corner_mask, align, False, ns_idx, ns_total)
+        ch = solve_node(child, x, cy, w, mask, box_depth, ui)
+        cy += ch
+        ns_idx += 1
+        if ns_idx < ns_total:
+            cy += gap
     for child in absolute:
         solve_node(child, x, y, w, _ALL_CORNERS, 0, ui)
-    return max(0.0, cy - gap - y) if total > 0 else 0.0
+    return max(0.0, cy - y)
 
 
 def _fill_height(y: float, ui: Any) -> float:
@@ -424,6 +528,9 @@ def _solve_node_inner(
     r = float(theme["corner_radius"])
     kind = node["kind"]
 
+    if kind == "stretch":
+        return 0.0
+
     if kind == "leaf":
         h = node["height"]
         rect = (x, y, w, h)
@@ -574,6 +681,60 @@ def _solve_node_inner(
         raw_w = node.get("weights")
         resizable = bool(node.get("resizable"))
         if raw_w is None and not resizable:
+            stretches = [c for c in children if c["kind"] == "stretch"]
+            if stretches:
+                non_stretch = [c for c in children if c["kind"] != "stretch"]
+                ns_total = len(non_stretch)
+                ns_widths = [
+                    float(c.get("hint_w") or 100.0) for c in non_stretch
+                ]
+                fixed_w = sum(ns_widths) + gap * max(0, ns_total - 1)
+                if fixed_w > w and sum(ns_widths) > 0.0:
+                    scale = max(0.1, (w - gap * max(0, ns_total - 1))) / sum(
+                        ns_widths,
+                    )
+                    ns_widths = [max(16.0, nw * scale) for nw in ns_widths]
+                    fixed_w = sum(ns_widths) + gap * max(0, ns_total - 1)
+                slack = max(0.0, w - fixed_w)
+                w_sum = sum(float(c.get("weight", 1.0)) for c in stretches)
+                cx = x
+                max_h = 0.0
+                ns_idx = 0
+                for idx, child in enumerate(children):
+                    if child["kind"] == "stretch":
+                        cx += slack * (
+                            float(child.get("weight", 1.0)) / w_sum
+                        )
+                        continue
+                    cw = ns_widths[ns_idx]
+                    if node["align"]:
+                        ptl, ptr, pbr, pbl = corner_mask
+                        first = (
+                            idx == 0
+                            or children[idx - 1]["kind"] == "stretch"
+                        )
+                        last = (
+                            idx + 1 >= len(children)
+                            or children[idx + 1]["kind"] == "stretch"
+                        )
+                        mask = (
+                            ptl and first,
+                            ptr and last,
+                            pbr and last,
+                            pbl and first,
+                        )
+                    else:
+                        mask = _ALL_CORNERS
+                    ch = solve_node(
+                        child, cx, y, cw, mask, box_depth, ui, avail_h=avail_h,
+                    )
+                    max_h = max(max_h, ch)
+                    cx += cw
+                    ns_idx += 1
+                    if ns_idx < ns_total:
+                        cx += gap
+                return max_h
+
             cols = max(total, node["columns"] or total)
             item_w = max(1.0, (w - gap * (cols - 1)) / cols)
             cx = x
@@ -1427,16 +1588,32 @@ class Layout:
         height: float,
         render_fn: Any,
         enabled: bool = True,
+        hint_w: float | None = None,
     ) -> None:
-        target._node["children"].append({
+        leaf: dict[str, Any] = {
             "kind": "leaf",
             "id": wid,
             "height": height,
             "render": render_fn,
             "enabled": enabled,
-        })
+        }
+        if hint_w is not None:
+            leaf["hint_w"] = float(hint_w)
+        target._node["children"].append(leaf)
         target._last_widget_id = wid
         target._last_widget_enabled = enabled
+
+    def stretch(self, weight: float = 1.0) -> None:
+        """Insert a flexible spacer absorbing remaining row or column space."""
+        target = self._target()
+        if target._suppressed:
+            return
+        wid = self._next_id(target, "stretch")
+        target._node["children"].append({
+            "kind": "stretch",
+            "id": wid,
+            "weight": max(0.01, float(weight)),
+        })
 
     def separator(
         self,
@@ -1492,13 +1669,15 @@ class Layout:
                 self.ui, wid, rect, text, align=align, color=col,
             )
 
-        self._add_leaf(target, wid, h, render, enabled=is_en)
+        hint_w = max(40.0, len(text) * 7.2 + 16.0)
+        self._add_leaf(target, wid, h, render, enabled=is_en, hint_w=hint_w)
 
     def button(
         self,
         text: str,
         height: float | None = None,
         enabled: bool = True,
+        width: float | None = None,
     ) -> bool:
         """Display a push button and return True when clicked."""
         target = self._target()
@@ -1521,6 +1700,11 @@ class Layout:
             if is_en
             else False
         )
+        hint_w = (
+            float(width)
+            if width is not None
+            else max(74.0, len(text) * 7.5 + 24.0)
+        )
         self._add_leaf(
             target,
             wid,
@@ -1529,6 +1713,7 @@ class Layout:
                 self.ui, wid, rect, text, radii=rad,
             ),
             enabled=is_en,
+            hint_w=hint_w,
         )
         return clicked
 

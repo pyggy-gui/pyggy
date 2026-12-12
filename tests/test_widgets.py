@@ -467,6 +467,42 @@ class TestNavigationAndWidgets(unittest.TestCase):
             painter.end()
         self.assertIsNotNone(qt_app)
 
+    def test_stretch_pins_dialog_footer_bottom_and_right(self) -> None:
+        ctx, _ = make_headless_ui(420.0, 320.0)
+        data = {"path": "/tmp/out.exr", "fps": 24}
+
+        def draw_ui(layout: Any) -> None:
+            p = layout.panel("Export")
+            p.prop(data, "path", label="Path")
+            p.prop(data, "fps", label="FPS")
+            layout.stretch()
+            bar = layout.row(align=True)
+            bar.stretch()
+            bar.button("Cancel")
+            bar.button("OK")
+
+        ctx.build(draw_ui)
+        pad = float(ctx.theme["padding"])
+        cancel_r = next(
+            r for k, r in ctx.rects.items()
+            if isinstance(k, tuple) and "Cancel" in k
+        )
+        ok_r = next(
+            r for k, r in ctx.rects.items()
+            if isinstance(k, tuple) and "OK" in k
+        )
+        # Footer buttons pinned cleanly to bottom edge and right edge
+        self.assertAlmostEqual(
+            ok_r[1] + ok_r[3], 320.0 - pad, places=1,
+        )
+        self.assertAlmostEqual(
+            cancel_r[1] + cancel_r[3], 320.0 - pad, places=1,
+        )
+        self.assertAlmostEqual(
+            ok_r[0] + ok_r[2], 420.0 - pad, places=1,
+        )
+        self.assertGreater(cancel_r[0], 200.0)
+
 
 if __name__ == "__main__":
     unittest.main()
