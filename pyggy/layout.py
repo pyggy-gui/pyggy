@@ -67,6 +67,120 @@ def _mask_to_radii(mask: CornerMask, radius: float) -> Radii:
     )
 
 
+def _normalize_weights(
+    raw_weights: list[float] | tuple[float, ...] | None,
+    count: int,
+) -> list[float]:
+    """Return count positive weights normalized to sum to 1.0."""
+    if count <= 0:
+        return []
+    if not raw_weights:
+        return [1.0 / count] * count
+    vals = [max(0.01, float(v)) for v in raw_weights[:count]]
+    if len(vals) < count:
+        avg = sum(vals) / len(vals)
+        vals.extend([avg] * (count - len(vals)))
+    total = sum(vals)
+    return [v / total for v in vals]
+
+
+def _update_split_drag(
+    node_id: Any,
+    weights: list[float],
+    hit_rects: list[Rect],
+    span: float,
+    horizontal: bool,
+    ui: Any,
+) -> tuple[int, int]:
+    """Handle splitter divider drag/hover and return (drag_idx, hover_idx)."""
+    drag = ui.split_drag
+    drag_idx = -1
+    hover_idx = -1
+    mouse_pos = ui.mouse_x if horizontal else ui.mouse_y
+
+    if drag is not None and drag["id"] == node_id:
+        idx = int(drag["index"])
+        if 0 <= idx < len(weights) - 1 and ui.mouse_down:
+            drag_idx = idx
+            delta = (mouse_pos - drag["start_mouse"]) / max(1.0, drag["span"])
+            sw = drag["start_weights"]
+            pair = sw[idx] + sw[idx + 1]
+            min_f = min(pair * 0.45, 48.0 / max(1.0, drag["span"]))
+            new_a = max(min_f, min(pair - min_f, sw[idx] + delta))
+            new_b = pair - new_a
+            if (
+                abs(new_a - weights[idx]) > 1e-6
+                or abs(new_b - weights[idx + 1]) > 1e-6
+            ):
+                weights[idx] = new_a
+                weights[idx + 1] = new_b
+                ui.request_redraw()
+        return drag_idx, hover_idx
+
+    if ui.disabled or ui.split_drag is not None:
+        return drag_idx, hover_idx
+
+    for idx, rect in enumerate(hit_rects):
+        if ui.hit_test(rect):
+            hover_idx = idx
+            if ui.mouse_pressed:
+                ui.split_drag = {
+                    "id": node_id,
+                    "index": idx,
+                    "start_mouse": mouse_pos,
+                    "start_weights": list(weights),
+                    "span": max(1.0, span),
+                }
+                drag_idx = idx
+            break
+    return drag_idx, hover_idx
+
+
+def _draw_split_handles(
+    node_id: Any,
+    gaps: list[Rect],
+    horizontal: bool,
+    drag_idx: int,
+    hover_idx: int,
+    ui: Any,
+) -> None:
+    """Render subtle draggable divider grips inside resizable gaps."""
+    theme = ui.theme
+    for idx, (gx, gy, gw, gh) in enumerate(gaps):
+        active = idx == drag_idx
+        hot = idx == hover_idx
+        col = (
+            theme["accent"]
+            if active
+            else (theme["scrollbar_thumb_hot"] if hot else theme["separator"])
+        )
+        thick = 2.0 if (active or hot) else 1.0
+        if horizontal:
+            bar_h = gh if (active or hot) else min(36.0, gh * 0.35)
+            bar_rect = (
+                gx + (gw - thick) * 0.5,
+                gy + (gh - bar_h) * 0.5,
+                thick,
+                max(2.0, bar_h),
+            )
+        else:
+            bar_w = gw if (active or hot) else min(36.0, gw * 0.35)
+            bar_rect = (
+                gx + (gw - bar_w) * 0.5,
+                gy + (gh - thick) * 0.5,
+                max(2.0, bar_w),
+                thick,
+            )
+        ui.cache.rect(
+            (node_id, "s_hdl", idx),
+            graphics.to_gl_rect(bar_rect, ui.win_height),
+            col,
+            ui.layer(graphics.LAYER_WIDGET_FG),
+            parent=ui.current_clip,
+            radii=(1.0, 1.0, 1.0, 1.0),
+        )
+
+
 def _solve_children_column(
     children: list[dict[str, Any]],
     x: float,
@@ -77,15 +191,22 @@ def _solve_children_column(
     corner_mask: CornerMask,
     box_depth: int,
     ui: Any,
+    avail_h: float | None = None,
 ) -> float:
     """Lay out children vertically and return their combined height."""
     flow = [c for c in children if not c.get("absolute")]
     absolute = [c for c in children if c.get("absolute")]
     total = len(flow)
     cy = y
+    bottom = (y + avail_h) if avail_h is not None else None
     for idx, child in enumerate(flow):
         mask = _child_mask(corner_mask, align, False, idx, total)
-        ch = solve_node(child, x, cy, w, mask, box_depth, ui)
+        child_avail = (
+            max(40.0, bottom - cy) if bottom is not None else None
+        )
+        ch = solve_node(
+            child, x, cy, w, mask, box_depth, ui, avail_h=child_avail,
+        )
         cy += ch + gap
     for child in absolute:
         solve_node(child, x, y, w, _ALL_CORNERS, 0, ui)
@@ -111,6 +232,7 @@ def _solve_frame(
     corner_mask: CornerMask,
     box_depth: int,
     ui: Any,
+    avail_h: float | None = None,
 ) -> float:
     """Resolve a clipped, optionally scrollable frame or scroll_area."""
     theme = ui.theme
@@ -128,6 +250,8 @@ def _solve_frame(
         fw = w
     if node["height"] is not None:
         fh = float(node["height"])
+    elif not is_abs and avail_h is not None:
+        fh = max(40.0, avail_h)
     else:
         fh = _fill_height(fy, ui)
 
@@ -259,6 +383,7 @@ def solve_node(
     corner_mask: CornerMask,
     box_depth: int,
     ui: Any,
+    avail_h: float | None = None,
 ) -> float:
     """Resolve Top-Left geometry for node, store ui.rects, and render."""
     if not node.get("enabled", True) and not ui.disabled:
@@ -268,12 +393,14 @@ def solve_node(
         ui.cache.alpha_scale = float(ui.theme["disabled_alpha"])
         try:
             return _solve_node_inner(
-                node, x, y, w, corner_mask, box_depth, ui,
+                node, x, y, w, corner_mask, box_depth, ui, avail_h=avail_h,
             )
         finally:
             ui.disabled = prev_disabled
             ui.cache.alpha_scale = prev_alpha
-    return _solve_node_inner(node, x, y, w, corner_mask, box_depth, ui)
+    return _solve_node_inner(
+        node, x, y, w, corner_mask, box_depth, ui, avail_h=avail_h,
+    )
 
 
 def _solve_node_inner(
@@ -284,6 +411,7 @@ def _solve_node_inner(
     corner_mask: CornerMask,
     box_depth: int,
     ui: Any,
+    avail_h: float | None = None,
 ) -> float:
     """Inner solver for solve_node."""
     theme = ui.theme
@@ -298,7 +426,9 @@ def _solve_node_inner(
         return h
 
     if kind == "frame":
-        return _solve_frame(node, x, y, w, corner_mask, box_depth, ui)
+        return _solve_frame(
+            node, x, y, w, corner_mask, box_depth, ui, avail_h=avail_h,
+        )
 
     if kind == "canvas":
         cv = node["canvas"]
@@ -306,11 +436,12 @@ def _solve_node_inner(
         if is_abs:
             rect = cv.rect
         else:
-            ch = (
-                _fill_height(y, ui)
-                if node["height"] is None
-                else float(node["height"])
-            )
+            if node["height"] is not None:
+                ch = float(node["height"])
+            elif avail_h is not None:
+                ch = max(40.0, avail_h)
+            else:
+                ch = _fill_height(y, ui)
             rect = (x, y, w, ch)
         cv.commit(rect, _mask_to_radii(corner_mask, r), box_depth)
         return 0.0 if is_abs else rect[3]
@@ -358,50 +489,150 @@ def _solve_node_inner(
         return bh if not full else max(0.0, bh - y)
 
     if kind == "column":
-        return _solve_children_column(
-            node["children"],
-            x,
-            y,
-            w,
-            node["spacing"],
-            node["align"],
-            corner_mask,
-            box_depth,
-            ui,
+        children = node["children"]
+        raw_w = node.get("weights")
+        resizable = bool(node.get("resizable"))
+        if raw_w is None and not resizable:
+            return _solve_children_column(
+                children,
+                x,
+                y,
+                w,
+                node["spacing"],
+                node["align"],
+                corner_mask,
+                box_depth,
+                ui,
+                avail_h=avail_h,
+            )
+        flow = [c for c in children if not c.get("absolute")]
+        absolute = [c for c in children if c.get("absolute")]
+        total = len(flow)
+        if total == 0:
+            return 0.0
+        gap = float(node["spacing"])
+        exp_h = node.get("height")
+        total_h = (
+            float(exp_h)
+            if exp_h is not None
+            else (avail_h if avail_h is not None else _fill_height(y, ui))
         )
+        span = max(1.0, total_h - gap * max(0, total - 1))
+        defaults = _normalize_weights(raw_w, total)
+        weights = (
+            ui.get_split_weights(node["id"], defaults)
+            if resizable
+            else defaults
+        )
+        drag_idx = -1
+        hover_idx = -1
+        if resizable and total > 1:
+            hit_rects: list[Rect] = []
+            hy = y
+            for idx in range(total - 1):
+                hy += span * weights[idx]
+                hit_rects.append((x, hy - 2.0, w, gap + 4.0))
+                hy += gap
+            drag_idx, hover_idx = _update_split_drag(
+                node["id"], weights, hit_rects, span, False, ui,
+            )
+        cy = y
+        gaps: list[Rect] = []
+        for idx, child in enumerate(flow):
+            ch = (
+                max(1.0, y + total_h - cy)
+                if idx == total - 1
+                else max(1.0, span * weights[idx])
+            )
+            mask = _child_mask(corner_mask, node["align"], False, idx, total)
+            solve_node(child, x, cy, w, mask, box_depth, ui, avail_h=ch)
+            cy += ch
+            if idx < total - 1:
+                gaps.append((x, cy, w, gap))
+                cy += gap
+        for child in absolute:
+            solve_node(child, x, y, w, _ALL_CORNERS, 0, ui)
+        ui.store_rect(node["id"], (x, y, w, total_h))
+        if resizable and gaps:
+            _draw_split_handles(
+                node["id"], gaps, False, drag_idx, hover_idx, ui,
+            )
+        return total_h
 
     if kind == "row":
         children = node["children"]
         total = len(children)
         if total == 0:
             return 0.0
-        gap = node["spacing"]
-        cols = max(total, node["columns"] or total)
-        item_w = max(1.0, (w - gap * (cols - 1)) / cols)
+        gap = float(node["spacing"])
+        raw_w = node.get("weights")
+        resizable = bool(node.get("resizable"))
+        if raw_w is None and not resizable:
+            cols = max(total, node["columns"] or total)
+            item_w = max(1.0, (w - gap * (cols - 1)) / cols)
+            cx = x
+            max_h = 0.0
+            for idx, child in enumerate(children):
+                cw = max(1.0, x + w - cx) if idx == cols - 1 else item_w
+                mask = _child_mask(
+                    corner_mask, node["align"], True, idx, total,
+                )
+                ch = solve_node(
+                    child, cx, y, cw, mask, box_depth, ui, avail_h=avail_h,
+                )
+                cx += item_w + gap
+                max_h = max(max_h, ch)
+            return max_h
+
+        span = max(1.0, w - gap * max(0, total - 1))
+        defaults = _normalize_weights(raw_w, total)
+        weights = (
+            ui.get_split_weights(node["id"], defaults)
+            if resizable
+            else defaults
+        )
+        drag_idx = -1
+        hover_idx = -1
+        if resizable and total > 1:
+            prev_r = ui.rects.get(node["id"])
+            est_h = (
+                prev_r[3]
+                if prev_r is not None
+                else (avail_h if avail_h is not None else _fill_height(y, ui))
+            )
+            hit_rects = []
+            hx = x
+            for idx in range(total - 1):
+                hx += span * weights[idx]
+                hit_rects.append((hx - 2.0, y, gap + 4.0, est_h))
+                hx += gap
+            drag_idx, hover_idx = _update_split_drag(
+                node["id"], weights, hit_rects, span, True, ui,
+            )
         cx = x
         max_h = 0.0
+        gap_xs: list[float] = []
         for idx, child in enumerate(children):
-            cw = max(1.0, x + w - cx) if idx == cols - 1 else item_w
+            cw = (
+                max(1.0, x + w - cx)
+                if idx == total - 1
+                else max(1.0, span * weights[idx])
+            )
             mask = _child_mask(corner_mask, node["align"], True, idx, total)
-            ch = solve_node(child, cx, y, cw, mask, box_depth, ui)
-            cx += item_w + gap
+            ch = solve_node(
+                child, cx, y, cw, mask, box_depth, ui, avail_h=avail_h,
+            )
             max_h = max(max_h, ch)
-        return max_h
-
-    if kind == "split":
-        children = node["children"]
-        gap = node["spacing"]
-        factor = node["factor"]
-        left_w = max(1.0, (w - gap) * factor)
-        right_w = max(1.0, w - gap - left_w)
-        total = max(2, len(children))
-        max_h = 0.0
-        for idx, child in enumerate(children):
-            cx = x if idx == 0 else x + left_w + gap
-            cw = left_w if idx == 0 else right_w
-            mask = _child_mask(corner_mask, node["align"], True, idx, total)
-            ch = solve_node(child, cx, y, cw, mask, box_depth, ui)
-            max_h = max(max_h, ch)
+            cx += cw
+            if idx < total - 1:
+                gap_xs.append(cx)
+                cx += gap
+        ui.store_rect(node["id"], (x, y, w, max_h))
+        if resizable and gap_xs:
+            gaps = [(gx, y, gap, max_h) for gx in gap_xs]
+            _draw_split_handles(
+                node["id"], gaps, True, drag_idx, hover_idx, ui,
+            )
         return max_h
 
     if kind == "box":
@@ -936,19 +1167,28 @@ class Layout:
         spacing: float | None = None,
         align: bool = False,
         enabled: bool = True,
+        weights: list[float] | tuple[float, ...] | None = None,
+        resizable: bool = False,
+        height: float | None = None,
     ) -> "Layout":
-        """Create a vertical sub-layout (flat or ``with``)."""
+        """Create a vertical sub-layout (optionally weighted/resizable)."""
         target = self._target()
         if target._suppressed:
             return self._suppressed_child(target)
         cid = self._next_id(target, "col")
         is_en = self._is_enabled(target, enabled)
+        gap = self._resolve_gap(spacing, align)
+        if resizable and spacing is None:
+            gap = max(6.0, float(self.ui.theme["spacing"]))
         node = {
             "kind": "column",
             "id": cid,
-            "spacing": self._resolve_gap(spacing, align),
-            "align": align,
+            "spacing": gap,
+            "align": False if resizable else align,
             "enabled": is_en,
+            "weights": list(weights) if weights is not None else None,
+            "resizable": bool(resizable),
+            "height": height,
             "child_index": 0,
             "children": [],
         }
@@ -967,20 +1207,27 @@ class Layout:
         columns: int | None = None,
         align: bool = False,
         enabled: bool = True,
+        weights: list[float] | tuple[float, ...] | None = None,
+        resizable: bool = False,
     ) -> "Layout":
-        """Create a horizontal equal-width sub-layout (flat or ``with``)."""
+        """Create a horizontal sub-layout (optionally weighted/resizable)."""
         target = self._target()
         if target._suppressed:
             return self._suppressed_child(target)
         cid = self._next_id(target, "row")
         is_en = self._is_enabled(target, enabled)
+        gap = self._resolve_gap(spacing, align)
+        if resizable and spacing is None:
+            gap = max(6.0, float(self.ui.theme["spacing"]))
         node = {
             "kind": "row",
             "id": cid,
-            "spacing": self._resolve_gap(spacing, align),
+            "spacing": gap,
             "columns": columns,
-            "align": align,
+            "align": False if resizable else align,
             "enabled": is_en,
+            "weights": list(weights) if weights is not None else None,
+            "resizable": bool(resizable),
             "child_index": 0,
             "children": [],
         }
@@ -999,30 +1246,16 @@ class Layout:
         spacing: float | None = None,
         align: bool = False,
         enabled: bool = True,
+        resizable: bool = False,
     ) -> "Layout":
-        """Create a two-column split sub-layout (flat or ``with``)."""
-        target = self._target()
-        if target._suppressed:
-            return self._suppressed_child(target)
-        cid = self._next_id(target, "split")
-        is_en = self._is_enabled(target, enabled)
-        node = {
-            "kind": "split",
-            "id": cid,
-            "factor": max(0.05, min(0.95, float(factor))),
-            "spacing": self._resolve_gap(spacing, align),
-            "align": align,
-            "enabled": is_en,
-            "child_index": 0,
-            "children": [],
-        }
-        target._node["children"].append(node)
-        return Layout(
-            self.ui,
-            node,
-            parent=target,
-            in_overlay=target._in_overlay,
-            enabled=is_en,
+        """Shortcut for a two-column weighted row."""
+        f = max(0.05, min(0.95, float(factor)))
+        return self.row(
+            spacing=spacing,
+            align=align,
+            enabled=enabled,
+            weights=[f, 1.0 - f],
+            resizable=resizable,
         )
 
     def box(

@@ -94,27 +94,49 @@ with layout.column(align=True):
 ### `column` and `row`
 
 ```python
-col = layout.column(spacing=None, align=False, enabled=True)
-row = layout.row(spacing=None, columns=None, align=False, enabled=True)
+col = layout.column(
+    spacing=None, align=False, enabled=True,
+    weights=None, resizable=False, height=None,
+)
+row = layout.row(
+    spacing=None, columns=None, align=False, enabled=True,
+    weights=None, resizable=False,
+)
 ```
 
-- `column`: Stacks children vertically.
+- `column`: Stacks children vertically (natural heights by default).
 - `row`: Splits available width equally across children (`columns=N` reserves N equal slots even if fewer items are added).
 - `align=True`: Joins touching items with shared 1 px borders and automatically flattens internal rounded corners while keeping outer corners rounded.
+- `weights=[...]`: Proportional ratios across children (e.g. `weights=[3, 1]` for a wide field + small button, or `weights=[0.18, 0.57, 0.25]` for a 3-pane layout).
+- `resizable=True`: Makes dividers between children draggable with the mouse (works on both `row` and `column`, and can be nested arbitrarily).
 
 ```python
+# Joined button bar
 bar = layout.row(align=True)
 bar.button("Cut")
 bar.button("Copy")
 bar.button("Paste")
+
+# Proportional form row (75% input + 25% button)
+r = layout.row(weights=[3, 1])
+r.prop(app_data, "path", label="")
+r.button("Browse")
+
+# Blender-style resizable workspace: (Tools | Canvas | Props) over Timeline
+root = layout.column(weights=[0.72, 0.28], resizable=True)
+top = root.row(weights=[0.18, 0.57, 0.25], resizable=True)
+tools = top.frame(scrollable=True)
+cv = top.canvas()
+props = top.frame(scrollable=True)
+timeline = root.frame(scrollable=True)
 ```
 
 ### `split`
 
-Divides width into two columns (left `factor`, right `1 - factor`):
+Two-column shortcut for `row(weights=[factor, 1.0 - factor], resizable=...)`:
 
 ```python
-sp = layout.split(factor=0.35, spacing=None, align=False, enabled=True)
+sp = layout.split(factor=0.35, spacing=None, align=False, enabled=True, resizable=False)
 sp.label("Output", muted=True)
 sp.prop(app_data, "output_path", label="")
 ```
@@ -386,7 +408,7 @@ file_act = mb.menu("File", ["New", "---", "Save", "Load", "---", "Quit"])
 if file_act == "Save":
     save_file()
 elif file_act == "Quit":
-    app.window.close()
+    app.close()
 
 edit_act = mb.menu("Edit", [("undo", "Undo"), ("redo", "Redo")])
 ```

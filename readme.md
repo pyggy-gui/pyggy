@@ -73,8 +73,8 @@ pyggy.run(
 
 ### Containers & Layout
 
-- `column(spacing=None, align=False, enabled=True)` / `row(spacing=None, columns=None, align=False, enabled=True)`
-- `split(factor=0.4, spacing=None, align=False, enabled=True)`
+- `column(spacing=None, align=False, weights=None, resizable=False, enabled=True)` / `row(spacing=None, columns=None, align=False, weights=None, resizable=False, enabled=True)`
+- `split(factor=0.4, spacing=None, align=False, resizable=False, enabled=True)` (two-column shortcut to `row`)
 - `box(padding=None, enabled=True)`
 - `panel(title, default_open=True, enabled=True)` (`p = layout.panel("...")`; also truthy when open so `if p := layout.panel("..."):` can skip expensive work)
 - `frame(x, y, width, height, scrollable=False, border=True, enabled=True)` & `scroll_area(...)`

@@ -329,6 +329,79 @@ class TestNavigationAndWidgets(unittest.TestCase):
         self.assertAlmostEqual(cy + ch, 500.0 - pad, places=1)
         self.assertGreater(cw, fw)
 
+    def test_weighted_and_resizable_row_and_column(self) -> None:
+        ctx, _ = make_headless_ui(800.0, 600.0)
+
+        def draw_ui(layout: Any) -> None:
+            # Blender-style workspace: (Tools | Canvas | Props) / Timeline
+            root_col = layout.column(weights=[0.7, 0.3], resizable=True)
+            top_row = root_col.row(
+                weights=[0.2, 0.55, 0.25], resizable=True,
+            )
+            f_tools = top_row.frame(scrollable=True)
+            f_tools.label("Tools")
+            top_row.canvas()
+            f_props = top_row.frame(scrollable=True)
+            f_props.label("Props")
+            f_time = root_col.frame(scrollable=True)
+            f_time.label("Timeline")
+
+        # First two frames initialize rects and verify initial weights
+        ctx.build(draw_ui)
+        ctx.build(draw_ui)
+
+        frames = [
+            (k, r) for k, r in ctx.rects.items()
+            if isinstance(k, tuple) and "frame" in k
+        ]
+        self.assertEqual(len(frames), 3)
+        canvas_rect = next(
+            r for k, r in ctx.rects.items()
+            if isinstance(k, tuple) and "canvas" in k
+        )
+        tools_r = frames[0][1]
+        props_r = frames[1][1]
+        time_r = frames[2][1]
+
+        # Top panes share the exact 70% top row height, never overlapping
+        self.assertAlmostEqual(tools_r[3], canvas_rect[3], places=1)
+        self.assertAlmostEqual(props_r[3], canvas_rect[3], places=1)
+        self.assertGreater(tools_r[3], time_r[3] * 2.0)
+        self.assertLessEqual(tools_r[1] + tools_r[3], time_r[1])
+
+        # Drag first horizontal divider right by +80 px
+        gap = float(ctx.theme["spacing"])
+        hx = tools_r[0] + tools_r[2] + gap * 0.5
+        hy = tools_r[1] + tools_r[3] * 0.5
+        gl_y = ctx.win_height - hy
+        ctx.on_mouse_press(hx, gl_y, mouse.LEFT, 0)
+        ctx.build(draw_ui)
+        ctx.on_mouse_drag(hx + 80.0, gl_y, 80.0, 0.0, mouse.LEFT, 0)
+        ctx.build(draw_ui)
+        ctx.on_mouse_release(hx + 80.0, gl_y, mouse.LEFT, 0)
+        ctx.build(draw_ui)
+
+        new_tools_r = ctx.rects[frames[0][0]]
+        new_props_r = ctx.rects[frames[1][0]]
+        self.assertGreater(new_tools_r[2], tools_r[2] + 60.0)
+        # Third pane width stays unchanged when dragging divider 0
+        self.assertAlmostEqual(new_props_r[2], props_r[2], places=1)
+
+        # Drag vertical divider down by +50 px (grows top, shrinks timeline)
+        vx = time_r[0] + time_r[2] * 0.5
+        vy = time_r[1] - gap * 0.5
+        ctx.on_mouse_press(vx, ctx.win_height - vy, mouse.LEFT, 0)
+        ctx.build(draw_ui)
+        ctx.on_mouse_drag(
+            vx, ctx.win_height - (vy + 50.0), 0.0, -50.0, mouse.LEFT, 0,
+        )
+        ctx.build(draw_ui)
+        ctx.on_mouse_release(vx, ctx.win_height - (vy + 50.0), mouse.LEFT, 0)
+        ctx.build(draw_ui)
+
+        new_time_r = ctx.rects[frames[2][0]]
+        self.assertLess(new_time_r[3], time_r[3] - 40.0)
+
 
 if __name__ == "__main__":
     unittest.main()

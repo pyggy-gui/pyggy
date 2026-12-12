@@ -124,6 +124,8 @@ class UiContext:
         self._next_rect_clips: dict[Any, Rect | None] = {}
         self.scroll_states: dict[Any, list[float]] = {}
         self.scroll_drag: dict[str, Any] | None = None
+        self.split_states: dict[Any, list[float]] = {}
+        self.split_drag: dict[str, Any] | None = None
         self.canvas_states: dict[Any, dict[str, float]] = {}
         self.canvas_pan_id: Any = None
         self.canvas_left_id: Any = None
@@ -197,6 +199,10 @@ class UiContext:
         self.theme = theme_mod.bind_theme(theme)
         self.request_redraw()
 
+    def refresh(self) -> None:
+        """Request a redraw after mutating app_data outside pyggy."""
+        self.request_redraw()
+
     def invalidate(self) -> None:
         """Release focus and force all widgets to resync from app_data."""
         self.clear_focus(commit=False)
@@ -261,6 +267,18 @@ class UiContext:
             self.scroll_states[frame_id] = state
         return state
 
+    def get_split_weights(
+        self,
+        split_id: Any,
+        defaults: list[float],
+    ) -> list[float]:
+        """Return persistent normalized weights for a resizable row/column."""
+        state = self.split_states.get(split_id)
+        if state is None or len(state) != len(defaults):
+            state = list(defaults)
+            self.split_states[split_id] = state
+        return state
+
     def mark_modified(self, widget_id: Any) -> None:
         """Record that widget_id mutated data on this frame."""
         self.modified_ids.add(widget_id)
@@ -290,6 +308,8 @@ class UiContext:
     ) -> bool:
         """Test pointer hover against rect, respecting overlays & clipping."""
         if self.disabled and not allow_disabled:
+            return False
+        if self.split_drag is not None:
             return False
         if self.open_menu is not None:
             kind = self.open_menu["kind"]
@@ -553,6 +573,7 @@ class UiContext:
             self.active_id = None
             self.drag_state = None
             self.scroll_drag = None
+            self.split_drag = None
             self.canvas_left_id = None
             if not self.middle_down:
                 self.canvas_pan_id = None
@@ -876,6 +897,7 @@ class App:
     ) -> None:
         self.draw_fn = draw_fn
         self._redraw_scheduled = False
+        self._in_draw = False
         self._closed = False
         self.window = pyglet.window.Window(
             width=width,
@@ -883,6 +905,8 @@ class App:
             caption=title,
             resizable=resizable,
         )
+        self._orig_window_close = self.window.close
+        setattr(self.window, "close", self._safe_window_close)
         if icon is not None:
             self.set_icon(icon)
         self.ui = UiContext(
@@ -908,12 +932,19 @@ class App:
 
         @win.event
         def on_draw() -> None:
-            self.ui.needs_redraw = False
-            r, g, b, a = self.ui.theme["window_bg"]
-            gl.glClearColor(r / 255.0, g / 255.0, b / 255.0, a / 255.0)
-            win.clear()
-            self.ui.build(self.draw_fn)
-            self.ui.batch.draw()
+            if self._closed or win.context is None:
+                return
+            self._in_draw = True
+            try:
+                self.ui.needs_redraw = False
+                r, g, b, a = self.ui.theme["window_bg"]
+                gl.glClearColor(r / 255.0, g / 255.0, b / 255.0, a / 255.0)
+                win.clear()
+                self.ui.build(self.draw_fn)
+                if not self._closed and win.context is not None:
+                    self.ui.batch.draw()
+            finally:
+                self._in_draw = False
 
         @win.event
         def on_resize(width: int, height: int) -> None:
@@ -997,6 +1028,33 @@ class App:
             clock.unschedule(self._do_redraw)
             self.ui.delete()
 
+    def _safe_window_close(self) -> None:
+        if self._in_draw:
+            self.close()
+            return
+        self._closed = True
+        clock.unschedule(self._do_redraw)
+        self.ui.delete()
+        if self.window.context is not None:
+            self._orig_window_close()
+
+    def _finish_close(self, _dt: float) -> None:
+        clock.unschedule(self._do_redraw)
+        self.ui.delete()
+        if self.window.context is not None:
+            self._orig_window_close()
+
+    def close(self) -> None:
+        """Safely close the window (including from inside draw_ui)."""
+        if self._closed:
+            return
+        self._closed = True
+        clock.unschedule(self._do_redraw)
+        if self._in_draw:
+            clock.schedule_once(self._finish_close, 0)
+        else:
+            self._finish_close(0.0)
+
     def _schedule_redraw(self) -> None:
         if self._closed or self._redraw_scheduled:
             return
@@ -1005,7 +1063,11 @@ class App:
 
     def _do_redraw(self, dt: float) -> None:
         self._redraw_scheduled = False
-        if self._closed or not self.ui.needs_redraw:
+        if (
+            self._closed
+            or not self.ui.needs_redraw
+            or self.window.context is None
+        ):
             return
         self.window.draw(dt)
 
@@ -1017,6 +1079,10 @@ class App:
     def set_theme(self, theme: dict[str, Any]) -> None:
         """Replace the active theme dict and redraw the window."""
         self.ui.set_theme(theme)
+
+    def refresh(self) -> None:
+        """Request a redraw after mutating app_data outside pyggy."""
+        self.ui.request_redraw()
 
     def invalidate(self) -> None:
         """Resynchronize UI widgets after replacing or reloading app_data."""

@@ -208,7 +208,7 @@ def main() -> None:
                 app_ref["app"].invalidate()
             ui_state["status"] = f"Reloaded {SAVE_PATH.name}."
         elif file_act == "Quit" and app_ref["app"] is not None:
-            app_ref["app"].window.close()
+            app_ref["app"].close()
 
         edit_act = mb.menu("Edit", ["Add Child Item", "---", "Reset Tint"])
         if edit_act == "Add Child Item":
@@ -233,10 +233,9 @@ def main() -> None:
         elif view_act == "Reset View":
             ui_state["reset_canvas"] = True
 
-        # Left Outliner + Tabbed Inspector frame
-        left = layout.frame(
-            x=12, y=38, width=340, height=None, scrollable=True, border=True,
-        )
+        # Resizable two-pane workspace: Outliner/Inspector | Canvas
+        workspace = layout.row(weights=[0.36, 0.64], resizable=True)
+        left = workspace.frame(scrollable=True, border=True)
 
         if p := left.panel("Outliner (tree_view)"):
             p.tree_view(
@@ -301,9 +300,7 @@ def main() -> None:
         left.box().label(ui_state["status"], muted=True)
 
         # Right Canvas displaying the image texture with pan/zoom
-        cv = layout.canvas(
-            x=364, y=38, width=None, height=None, pan_zoom=True,
-        )
+        cv = workspace.canvas(pan_zoom=True)
         if ui_state["reset_canvas"]:
             cv.reset_view()
             ui_state["reset_canvas"] = False
