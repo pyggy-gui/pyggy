@@ -16,9 +16,7 @@ if str(ROOT) not in sys.path:
 
 from pyglet.window import mouse  # noqa: E402
 
-from pyggy import ui as ui_mod  # noqa: E402
-from tests.test_phase1 import click_at  # noqa: E402
-from tests.test_phase3 import Phase3FakeCache  # noqa: E402
+from tests.test_core import click_at, make_headless_ui  # noqa: E402
 
 
 class FakeImage:
@@ -29,46 +27,11 @@ class FakeImage:
         self.height = height
 
 
-class Phase4FakeCache(Phase3FakeCache):
-    """Extend Phase3FakeCache with resolve_image and sprite recording."""
-
-    def resolve_image(self, source: Any) -> Any | None:
-        return source
-
-    def sprite(
-        self,
-        key_id: Any,
-        source: Any,
-        gl_rect: Any,
-        order: int,
-        parent: Any = None,
-        opacity: int = 255,
-    ) -> Any:
-        return self._upsert("sprite", key_id, {
-            "img": source,
-            "rect": gl_rect,
-            "order": order,
-            "parent": parent,
-            "opacity": opacity,
-        })
-
-
-def make_p4_ui(
-    width: float = 600.0,
-    height: float = 500.0,
-) -> tuple[ui_mod.UiContext, Phase4FakeCache]:
-    """Create a headless UiContext wired to Phase4FakeCache."""
-    ctx = ui_mod.UiContext(width=width, height=height, batch=object())
-    fake = Phase4FakeCache()
-    ctx.cache = fake  # type: ignore[assignment]
-    return ctx, fake
-
-
-class TestPhase4Widgets(unittest.TestCase):
-    """Verify menu_bar, tabs, tree_view, and image widgets."""
+class TestNavigationAndWidgets(unittest.TestCase):
+    """Verify menu_bar, tabs, tree_view, image, disabled, and stretching."""
 
     def test_menu_bar_open_hover_switch_and_separators(self) -> None:
-        ctx, _ = make_p4_ui(600.0, 400.0)
+        ctx, _ = make_headless_ui(600.0, 400.0)
         actions: list[str] = []
 
         def draw_ui(layout: Any) -> None:
@@ -118,7 +81,7 @@ class TestPhase4Widgets(unittest.TestCase):
         self.assertIsNone(ctx.open_menu)
 
     def test_tabs_switching(self) -> None:
-        ctx, _ = make_p4_ui(400.0, 300.0)
+        ctx, _ = make_headless_ui(400.0, 300.0)
         data = {"tab": "General"}
         active_seen: list[str] = []
 
@@ -135,7 +98,7 @@ class TestPhase4Widgets(unittest.TestCase):
         self.assertEqual(active_seen[-1], "Export")
 
     def test_tree_view_collapse_and_selection(self) -> None:
-        ctx, _ = make_p4_ui(400.0, 400.0)
+        ctx, _ = make_headless_ui(400.0, 400.0)
         data: dict[str, Any] = {
             "selected": "root",
             "tree": [
@@ -172,7 +135,7 @@ class TestPhase4Widgets(unittest.TestCase):
         self.assertEqual(json.loads(json.dumps(data)), data)
 
     def test_image_widget_and_canvas_draw_image(self) -> None:
-        ctx, fake = make_p4_ui(600.0, 400.0)
+        ctx, fake = make_headless_ui(600.0, 400.0)
         img = FakeImage(200, 100)
 
         def draw_ui(layout: Any) -> None:
@@ -190,7 +153,7 @@ class TestPhase4Widgets(unittest.TestCase):
         self.assertAlmostEqual(w_rect[2] / w_rect[3], 2.0, places=2)
 
     def test_rects_pruned_per_frame_and_bezier_single_polyline(self) -> None:
-        ctx, fake = make_p4_ui(600.0, 400.0)
+        ctx, fake = make_headless_ui(600.0, 400.0)
         state = {"show": True}
 
         def draw_ui(layout: Any) -> None:
@@ -215,7 +178,7 @@ class TestPhase4Widgets(unittest.TestCase):
         )
 
     def test_disabled_container_widgets_and_tooltip(self) -> None:
-        ctx, fake = make_p4_ui(600.0, 500.0)
+        ctx, fake = make_headless_ui(600.0, 500.0)
         data: dict[str, Any] = {
             "flag": False,
             "val": 2.0,
@@ -314,7 +277,7 @@ class TestPhase4Widgets(unittest.TestCase):
         self.assertEqual(clicks, ["active"])
 
     def test_disabling_focused_text_input_releases_focus(self) -> None:
-        ctx, _ = make_p4_ui(500.0, 300.0)
+        ctx, _ = make_headless_ui(500.0, 300.0)
         data = {"name": "Alice", "editable": True}
 
         def draw_ui(layout: Any) -> None:
@@ -340,7 +303,7 @@ class TestPhase4Widgets(unittest.TestCase):
         self.assertEqual(data["name"], "Alice")
 
     def test_flow_frame_and_canvas_stretch_to_bottom(self) -> None:
-        ctx, _ = make_p4_ui(800.0, 500.0)
+        ctx, _ = make_headless_ui(800.0, 500.0)
 
         def draw_ui(layout: Any) -> None:
             layout.label("Header 1")

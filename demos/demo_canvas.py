@@ -1,4 +1,4 @@
-"""Phase 3 demo: interactive custom Canvas node graph + inspector sidebar."""
+"""Custom Canvas demo: interactive node graph + inspector sidebar."""
 
 import json
 import sys
@@ -12,7 +12,7 @@ if str(ROOT) not in sys.path:
 
 import pyggy  # noqa: E402
 
-SAVE_PATH = Path(tempfile.gettempdir()) / "pyggy_phase3_graph.json"
+SAVE_PATH = Path(tempfile.gettempdir()) / "pyggy_canvas_graph.json"
 
 NODE_W = 160.0
 NODE_H = 86.0
@@ -157,7 +157,7 @@ def _header_rgba(node: dict[str, Any]) -> tuple[int, int, int, int]:
 
 
 def main() -> None:
-    """Launch the Phase 3 interactive node-graph canvas demo."""
+    """Launch the interactive node-graph canvas demo."""
     app_data = make_default_graph()
     theme = pyggy.make_theme()
     # Transient UI interaction state stays strictly outside app_data
@@ -478,7 +478,7 @@ def main() -> None:
 
     app = pyggy.App(
         draw_ui,
-        title="pyggy - Phase 3 Custom Canvas (Node Graph)",
+        title="pyggy - Custom Canvas (Node Graph)",
         width=980,
         height=600,
         theme=theme,

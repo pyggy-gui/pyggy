@@ -1,4 +1,4 @@
-"""Headless unit tests for pyggy Phase 3 custom Canvas."""
+"""Headless unit tests for custom clipped 2D Canvas."""
 
 import sys
 import unittest
@@ -15,91 +15,14 @@ if str(ROOT) not in sys.path:
 
 from pyglet.window import key, mouse  # noqa: E402
 
-from pyggy import ui as ui_mod  # noqa: E402
-from tests.test_phase2 import Phase2FakeCache  # noqa: E402
+from tests.test_core import make_headless_ui  # noqa: E402
 
 
-class Phase3FakeCache(Phase2FakeCache):
-    """Extend Phase2FakeCache with line and rounded_box recording."""
-
-    def rounded_box(
-        self,
-        key_id: Any,
-        gl_rect: Any,
-        color: Any,
-        border_color: Any,
-        border: float,
-        radii: Any,
-        order: int,
-        parent: Any = None,
-    ) -> Any:
-        return self._upsert("rounded_box", key_id, {
-            "rect": gl_rect,
-            "color": color,
-            "border_color": border_color,
-            "border": border,
-            "radii": radii,
-            "order": order,
-            "parent": parent,
-        })
-
-    def line(
-        self,
-        key_id: Any,
-        x1: float,
-        y1: float,
-        x2: float,
-        y2: float,
-        thickness: float,
-        color: Any,
-        order: int,
-        parent: Any = None,
-    ) -> Any:
-        return self._upsert("line", key_id, {
-            "pts": (x1, y1, x2, y2),
-            "thickness": thickness,
-            "color": color,
-            "order": order,
-            "parent": parent,
-        })
-
-    def polyline(
-        self,
-        key_id: Any,
-        points: list[tuple[float, float]],
-        thickness: float,
-        color: Any,
-        order: int,
-        parent: Any = None,
-    ) -> Any:
-        return self._upsert("polyline", key_id, {
-            "pts": tuple(points),
-            "thickness": thickness,
-            "color": color,
-            "order": order,
-            "parent": parent,
-        })
-
-    def get_group(self, order: int, parent: Any = None) -> Any:
-        return ("group", order, parent)
-
-
-def make_p3_ui(
-    width: float = 800.0,
-    height: float = 600.0,
-) -> tuple[ui_mod.UiContext, Phase3FakeCache]:
-    """Create a headless UiContext wired to Phase3FakeCache."""
-    ctx = ui_mod.UiContext(width=width, height=height, batch=object())
-    fake = Phase3FakeCache()
-    ctx.cache = fake  # type: ignore[assignment]
-    return ctx, fake
-
-
-class TestPhase3Canvas(unittest.TestCase):
+class TestCanvas(unittest.TestCase):
     """Verify Canvas transforms, pan/zoom, clipping, events, and draw ops."""
 
     def test_canvas_pan_zoom_and_cursor_anchoring(self) -> None:
-        ctx, fake = make_p3_ui(800.0, 600.0)
+        ctx, fake = make_headless_ui(800.0, 600.0)
         captured: dict[str, Any] = {}
 
         def draw_ui(layout: Any) -> None:
@@ -156,7 +79,7 @@ class TestPhase3Canvas(unittest.TestCase):
         self.assertAlmostEqual(cv.zoom, 1.0)
 
     def test_canvas_filtered_events_and_overlay_blocking(self) -> None:
-        ctx, _ = make_p3_ui(600.0, 500.0)
+        ctx, _ = make_headless_ui(600.0, 500.0)
         node = {"x": 20.0, "y": 30.0, "dragging": False}
         events: list[str] = []
 

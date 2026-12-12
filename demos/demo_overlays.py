@@ -1,4 +1,4 @@
-"""Phase 2 demo: scrollable frames, text_area, overlays, list_view, JSON."""
+"""Overlays demo: scrollable frames, text_area, popups, list_view, JSON."""
 
 import json
 import sys
@@ -12,11 +12,11 @@ if str(ROOT) not in sys.path:
 
 import pyggy  # noqa: E402
 
-SAVE_PATH = Path(tempfile.gettempdir()) / "pyggy_phase2_state.json"
+SAVE_PATH = Path(tempfile.gettempdir()) / "pyggy_overlays_state.json"
 
 
 def make_default_data() -> dict[str, Any]:
-    """Return 100% JSON-serializable application state for Phase 2."""
+    """Return 100% JSON-serializable application state."""
     return {
         "title": "Scene Alpha",
         "speed": 2.4,
@@ -46,7 +46,7 @@ def make_default_data() -> dict[str, Any]:
 
 
 def main() -> None:
-    """Launch the Phase 2 interactive showcase."""
+    """Launch the overlays and scrolling interactive showcase."""
     app_data = make_default_data()
     theme = pyggy.make_theme()
     status = {"message": f"JSON file: {SAVE_PATH}"}
@@ -223,7 +223,7 @@ def main() -> None:
 
     app = pyggy.App(
         draw_ui,
-        title="pyggy - Phase 2 Demo",
+        title="pyggy - Overlays & Scroll Demo",
         width=860,
         height=600,
         theme=theme,

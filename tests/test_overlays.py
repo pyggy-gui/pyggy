@@ -1,4 +1,4 @@
-"""Headless unit tests for pyggy Phase 2 features."""
+"""Headless unit tests for scrolling frames, text_area, and overlays."""
 
 import json
 import sys
@@ -17,55 +17,15 @@ if str(ROOT) not in sys.path:
 
 from pyglet.window import key, mouse  # noqa: E402
 
-from pyggy import prop, ui as ui_mod  # noqa: E402
-from tests.test_phase1 import FakeCache, click_at  # noqa: E402
+from pyggy import prop  # noqa: E402
+from tests.test_core import click_at, make_headless_ui  # noqa: E402
 
 
-class Phase2FakeCache(FakeCache):
-    """Extend FakeCache with ScissorGroup tracking and multiline support."""
-
-    def __init__(self) -> None:
-        super().__init__()
-        self.scissors: dict[Any, dict[str, Any]] = {}
-
-    def get_scissor(
-        self,
-        key_id: Any,
-        scissor_rect: tuple[int, int, int, int],
-        order: int = 0,
-        parent: Any = None,
-    ) -> Any:
-        entry = self.scissors.get(key_id)
-        if entry is None:
-            entry = {
-                "rect": scissor_rect,
-                "order": order,
-                "parent": parent,
-            }
-            self.scissors[key_id] = entry
-        else:
-            entry["rect"] = scissor_rect
-            entry["order"] = order
-            entry["parent"] = parent
-        return entry
-
-
-def make_p2_ui(
-    width: float = 600.0,
-    height: float = 500.0,
-) -> tuple[ui_mod.UiContext, Phase2FakeCache]:
-    """Create a headless UiContext wired to Phase2FakeCache."""
-    ctx = ui_mod.UiContext(width=width, height=height, batch=object())
-    fake = Phase2FakeCache()
-    ctx.cache = fake  # type: ignore[assignment]
-    return ctx, fake
-
-
-class TestPhase2Features(unittest.TestCase):
+class TestOverlaysAndScroll(unittest.TestCase):
     """Verify frame scrolling, text_area, vec/color, list_view, overlays."""
 
     def test_frame_scroll_clipping_blocks_offscreen_clicks(self) -> None:
-        ctx, fake = make_p2_ui(400.0, 300.0)
+        ctx, fake = make_headless_ui(400.0, 300.0)
         clicked: list[int] = []
 
         def draw_ui(layout: Any) -> None:
@@ -90,7 +50,7 @@ class TestPhase2Features(unittest.TestCase):
         self.assertTrue(any(s[1] > 0.0 for s in scroll_vals))
 
     def test_text_area_multiline_and_json_invalidate(self) -> None:
-        ctx, fake = make_p2_ui(400.0, 300.0)
+        ctx, fake = make_headless_ui(400.0, 300.0)
         data: dict[str, Any] = {"notes": "Line 1"}
 
         def draw_ui(layout: Any) -> None:
@@ -126,7 +86,7 @@ class TestPhase2Features(unittest.TestCase):
         self.assertIn("Line 1\nLine 2", docs)
 
     def test_vec_and_color_props(self) -> None:
-        ctx, _ = make_p2_ui(400.0, 400.0)
+        ctx, _ = make_headless_ui(400.0, 400.0)
         data: dict[str, Any] = {
             "pos": [1.0, 2.0, 3.0],
             "uv": (0.2, 0.8),
@@ -160,7 +120,7 @@ class TestPhase2Features(unittest.TestCase):
         self.assertIsNone(ctx.open_popup)
 
     def test_list_view_selection_and_context_menu(self) -> None:
-        ctx, _ = make_p2_ui(400.0, 400.0)
+        ctx, _ = make_headless_ui(400.0, 400.0)
         data: dict[str, Any] = {
             "active": 0,
             "items": ["Alpha", "Beta", "Gamma"],
@@ -195,7 +155,7 @@ class TestPhase2Features(unittest.TestCase):
         self.assertIsNone(ctx.open_menu)
 
     def test_popup_blocks_background_and_tooltip_renders(self) -> None:
-        ctx, fake = make_p2_ui(400.0, 400.0)
+        ctx, fake = make_headless_ui(400.0, 400.0)
         ctx.theme["tooltip_delay"] = 0.0
         state = {"bg": 0, "pop": 0}
 

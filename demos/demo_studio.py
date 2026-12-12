@@ -1,4 +1,4 @@
-"""Phase 4 demo: menu_bar, tree_view (Outliner), tabs, and image/canvas."""
+"""Studio demo: menu_bar, tree_view (Outliner), tabs, disabled, image."""
 
 import json
 import sys
@@ -14,7 +14,7 @@ if str(ROOT) not in sys.path:
 
 import pyggy  # noqa: E402
 
-SAVE_PATH = Path(tempfile.gettempdir()) / "pyggy_phase4_studio.json"
+SAVE_PATH = Path(tempfile.gettempdir()) / "pyggy_studio_state.json"
 
 
 def make_procedural_image(
@@ -148,7 +148,7 @@ def _find_node(
 
 
 def main() -> None:
-    """Launch the Phase 4 demo showcasing menu_bar, tree_view, tabs, image."""
+    """Launch the studio demo showcasing menu_bar, tree_view, tabs, image."""
     app_data = make_default_data()
     theme = pyggy.make_theme()
     ui_state: dict[str, Any] = {
@@ -338,7 +338,7 @@ def main() -> None:
 
     app = pyggy.App(
         draw_ui,
-        title="pyggy - Phase 4 Studio (menu_bar, tree_view, tabs, image)",
+        title="pyggy - Studio Demo (menu_bar, tree_view, tabs, image)",
         width=960,
         height=600,
         theme=theme,

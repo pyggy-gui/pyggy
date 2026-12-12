@@ -1,4 +1,4 @@
-"""Headless unit tests for pyggy Phase 1 (prop, layout, widgets, cache)."""
+"""Headless unit tests for pyggy core (prop, layout, widgets, cache)."""
 
 import json
 import sys
@@ -105,6 +105,7 @@ class FakeCache:
 
     def __init__(self) -> None:
         self.entries: dict[Any, dict[str, Any]] = {}
+        self.scissors: dict[Any, dict[str, Any]] = {}
         self.used_keys: set[Any] = set()
         self.create_count = 0
         self.update_count = 0
@@ -231,6 +232,108 @@ class FakeCache:
             entry["state"] = state
             self.update_count += 1
         return entry["obj"]
+
+    def get_scissor(
+        self,
+        key_id: Any,
+        scissor_rect: tuple[int, int, int, int],
+        order: int = 0,
+        parent: Any = None,
+    ) -> Any:
+        entry = self.scissors.get(key_id)
+        if entry is None:
+            entry = {
+                "rect": scissor_rect,
+                "order": order,
+                "parent": parent,
+            }
+            self.scissors[key_id] = entry
+        else:
+            entry["rect"] = scissor_rect
+            entry["order"] = order
+            entry["parent"] = parent
+        return entry
+
+    def get_group(self, order: int, parent: Any = None) -> Any:
+        return ("group", order, parent)
+
+    def rounded_box(
+        self,
+        key_id: Any,
+        gl_rect: Any,
+        color: Any,
+        border_color: Any,
+        border: float,
+        radii: Any,
+        order: int,
+        parent: Any = None,
+    ) -> Any:
+        return self._upsert("rounded_box", key_id, {
+            "rect": gl_rect,
+            "color": color,
+            "border_color": border_color,
+            "border": border,
+            "radii": radii,
+            "order": order,
+            "parent": parent,
+        })
+
+    def line(
+        self,
+        key_id: Any,
+        x1: float,
+        y1: float,
+        x2: float,
+        y2: float,
+        thickness: float,
+        color: Any,
+        order: int,
+        parent: Any = None,
+    ) -> Any:
+        return self._upsert("line", key_id, {
+            "pts": (x1, y1, x2, y2),
+            "thickness": thickness,
+            "color": color,
+            "order": order,
+            "parent": parent,
+        })
+
+    def polyline(
+        self,
+        key_id: Any,
+        points: list[tuple[float, float]],
+        thickness: float,
+        color: Any,
+        order: int,
+        parent: Any = None,
+    ) -> Any:
+        return self._upsert("polyline", key_id, {
+            "pts": tuple(points),
+            "thickness": thickness,
+            "color": color,
+            "order": order,
+            "parent": parent,
+        })
+
+    def resolve_image(self, source: Any) -> Any | None:
+        return source
+
+    def sprite(
+        self,
+        key_id: Any,
+        source: Any,
+        gl_rect: Any,
+        order: int,
+        parent: Any = None,
+        opacity: int = 255,
+    ) -> Any:
+        return self._upsert("sprite", key_id, {
+            "img": source,
+            "rect": gl_rect,
+            "order": order,
+            "parent": parent,
+            "opacity": opacity,
+        })
 
 
 def make_headless_ui(

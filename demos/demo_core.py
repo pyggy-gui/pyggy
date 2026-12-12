@@ -1,4 +1,4 @@
-"""Phase 1 demo showcasing pyggy's flat Blender-style layout API."""
+"""Core widgets demo showcasing pyggy's flat Blender-style layout API."""
 
 import json
 import sys
@@ -37,7 +37,7 @@ def make_default_data() -> dict[str, object]:
 
 
 def main() -> None:
-    """Launch the Phase 1 demo window with an externally editable theme."""
+    """Launch the core widgets demo with an externally editable theme."""
     app_data = make_default_data()
     render_cfg = RenderConfig()
     theme = pyggy.make_theme()
@@ -186,7 +186,7 @@ def main() -> None:
 
     app = pyggy.App(
         draw_ui,
-        title="pyggy - Phase 1 Demo",
+        title="pyggy - Core Widgets Demo",
         width=840,
         height=580,
         theme=theme,
