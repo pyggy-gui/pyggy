@@ -22,7 +22,7 @@ def main() -> None:
         "frame_start": 1001,
         "frame_end": 1120,
         "overwrite": False,
-        "notes": "Final lighting pass",
+        "notes": "",
     }
     ui_state: dict[str, Any] = {
         "status": "Resize window or fold panels: footer stays pinned!",
@@ -32,7 +32,12 @@ def main() -> None:
     def draw_ui(layout: pyggy.Layout) -> None:
         p = layout.panel("Export Settings")
         path_row = p.row(weights=[4, 1], align=True)
-        path_row.prop(app_data, "output_path", label="")
+        path_row.prop(
+            app_data,
+            "output_path",
+            label="",
+            placeholder="Output file path...",
+        )
         if path_row.button("Reset"):
             app_data["output_path"] = "/shows/sh010/render/sh010_v001.exr"
             ui_state["status"] = "Reset output path."
@@ -76,7 +81,12 @@ def main() -> None:
             widget="checkbox",
         )
         p3.prop(
-            app_data, "notes", label="Notes", widget="text_area", height=64,
+            app_data,
+            "notes",
+            label="Notes",
+            widget="text_area",
+            height=64,
+            placeholder="Optional render notes...",
         )
 
         # Push footer cleanly to the bottom of the window

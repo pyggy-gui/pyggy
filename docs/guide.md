@@ -275,6 +275,7 @@ changed = layout.prop(
     expand=False,  # radio buttons for enum; inline sliders for color
     height=None,
     enabled=True,
+    placeholder="",  # hint shown when str or text_area is empty
 )
 ```
 
@@ -283,11 +284,14 @@ changed = layout.prop(
 ### `str` — Single-line text & multiline `text_area`
 
 ```python
-# Single-line text input (auto-detected from str)
-layout.prop(app_data, "title", label="Name")
+# Single-line text input (auto-detected from str) with optional placeholder
+layout.prop(app_data, "title", label="Name", placeholder="Untitled...")
 
 # Multiline text editor with Caret, scrolling, and OS clipboard (Ctrl+A/C/X/V)
-layout.prop(app_data, "notes", label="Notes", widget="text_area", height=120)
+layout.prop(
+    app_data, "notes", label="Notes", widget="text_area",
+    height=120, placeholder="Write notes here...",
+)
 ```
 
 ### `bool` — Toggle button & checkbox

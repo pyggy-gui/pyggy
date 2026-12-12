@@ -402,6 +402,7 @@ def _render_text_box(
     key: str,
     multiline: bool,
     radii: Radii,
+    placeholder: str = "",
 ) -> None:
     """Shared persistent IncrementalTextLayout + Caret renderer."""
     theme = ui.theme
@@ -477,6 +478,30 @@ def _render_text_box(
             click_pos=(ui.mouse_x, ui.mouse_y),
         )
 
+    active_text = doc.text if focused else current_text
+    if placeholder and not active_text:
+        mr, mg, mb, ma = theme["text_muted"]
+        ph_col = (mr, mg, mb, int(round(ma * 0.68)))
+        if multiline:
+            ph_y = ui.win_height - (cy + vpad)
+            ph_ay = "top"
+        else:
+            ph_y = ui.win_height - (cy + ch * 0.5)
+            ph_ay = "center"
+        ui.cache.label(
+            (widget_id, "ph"),
+            placeholder,
+            cx + pad,
+            ph_y,
+            ph_col,
+            theme["font_name"],
+            theme["font_size"],
+            "left",
+            ph_ay,
+            ui.layer(graphics.LAYER_CONTENT),
+            parent=ui.current_clip,
+        )
+
     # Subtle vertical scroll indicator when multiline text overflows
     if multiline:
         txt_lay = bundle["layout"]
@@ -508,6 +533,7 @@ def render_prop_str(
     key: str,
     label: str,
     radii: Radii | None = None,
+    placeholder: str = "",
 ) -> None:
     """Render a single-line editable string field with persistent Caret."""
     theme = ui.theme
@@ -522,7 +548,14 @@ def render_prop_str(
             color=theme["text_muted"],
         )
     _render_text_box(
-        ui, widget_id, ctrl_rect, data, key, False, _default_radii(ui, radii),
+        ui,
+        widget_id,
+        ctrl_rect,
+        data,
+        key,
+        False,
+        _default_radii(ui, radii),
+        placeholder=placeholder,
     )
 
 
@@ -534,6 +567,7 @@ def render_prop_text_area(
     key: str,
     label: str,
     radii: Radii | None = None,
+    placeholder: str = "",
 ) -> None:
     """Render a multi-line editable text area with optional top label."""
     x, y, w, h = rect
@@ -550,7 +584,14 @@ def render_prop_text_area(
         )
         ctrl_rect = (x, y + lbl_h + 2.0, w, max(24.0, h - lbl_h - 2.0))
     _render_text_box(
-        ui, widget_id, ctrl_rect, data, key, True, _default_radii(ui, radii),
+        ui,
+        widget_id,
+        ctrl_rect,
+        data,
+        key,
+        True,
+        _default_radii(ui, radii),
+        placeholder=placeholder,
     )
 
 

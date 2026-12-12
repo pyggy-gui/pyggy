@@ -574,6 +574,46 @@ class TestNavigationAndWidgets(unittest.TestCase):
         self.assertEqual(len(changes), prev_len)
         self.assertEqual(changes, ["text", "size_ew", "size_ns"])
 
+    def test_placeholder_shown_only_when_empty(self) -> None:
+        ctx, fake = make_headless_ui(400.0, 260.0)
+        data = {"query": "", "notes": ""}
+
+        def draw_ui(layout: Any) -> None:
+            layout.prop(data, "query", label="Search", placeholder="Filter...")
+            layout.prop(
+                data,
+                "notes",
+                label="Notes",
+                widget="text_area",
+                height=80,
+                placeholder="Type notes...",
+            )
+
+        ctx.build(draw_ui)
+        ph_entries = [
+            e for k, e in fake.entries.items()
+            if isinstance(k, tuple) and len(k) == 2 and k[1] == "ph"
+        ]
+        self.assertEqual(len(ph_entries), 2)
+        self.assertTrue(all(e["visible"] for e in ph_entries))
+        self.assertEqual(
+            {e["state"]["text"] for e in ph_entries},
+            {"Filter...", "Type notes..."},
+        )
+
+        # Filling query hides its placeholder while notes keeps its own
+        data["query"] = "hero"
+        ctx.build(draw_ui)
+        vis_ph = [
+            e["state"]["text"]
+            for k, e in fake.entries.items()
+            if isinstance(k, tuple)
+            and len(k) == 2
+            and k[1] == "ph"
+            and e["visible"]
+        ]
+        self.assertEqual(vis_ph, ["Type notes..."])
+
 
 if __name__ == "__main__":
     unittest.main()

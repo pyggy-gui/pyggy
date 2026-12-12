@@ -1809,6 +1809,7 @@ class Layout:
         expand: bool = False,
         height: float | None = None,
         enabled: bool = True,
+        placeholder: str = "",
     ) -> bool:
         """Bind a data property directly to an interactive widget."""
         target = self._target()
@@ -1852,7 +1853,14 @@ class Layout:
                 wid,
                 h,
                 lambda rect, rad: widgets.render_prop_str(
-                    self.ui, wid, rect, data, key, lbl, radii=rad,
+                    self.ui,
+                    wid,
+                    rect,
+                    data,
+                    key,
+                    lbl,
+                    radii=rad,
+                    placeholder=placeholder,
                 ),
                 enabled=is_en,
             )
@@ -1865,7 +1873,14 @@ class Layout:
                 wid,
                 ta_h,
                 lambda rect, rad: widgets.render_prop_text_area(
-                    self.ui, wid, rect, data, key, lbl, radii=rad,
+                    self.ui,
+                    wid,
+                    rect,
+                    data,
+                    key,
+                    lbl,
+                    radii=rad,
+                    placeholder=placeholder,
                 ),
                 enabled=is_en,
             )
