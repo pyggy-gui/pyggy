@@ -339,6 +339,33 @@ class TestPhase4Widgets(unittest.TestCase):
         ctx.on_text("Z")
         self.assertEqual(data["name"], "Alice")
 
+    def test_flow_frame_and_canvas_stretch_to_bottom(self) -> None:
+        ctx, _ = make_p4_ui(800.0, 500.0)
+
+        def draw_ui(layout: Any) -> None:
+            layout.label("Header 1")
+            layout.label("Header 2")
+            sp = layout.split(factor=0.35)
+            side = sp.frame(scrollable=True)
+            side.button("Inside")
+            sp.canvas()
+
+        ctx.build(draw_ui)
+        frame_id = next(
+            k for k in ctx.rects if isinstance(k, tuple) and "frame" in k
+        )
+        canvas_id = next(
+            k for k in ctx.rects if isinstance(k, tuple) and "canvas" in k
+        )
+        pad = float(ctx.theme["padding"])
+        fx, fy, fw, fh = ctx.rects[frame_id]
+        cx, cy, cw, ch = ctx.rects[canvas_id]
+        # Both start below the two header labels and stretch to window bottom
+        self.assertGreater(fy, 50.0)
+        self.assertAlmostEqual(fy + fh, 500.0 - pad, places=1)
+        self.assertAlmostEqual(cy + ch, 500.0 - pad, places=1)
+        self.assertGreater(cw, fw)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -92,6 +92,17 @@ def _solve_children_column(
     return max(0.0, cy - gap - y) if total > 0 else 0.0
 
 
+def _fill_height(y: float, ui: Any) -> float:
+    """Compute remaining height down to enclosing clip or window bottom."""
+    pad = float(ui.theme["padding"])
+    if ui.current_clip_rect is not None:
+        _, cy, _, ch = ui.current_clip_rect
+        bottom = cy + ch - pad
+    else:
+        bottom = ui.win_height - pad
+    return max(40.0, bottom - y)
+
+
 def _solve_frame(
     node: dict[str, Any],
     x: float,
@@ -117,10 +128,8 @@ def _solve_frame(
         fw = w
     if node["height"] is not None:
         fh = float(node["height"])
-    elif is_abs:
-        fh = max(40.0, ui.win_height - fy - float(theme["padding"]))
     else:
-        fh = 200.0
+        fh = _fill_height(fy, ui)
 
     frame_rect = (fx, fy, fw, fh)
     ui.store_rect(node["id"], frame_rect)
@@ -297,7 +306,12 @@ def _solve_node_inner(
         if is_abs:
             rect = cv.rect
         else:
-            rect = (x, y, w, float(node["height"]))
+            ch = (
+                _fill_height(y, ui)
+                if node["height"] is None
+                else float(node["height"])
+            )
+            rect = (x, y, w, ch)
         cv.commit(rect, _mask_to_radii(corner_mask, r), box_depth)
         return 0.0 if is_abs else rect[3]
 
@@ -687,8 +701,8 @@ class Layout:
             )
             rect = (cx, cy, cw, ch)
         else:
-            ch = 240.0 if height is None else float(height)
-            rect = self.ui.rects.get(cid, (0.0, 0.0, 200.0, ch))
+            fallback_h = 240.0 if height is None else float(height)
+            rect = self.ui.rects.get(cid, (0.0, 0.0, 200.0, fallback_h))
 
         cv = canvas_mod.Canvas(
             self.ui,
@@ -705,7 +719,7 @@ class Layout:
                 "kind": "canvas",
                 "id": cid,
                 "absolute": is_abs,
-                "height": ch,
+                "height": height,
                 "canvas": cv,
             })
             target._last_widget_id = cid
