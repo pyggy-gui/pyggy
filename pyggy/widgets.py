@@ -408,6 +408,7 @@ def _render_text_box(
     hovered = ui.hit_test(ctrl_rect, widget_id)
     if hovered:
         ui.hot_id = widget_id
+        ui.set_cursor("text")
 
     focused = ui.focused_id == widget_id
     if focused and ui.disabled:
@@ -639,6 +640,8 @@ def render_prop_number(
         ui.clear_focus(commit=True)
 
     if ui.focused_id == widget_id:
+        if ui.hit_test(rect, widget_id):
+            ui.set_cursor("text")
         _render_number_edit_mode(
             ui, widget_id, rect, data, key, is_int, min_val, max_val, rad,
         )
@@ -648,6 +651,8 @@ def render_prop_number(
     value = int(round(raw_val)) if is_int else float(raw_val)
     hovered = ui.hit_test(rect, widget_id)
     is_dragging = ui.active_id == widget_id
+    if hovered or is_dragging:
+        ui.set_cursor("size_ew")
 
     bg = theme["widget_hot"] if (hovered or is_dragging) else (
         theme["widget_bg"]

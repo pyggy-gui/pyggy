@@ -150,6 +150,7 @@ class Canvas:
             if ui.canvas_pan_id == self.id and (
                 ui.middle_down or (ui.mouse_down and ui.alt_down)
             ):
+                ui.set_cursor("move")
                 if ui.mouse_dx != 0.0 or ui.mouse_dy != 0.0:
                     self._state["pan_x"] += ui.mouse_dx
                     self._state["pan_y"] += ui.mouse_dy

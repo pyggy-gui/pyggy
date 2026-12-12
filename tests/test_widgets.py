@@ -503,6 +503,77 @@ class TestNavigationAndWidgets(unittest.TestCase):
         )
         self.assertGreater(cancel_r[0], 200.0)
 
+    def test_contextual_cursors_and_dirty_hook(self) -> None:
+        changes: list[str] = []
+        ctx, _ = make_headless_ui(600.0, 400.0)
+        ctx._cursor_hook = changes.append
+        data = {"name": "Alice", "speed": 5.0}
+
+        def draw_ui(layout: Any) -> None:
+            col = layout.column(weights=[0.6, 0.4], resizable=True)
+            top = col.row(weights=[0.5, 0.5], resizable=True)
+            f1 = top.frame(scrollable=True)
+            f1.prop(data, "name", label="Name")
+            f1.prop(data, "speed", widget="slider", min_val=0.0, max_val=10.0)
+            f2 = top.frame(scrollable=True)
+            f2.button("Ok")
+            bot = col.frame(scrollable=True)
+            bot.label("Bottom")
+
+        ctx.build(draw_ui)
+        ctx.build(draw_ui)
+        self.assertEqual(ctx.cursor, "default")
+
+        # Hover text input -> "text"
+        name_r = next(
+            r for k, r in ctx.rects.items()
+            if isinstance(k, tuple) and "name" in k
+        )
+        ctx.on_mouse_motion(
+            name_r[0] + name_r[2] * 0.8,
+            ctx.win_height - (name_r[1] + name_r[3] * 0.5),
+            0.0,
+            0.0,
+        )
+        ctx.build(draw_ui)
+        self.assertEqual(ctx.cursor, "text")
+
+        # Hover slider -> "size_ew"
+        spd_r = next(
+            r for k, r in ctx.rects.items()
+            if isinstance(k, tuple) and "speed" in k
+        )
+        ctx.on_mouse_motion(
+            spd_r[0] + spd_r[2] * 0.5,
+            ctx.win_height - (spd_r[1] + spd_r[3] * 0.5),
+            0.0,
+            0.0,
+        )
+        ctx.build(draw_ui)
+        self.assertEqual(ctx.cursor, "size_ew")
+
+        # Hover vertical splitter divider -> "size_ns"
+        frames = [
+            r for k, r in ctx.rects.items()
+            if isinstance(k, tuple) and "frame" in k
+        ]
+        bot_r = frames[2]
+        gap = float(ctx.theme["spacing"])
+        ctx.on_mouse_motion(
+            bot_r[0] + bot_r[2] * 0.5,
+            ctx.win_height - (bot_r[1] - gap * 0.5),
+            0.0,
+            0.0,
+        )
+        ctx.build(draw_ui)
+        self.assertEqual(ctx.cursor, "size_ns")
+
+        # Repeated frame at same position does not re-fire cursor_hook
+        prev_len = len(changes)
+        ctx.build(draw_ui)
+        self.assertEqual(len(changes), prev_len)
+        self.assertEqual(changes, ["text", "size_ew", "size_ns"])
+
 
 if __name__ == "__main__":
     unittest.main()

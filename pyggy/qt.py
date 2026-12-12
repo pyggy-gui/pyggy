@@ -46,6 +46,14 @@ _RIGHT_BTN = _enum(QtCore.Qt, "MouseButton", "RightButton")
 _MID_BTN = _enum(QtCore.Qt, "MouseButton", "MiddleButton")
 
 _STRONG_FOCUS = _enum(QtCore.Qt, "FocusPolicy", "StrongFocus")
+_QT_CURSORS = {
+    "default": _enum(QtCore.Qt, "CursorShape", "ArrowCursor"),
+    "text": _enum(QtCore.Qt, "CursorShape", "IBeamCursor"),
+    "size_ew": _enum(QtCore.Qt, "CursorShape", "SizeHorCursor"),
+    "size_ns": _enum(QtCore.Qt, "CursorShape", "SizeVerCursor"),
+    "move": _enum(QtCore.Qt, "CursorShape", "ClosedHandCursor"),
+    "hand": _enum(QtCore.Qt, "CursorShape", "PointingHandCursor"),
+}
 _NO_PEN = _enum(QtCore.Qt, "PenStyle", "NoPen")
 _NO_BRUSH = _enum(QtCore.Qt, "BrushStyle", "NoBrush")
 _ROUND_CAP = _enum(QtCore.Qt, "PenCapStyle", "RoundCap")
@@ -1056,9 +1064,14 @@ class PyggyWidget(QtWidgets.QWidget):
             unschedule=self._unschedule,
             clipboard_get_fn=self._qt_clipboard_get,
             clipboard_set_fn=self._qt_clipboard_set,
+            cursor_hook=self._apply_cursor,
         )
         self.setMouseTracking(True)
         self.setFocusPolicy(_STRONG_FOCUS)
+
+    def _apply_cursor(self, name: str) -> None:
+        shape = _QT_CURSORS.get(name, _QT_CURSORS["default"])
+        self.setCursor(QtGui.QCursor(shape))
 
     @staticmethod
     def _qt_clipboard_get() -> str:

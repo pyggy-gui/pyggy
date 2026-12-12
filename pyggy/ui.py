@@ -100,6 +100,7 @@ class UiContext:
         unschedule: Callable[[Callable[..., Any]], None] | None = None,
         clipboard_get_fn: Callable[[], str] | None = None,
         clipboard_set_fn: Callable[[str], Any] | None = None,
+        cursor_hook: Callable[[str], None] | None = None,
     ) -> None:
         self.win_width = float(width)
         self.win_height = float(height)
@@ -121,6 +122,9 @@ class UiContext:
         self._clipboard_set = clipboard_set_fn or clipboard_set
         self.layout = layout_mod.Layout(self)
         self._redraw_hook = redraw_hook
+        self._cursor_hook = cursor_hook
+        self.cursor = "default"
+        self._applied_cursor = "default"
 
         # Interaction state (never stored in app_data)
         self.hot_id: Any = None
@@ -203,6 +207,10 @@ class UiContext:
     def layer(self, base_order: int) -> int:
         """Return layer order adjusted for active overlay popups."""
         return base_order + self.layer_offset
+
+    def set_cursor(self, name: str) -> None:
+        """Request a contextual pointer cursor for the current frame."""
+        self.cursor = name
 
     def request_redraw(self) -> None:
         """Mark the UI dirty so the next event-loop tick repaints once."""
@@ -582,6 +590,7 @@ class UiContext:
     def build(self, draw_fn: DrawFunc) -> None:
         """Execute draw_fn, solve layout & overlays, and update cache."""
         self.hot_id = None
+        self.cursor = "default"
         self.overlay_rect = None
         self.popup_nodes.clear()
         self._frame_tooltip = None
@@ -608,6 +617,11 @@ class UiContext:
         self.cache.end_frame()
         self.rects = self._next_rects
         self.rect_clips = self._next_rect_clips
+
+        if self.cursor != self._applied_cursor:
+            self._applied_cursor = self.cursor
+            if self._cursor_hook is not None:
+                self._cursor_hook(self.cursor)
 
         if self.mouse_released:
             self.active_id = None
@@ -949,6 +963,7 @@ class App:
         self._redraw_scheduled = False
         self._in_draw = False
         self._closed = False
+        self._cursors: dict[str, Any] = {}
         self.window = pyglet.window.Window(
             width=width,
             height=height,
@@ -964,6 +979,7 @@ class App:
             height=height,
             theme=theme,
             redraw_hook=self._schedule_redraw,
+            cursor_hook=self._apply_cursor,
         )
         self.ui.pixel_ratio = float(self.window.get_pixel_ratio())
         self._bind_events()
@@ -1107,6 +1123,33 @@ class App:
             self._clock.schedule_once(self._finish_close, 0)
         else:
             self._finish_close(0.0)
+
+    def _apply_cursor(self, name: str) -> None:
+        if self._closed or self.window.context is None:
+            return
+        if name == "default":
+            self.window.set_mouse_cursor(None)
+            return
+        cursor = self._cursors.get(name)
+        if cursor is None:
+            win_cls = self._pyglet.window.Window
+            mapping = {
+                "text": win_cls.CURSOR_TEXT,
+                "size_ew": win_cls.CURSOR_SIZE_LEFT_RIGHT,
+                "size_ns": win_cls.CURSOR_SIZE_UP_DOWN,
+                "move": win_cls.CURSOR_SIZE,
+                "hand": win_cls.CURSOR_HAND,
+            }
+            const = mapping.get(name)
+            if const is None:
+                self.window.set_mouse_cursor(None)
+                return
+            try:
+                cursor = self.window.get_system_mouse_cursor(const)
+            except Exception:
+                return
+            self._cursors[name] = cursor
+        self.window.set_mouse_cursor(cursor)
 
     def _schedule_redraw(self) -> None:
         if self._closed or self._redraw_scheduled:

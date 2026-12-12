@@ -121,6 +121,7 @@ def _update_split_drag(
                 weights[idx] = new_a
                 weights[idx + 1] = new_b
                 ui.request_redraw()
+            ui.set_cursor("size_ew" if horizontal else "size_ns")
         return drag_idx, hover_idx
 
     if ui.disabled or ui.split_drag is not None:
@@ -129,6 +130,7 @@ def _update_split_drag(
     for idx, rect in enumerate(hit_rects):
         if ui.hit_test(rect):
             hover_idx = idx
+            ui.set_cursor("size_ew" if horizontal else "size_ns")
             if ui.mouse_pressed:
                 ui.split_drag = {
                     "id": node_id,
