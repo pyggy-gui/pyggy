@@ -7,21 +7,25 @@ import pyglet
 from pyglet import gl, graphics, image as pg_image, shapes, sprite, text
 from pyglet.graphics import shader
 
-Rect = tuple[float, float, float, float]
-Radii = tuple[float, float, float, float]
-Color = tuple[int, int, int, int]
-
-LAYER_BG = 0
-LAYER_BOX = 10
-LAYER_WIDGET = 20
-LAYER_WIDGET_FG = 30
-LAYER_CONTENT = 40
-LAYER_OVERLAY_OFFSET = 100
-LAYER_OVERLAY_BG = 150
-LAYER_OVERLAY_WIDGET = 160
-LAYER_OVERLAY_CONTENT = 170
-LAYER_TOOLTIP_BG = 180
-LAYER_TOOLTIP_CONTENT = 190
+from pyggy.common import (
+    LAYER_BG,
+    LAYER_BOX,
+    LAYER_CONTENT,
+    LAYER_OVERLAY_BG,
+    LAYER_OVERLAY_CONTENT,
+    LAYER_OVERLAY_OFFSET,
+    LAYER_OVERLAY_WIDGET,
+    LAYER_TOOLTIP_BG,
+    LAYER_TOOLTIP_CONTENT,
+    LAYER_WIDGET,
+    LAYER_WIDGET_FG,
+    Color,
+    Radii,
+    Rect,
+    scale_color as _scale_color,
+    to_gl_rect,
+    to_gl_scissor,
+)
 
 _BOX_VERT = """#version 150 core
 in vec2 position;
@@ -177,28 +181,6 @@ void main() {
 """
 
 _STALE_FRAME_LIMIT = 60
-
-
-def to_gl_rect(rect: Rect, win_height: float) -> Rect:
-    """Convert a Top-Left (x, y, w, h) rect to OpenGL Bottom-Left coords."""
-    x, y, w, h = rect
-    return (x, win_height - y - h, w, h)
-
-
-def to_gl_scissor(
-    rect: Rect,
-    win_height: float,
-    pixel_ratio: float = 1.0,
-) -> tuple[int, int, int, int]:
-    """Convert a Top-Left rect to OpenGL framebuffer scissor pixels."""
-    gx, gy, w, h = to_gl_rect(rect, win_height)
-    scale = max(1.0, float(pixel_ratio))
-    return (
-        int(round(gx * scale)),
-        int(round(gy * scale)),
-        max(0, int(round(w * scale))),
-        max(0, int(round(h * scale))),
-    )
 
 
 class ScissorGroup(graphics.Group):
@@ -385,18 +367,6 @@ def _delete_entry(entry: dict[str, Any]) -> None:
         obj["layout"].delete()
     else:
         obj.delete()
-
-
-def _scale_color(color: Color, alpha_scale: float) -> Color:
-    """Scale a color's alpha channel when rendering disabled widgets."""
-    if alpha_scale >= 0.999:
-        return color
-    return (
-        color[0],
-        color[1],
-        color[2],
-        max(0, min(255, int(round(color[3] * alpha_scale)))),
-    )
 
 
 class PrimitiveCache:

@@ -7,7 +7,13 @@ col.prop(...)``) and optional ``with`` blocks (``with layout.frame(...):``).
 from collections.abc import Callable
 from typing import Any
 
-from pyggy import canvas as canvas_mod, graphics, overlays, prop, widgets
+from pyggy import (
+    canvas as canvas_mod,
+    common as graphics,
+    overlays,
+    prop,
+    widgets,
+)
 
 Rect = tuple[float, float, float, float]
 CornerMask = tuple[bool, bool, bool, bool]

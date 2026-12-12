@@ -676,14 +676,13 @@ layout.prop(theme, "disabled_alpha", widget="slider", min_val=0.15, max_val=0.85
 
 ## 11. Embedding in Qt / PySide (`pyggy.qt`)
 
-`pyggy.qt` is an optional module (core `pyggy` keeps zero Qt dependencies) that embeds a `pyggy` UI inside any PySide window or DCC panel (Nuke, Maya, Houdini) via `QOpenGLWidget`. It supports `PySide6` and `PySide2`.
+`pyggy.qt` is an optional **pure-`QPainter`** backend (`QtWidgets.QWidget`) with **zero OpenGL and zero `pyglet` requirement** when used inside PySide6 or PySide2 (ideal for Nuke, Maya, Houdini, and standalone Qt apps). Core `pyggy` still keeps zero Qt dependencies.
 
 ```python
 from PySide6 import QtWidgets
 import pyggy
-from pyggy.qt import PyggyWidget, configure_opengl
+from pyggy.qt import PyggyWidget
 
-configure_opengl()  # standalone PySide apps only (skip inside DCCs)
 qt_app = QtWidgets.QApplication([])
 
 app_data = {"speed": 2.5, "active": True}
@@ -702,6 +701,7 @@ qt_app.exec()
 
 - Call `view.refresh()` after mutating `app_data` from Qt callbacks.
 - Call `view.invalidate()` after replacing/reloading `app_data`.
+- Multiple `PyggyWidget` instances can coexist freely inside the same Qt window or DCC docks.
 - See [demo_pyside6.py](../demos/demo_pyside6.py) for a full bidirectional Qt ↔ `pyggy` example.
 
 ---

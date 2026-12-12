@@ -1,0 +1,92 @@
+"""Backend-agnostic constants, coordinate helpers, and input key codes.
+
+Zero third-party dependencies: shared by both the Pyglet 2.x OpenGL backend
+and the optional PySide QPainter backend (``pyggy.qt``).
+"""
+
+import sys
+
+Rect = tuple[float, float, float, float]
+Radii = tuple[float, float, float, float]
+Color = tuple[int, int, int, int]
+
+# Draw layer ordering (shared across OpenGL Batch Groups and QPainter)
+LAYER_BG = 0
+LAYER_BOX = 10
+LAYER_WIDGET = 20
+LAYER_WIDGET_FG = 30
+LAYER_CONTENT = 40
+LAYER_OVERLAY_OFFSET = 100
+LAYER_OVERLAY_BG = 150
+LAYER_OVERLAY_WIDGET = 160
+LAYER_OVERLAY_CONTENT = 170
+LAYER_TOOLTIP_BG = 180
+LAYER_TOOLTIP_CONTENT = 190
+
+# Mouse button masks (identical to pyglet.window.mouse)
+MOUSE_LEFT = 1
+MOUSE_MIDDLE = 2
+MOUSE_RIGHT = 4
+
+# Modifier masks (identical to pyglet.window.key)
+MOD_SHIFT = 0x1
+MOD_CTRL = 0x2
+MOD_ALT = 0x4
+MOD_COMMAND = 0x40
+MOD_ACCEL = MOD_COMMAND if sys.platform == "darwin" else MOD_CTRL
+
+# Key symbols & text motions (identical to pyglet.window.key)
+KEY_ESCAPE = 0xFF1B
+KEY_ENTER = 0xFF0D
+KEY_RETURN = 0xFF0D
+KEY_TAB = 0xFF09
+KEY_A = 0x61
+KEY_C = 0x63
+KEY_V = 0x76
+KEY_X = 0x78
+KEY_LSHIFT = 0xFFE1
+KEY_RSHIFT = 0xFFE2
+KEY_LALT = 0xFFE9
+KEY_RALT = 0xFFEA
+KEY_LCTRL = 0xFFE3
+
+MOTION_LEFT = 0xFF51
+MOTION_UP = 0xFF52
+MOTION_RIGHT = 0xFF53
+MOTION_DOWN = 0xFF54
+MOTION_BACKSPACE = 0xFF08
+MOTION_DELETE = 0xFFFF
+MOTION_BEGINNING_OF_LINE = 0x3
+MOTION_END_OF_LINE = 0x4
+MOTION_COPY = 0x7
+MOTION_PASTE = 0x8
+
+
+def to_gl_rect(rect: Rect, win_height: float) -> Rect:
+    """Convert a Top-Left (x, y, w, h) rect to Bottom-Left coords."""
+    x, y, w, h = rect
+    return (x, win_height - y - h, w, h)
+
+
+def to_gl_scissor(
+    rect: Rect,
+    win_height: float,
+    pixel_ratio: float = 1.0,
+) -> tuple[int, int, int, int]:
+    """Convert a Top-Left rect to Bottom-Left framebuffer scissor pixels."""
+    gx, gy, w, h = to_gl_rect(rect, win_height)
+    scale = max(1.0, float(pixel_ratio))
+    return (
+        int(round(gx * scale)),
+        int(round(gy * scale)),
+        max(0, int(round(w * scale))),
+        max(0, int(round(h * scale))),
+    )
+
+
+def scale_color(color: Color, alpha_scale: float) -> Color:
+    """Scale an RGBA color's alpha channel when alpha_scale < 1.0."""
+    if alpha_scale >= 0.999:
+        return color
+    r, g, b, a = color
+    return (r, g, b, max(0, min(255, int(round(a * alpha_scale)))))

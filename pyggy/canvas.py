@@ -4,7 +4,7 @@ import math
 from collections.abc import Callable
 from typing import Any
 
-from pyggy import graphics, widgets
+from pyggy import common as graphics, widgets
 
 Rect = tuple[float, float, float, float]
 Color = tuple[int, int, int, int]
@@ -33,11 +33,11 @@ class Canvas:
         self.border = border
         self.bg_color = bg_color
         self._state = ui.get_canvas_state(canvas_id)
-        self._draw_ops: list[Callable[[graphics.ScissorGroup], None]] = []
+        self._draw_ops: list[Callable[[Any], None]] = []
 
         # Public Pyglet 2.x Batch and clipped ScissorGroup
         self.batch = ui.batch
-        self.group: graphics.ScissorGroup | None = None
+        self.group: Any = None
         if rect[2] > 0.0 and rect[3] > 0.0:
             inner = self._inner_rect()
             scissor_px = graphics.to_gl_scissor(
@@ -281,7 +281,7 @@ class Canvas:
         space: str = "world",
     ) -> None:
         """Draw a cached rounded rectangle inside the clipped canvas."""
-        def op(clip: graphics.ScissorGroup) -> None:
+        def op(clip: Any) -> None:
             scale = self._state["zoom"] if space == "world" else 1.0
             if space == "world":
                 gl_rect = self.world_rect_to_gl(x, y, w, h)
@@ -319,7 +319,7 @@ class Canvas:
         space: str = "world",
     ) -> None:
         """Draw a cached anti-aliased circle (4-vertex SDF) inside canvas."""
-        def op(clip: graphics.ScissorGroup) -> None:
+        def op(clip: Any) -> None:
             if space == "world":
                 lx, ly = self.world_to_local(x, y)
                 r = max(1.0, radius * self._state["zoom"])
@@ -354,7 +354,7 @@ class Canvas:
         space: str = "world",
     ) -> None:
         """Draw a cached Pyglet 2.x Line inside the clipped canvas."""
-        def op(clip: graphics.ScissorGroup) -> None:
+        def op(clip: Any) -> None:
             if space == "world":
                 gx1, gy1 = self.world_to_gl(x1, y1)
                 gx2, gy2 = self.world_to_gl(x2, y2)
@@ -391,7 +391,7 @@ class Canvas:
         space: str = "world",
     ) -> None:
         """Draw a smooth horizontal-tangent cubic Bezier curve."""
-        def op(clip: graphics.ScissorGroup) -> None:
+        def op(clip: Any) -> None:
             span = max(40.0, abs(x2 - x1) * 0.5)
             cx1, cy1 = x1 + span, y1
             cx2, cy2 = x2 - span, y2
@@ -446,7 +446,7 @@ class Canvas:
         space: str = "world",
     ) -> None:
         """Draw a cached image/texture sprite inside the clipped canvas."""
-        def op(clip: graphics.ScissorGroup) -> None:
+        def op(clip: Any) -> None:
             img = self.ui.cache.resolve_image(source)
             if img is None:
                 return
@@ -481,7 +481,7 @@ class Canvas:
         space: str = "world",
     ) -> None:
         """Draw a cached Pyglet Label inside the clipped canvas."""
-        def op(clip: graphics.ScissorGroup) -> None:
+        def op(clip: Any) -> None:
             theme = self.ui.theme
             base_size = float(theme["font_size"]) if size is None else size
             if space == "world":
@@ -516,7 +516,7 @@ class Canvas:
         order: int = 5,
     ) -> None:
         """Draw an infinite pan/zoom reference grid clipped to the canvas."""
-        def op(clip: graphics.ScissorGroup) -> None:
+        def op(clip: Any) -> None:
             theme = self.ui.theme
             c_minor = color or theme["canvas_grid"]
             c_major = major_color or theme["canvas_grid_major"]

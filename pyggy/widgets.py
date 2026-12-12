@@ -7,7 +7,7 @@ during the single-pass layout commit). All Pyglet objects live in ui.cache.
 
 from typing import Any
 
-from pyggy import graphics, overlays, prop
+from pyggy import common as graphics, overlays, prop
 
 Rect = tuple[float, float, float, float]
 Radii = tuple[float, float, float, float]

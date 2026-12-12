@@ -3,7 +3,7 @@
 from collections.abc import Callable
 from typing import Any
 
-from pyggy import graphics, prop
+from pyggy import common as graphics, prop
 
 Rect = tuple[float, float, float, float]
 Radii = tuple[float, float, float, float]

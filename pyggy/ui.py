@@ -6,11 +6,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
-import pyglet
-from pyglet import clock, event, gl, graphics as pg_graphics
-from pyglet.window import key, mouse
-
-from pyggy import graphics, layout as layout_mod, theme as theme_mod, widgets
+from pyggy import common, layout as layout_mod, theme as theme_mod, widgets
 
 Rect = tuple[float, float, float, float]
 DrawFunc = Callable[[layout_mod.Layout], None]
@@ -95,14 +91,34 @@ class UiContext:
         height: float = 600.0,
         theme: dict[str, Any] | None = None,
         redraw_hook: Callable[[], None] | None = None,
-        batch: pg_graphics.Batch | None = None,
+        batch: Any = None,
+        cache: Any = None,
+        schedule_once: Callable[[Callable[..., Any], float], None]
+        | None = None,
+        schedule_interval: Callable[[Callable[..., Any], float], None]
+        | None = None,
+        unschedule: Callable[[Callable[..., Any]], None] | None = None,
+        clipboard_get_fn: Callable[[], str] | None = None,
+        clipboard_set_fn: Callable[[str], Any] | None = None,
     ) -> None:
         self.win_width = float(width)
         self.win_height = float(height)
         self.pixel_ratio = 1.0
         self.theme = theme_mod.bind_theme(theme)
-        self.batch = batch if batch is not None else pg_graphics.Batch()
-        self.cache = graphics.PrimitiveCache(self.batch)
+        if cache is not None:
+            self.batch = batch
+            self.cache = cache
+        else:
+            from pyglet import graphics as pg_graphics
+            from pyggy import graphics as pg_cache
+
+            self.batch = batch if batch is not None else pg_graphics.Batch()
+            self.cache = pg_cache.PrimitiveCache(self.batch)
+        self._schedule_once_fn = schedule_once
+        self._schedule_interval_fn = schedule_interval
+        self._unschedule_fn = unschedule
+        self._clipboard_get = clipboard_get_fn or clipboard_get
+        self._clipboard_set = clipboard_set_fn or clipboard_set
         self.layout = layout_mod.Layout(self)
         self._redraw_hook = redraw_hook
 
@@ -131,7 +147,7 @@ class UiContext:
         self.canvas_left_id: Any = None
         self._with_stack: list[layout_mod.Layout] = []
         self.drag_state: dict[str, Any] | None = None
-        self.current_clip: pg_graphics.Group | None = None
+        self.current_clip: Any = None
         self.current_clip_rect: Rect | None = None
         self.layer_offset = 0
         self.in_overlay = False
@@ -419,9 +435,33 @@ class UiContext:
             return
         self._frame_tooltip = (widget_id, text)
 
+    def _sched_once(self, fn: Callable[..., Any], delay: float) -> None:
+        if self._schedule_once_fn is not None:
+            self._schedule_once_fn(fn, delay)
+            return
+        from pyglet import clock
+
+        clock.schedule_once(fn, delay)
+
+    def _sched_interval(self, fn: Callable[..., Any], interval: float) -> None:
+        if self._schedule_interval_fn is not None:
+            self._schedule_interval_fn(fn, interval)
+            return
+        from pyglet import clock
+
+        clock.schedule_interval(fn, interval)
+
+    def _unsched(self, fn: Callable[..., Any]) -> None:
+        if self._unschedule_fn is not None:
+            self._unschedule_fn(fn)
+            return
+        from pyglet import clock
+
+        clock.unschedule(fn)
+
     def _cancel_tooltip(self) -> None:
         if self._tooltip_timer_active:
-            clock.unschedule(self._on_tooltip_ready)
+            self._unsched(self._on_tooltip_ready)
             self._tooltip_timer_active = False
         self.tooltip_hover_id = None
         self.tooltip_text = None
@@ -448,7 +488,7 @@ class UiContext:
             if delay <= 0.0:
                 self.tooltip_ready = True
             else:
-                clock.schedule_once(self._on_tooltip_ready, delay)
+                self._sched_once(self._on_tooltip_ready, delay)
                 self._tooltip_timer_active = True
         else:
             self.tooltip_text = text
@@ -457,12 +497,12 @@ class UiContext:
 
     def _start_caret_timer(self) -> None:
         if not self._caret_timer_active:
-            clock.schedule_interval(self._on_caret_blink, 0.5)
+            self._sched_interval(self._on_caret_blink, 0.5)
             self._caret_timer_active = True
 
     def _stop_caret_timer(self) -> None:
         if self._caret_timer_active:
-            clock.unschedule(self._on_caret_blink)
+            self._unsched(self._on_caret_blink)
             self._caret_timer_active = False
 
     def _on_caret_blink(self, _dt: float) -> None:
@@ -595,7 +635,7 @@ class UiContext:
 
     def _solve_popups(self) -> None:
         """Lay out and render open popup panels on top of the main UI."""
-        self.layer_offset = graphics.LAYER_OVERLAY_OFFSET
+        self.layer_offset = common.LAYER_OVERLAY_OFFSET
         self.in_overlay = True
         self.current_clip = None
         self.current_clip_rect = None
@@ -669,20 +709,20 @@ class UiContext:
         """Handle left/middle/right mouse press and outside-click unfocus."""
         self.mouse_x = float(x)
         self.mouse_y = self.win_height - float(y)
-        self.shift_down = bool(modifiers & key.MOD_SHIFT)
-        self.alt_down = bool(modifiers & key.MOD_ALT)
+        self.shift_down = bool(modifiers & common.MOD_SHIFT)
+        self.alt_down = bool(modifiers & common.MOD_ALT)
         self._cancel_tooltip()
 
-        if button == mouse.MIDDLE:
+        if button == common.MOUSE_MIDDLE:
             self.middle_down = True
             self.middle_pressed = True
             self.request_redraw()
             return
-        if button == mouse.RIGHT:
+        if button == common.MOUSE_RIGHT:
             self.right_pressed = True
             self.request_redraw()
             return
-        if button != mouse.LEFT:
+        if button != common.MOUSE_LEFT:
             return
 
         if self.focused_editor is not None:
@@ -711,12 +751,12 @@ class UiContext:
         self.mouse_y = self.win_height - float(y)
         self.mouse_dx += float(dx)
         self.mouse_dy -= float(dy)
-        self.shift_down = bool(modifiers & key.MOD_SHIFT)
-        self.alt_down = bool(modifiers & key.MOD_ALT)
-        if buttons & mouse.MIDDLE:
+        self.shift_down = bool(modifiers & common.MOD_SHIFT)
+        self.alt_down = bool(modifiers & common.MOD_ALT)
+        if buttons & common.MOUSE_MIDDLE:
             self.request_redraw()
             return
-        if not (buttons & mouse.LEFT):
+        if not (buttons & common.MOUSE_LEFT):
             return
         if (
             self.focused_editor is not None
@@ -735,14 +775,14 @@ class UiContext:
         """Handle mouse button release."""
         self.mouse_x = float(x)
         self.mouse_y = self.win_height - float(y)
-        self.shift_down = bool(modifiers & key.MOD_SHIFT)
-        self.alt_down = bool(modifiers & key.MOD_ALT)
-        if button == mouse.MIDDLE:
+        self.shift_down = bool(modifiers & common.MOD_SHIFT)
+        self.alt_down = bool(modifiers & common.MOD_ALT)
+        if button == common.MOUSE_MIDDLE:
             self.middle_down = False
             self.middle_released = True
             self.request_redraw()
             return
-        if button != mouse.LEFT:
+        if button != common.MOUSE_LEFT:
             return
         self.mouse_down = False
         self.mouse_released = True
@@ -776,9 +816,9 @@ class UiContext:
 
     def on_key_press(self, symbol: int, modifiers: int) -> bool:
         """Handle shortcut keys, focus exit, and clipboard operations."""
-        self.shift_down = bool(modifiers & key.MOD_SHIFT)
-        self.alt_down = bool(modifiers & key.MOD_ALT)
-        if symbol == key.ESCAPE:
+        self.shift_down = bool(modifiers & common.MOD_SHIFT)
+        self.alt_down = bool(modifiers & common.MOD_ALT)
+        if symbol == common.KEY_ESCAPE:
             if self.open_menu is not None:
                 self.close_menu()
                 return True
@@ -794,35 +834,38 @@ class UiContext:
         if editor is None:
             return False
 
-        if symbol in (key.RETURN, key.ENTER) and not editor["multiline"]:
+        if (
+            symbol in (common.KEY_RETURN, common.KEY_ENTER)
+            and not editor["multiline"]
+        ):
             self.clear_focus(commit=True)
             return True
 
-        ctrl = bool(modifiers & key.MOD_ACCEL)
+        ctrl = bool(modifiers & common.MOD_ACCEL)
         if not ctrl:
             return False
 
         bundle = editor["bundle"]
         caret = bundle["caret"]
-        if symbol == key.A:
+        if symbol == common.KEY_A:
             caret.select_all()
             self.request_redraw()
             return True
-        if symbol == key.C:
+        if symbol == common.KEY_C:
             selected = self._get_selected_text(bundle)
             if selected:
-                clipboard_set(selected)
+                self._clipboard_set(selected)
             return True
-        if symbol == key.X:
+        if symbol == common.KEY_X:
             selected = self._get_selected_text(bundle)
             if selected:
-                clipboard_set(selected)
+                self._clipboard_set(selected)
                 self._delete_selection(bundle)
                 self._sync_editor_change()
                 self.request_redraw()
             return True
-        if symbol == key.V:
-            pasted = clipboard_get()
+        if symbol == common.KEY_V:
+            pasted = self._clipboard_get()
             if not editor["multiline"]:
                 pasted = pasted.replace("\r", " ").replace("\n", " ")
             if pasted:
@@ -837,8 +880,8 @@ class UiContext:
 
     def on_key_release(self, _symbol: int, modifiers: int) -> None:
         """Track modifier key release."""
-        self.shift_down = bool(modifiers & key.MOD_SHIFT)
-        self.alt_down = bool(modifiers & key.MOD_ALT)
+        self.shift_down = bool(modifiers & common.MOD_SHIFT)
+        self.alt_down = bool(modifiers & common.MOD_ALT)
 
     def on_text(self, text_value: str) -> bool:
         """Route typed text exclusively to the focused Caret."""
@@ -859,7 +902,7 @@ class UiContext:
         editor = self.focused_editor
         if editor is None:
             return False
-        if motion in (key.MOTION_COPY, key.MOTION_PASTE):
+        if motion in (common.MOTION_COPY, common.MOTION_PASTE):
             return True
         editor["bundle"]["caret"].on_text_motion(motion)
         self._sync_editor_change()
@@ -895,6 +938,13 @@ class App:
         theme: dict[str, Any] | None = None,
         icon: str | Path | Any | None = None,
     ) -> None:
+        import pyglet
+        from pyglet import clock, event, gl
+
+        self._pyglet = pyglet
+        self._clock = clock
+        self._event = event
+        self._gl = gl
         self.draw_fn = draw_fn
         self._redraw_scheduled = False
         self._in_draw = False
@@ -921,7 +971,7 @@ class App:
     def set_icon(self, icon: str | Path | Any) -> None:
         """Set the window/taskbar icon from a file path or Pyglet image."""
         img = (
-            pyglet.image.load(str(icon))
+            self._pyglet.image.load(str(icon))
             if isinstance(icon, (str, Path))
             else icon
         )
@@ -929,6 +979,9 @@ class App:
 
     def _bind_events(self) -> None:
         win = self.window
+        gl = self._gl
+        event = self._event
+        clock = self._clock
 
         @win.event
         def on_draw() -> None:
@@ -996,7 +1049,7 @@ class App:
         def on_key_press(symbol: int, modifiers: int) -> object:
             if self.ui.on_key_press(symbol, modifiers):
                 return event.EVENT_HANDLED
-            if symbol == key.ESCAPE:
+            if symbol == common.KEY_ESCAPE:
                 return event.EVENT_HANDLED
             return event.EVENT_UNHANDLED
 
@@ -1033,13 +1086,13 @@ class App:
             self.close()
             return
         self._closed = True
-        clock.unschedule(self._do_redraw)
+        self._clock.unschedule(self._do_redraw)
         self.ui.delete()
         if self.window.context is not None:
             self._orig_window_close()
 
     def _finish_close(self, _dt: float) -> None:
-        clock.unschedule(self._do_redraw)
+        self._clock.unschedule(self._do_redraw)
         self.ui.delete()
         if self.window.context is not None:
             self._orig_window_close()
@@ -1049,9 +1102,9 @@ class App:
         if self._closed:
             return
         self._closed = True
-        clock.unschedule(self._do_redraw)
+        self._clock.unschedule(self._do_redraw)
         if self._in_draw:
-            clock.schedule_once(self._finish_close, 0)
+            self._clock.schedule_once(self._finish_close, 0)
         else:
             self._finish_close(0.0)
 
@@ -1059,7 +1112,7 @@ class App:
         if self._closed or self._redraw_scheduled:
             return
         self._redraw_scheduled = True
-        clock.schedule_once(self._do_redraw, 0)
+        self._clock.schedule_once(self._do_redraw, 0)
 
     def _do_redraw(self, dt: float) -> None:
         self._redraw_scheduled = False
@@ -1091,7 +1144,7 @@ class App:
     def run(self) -> None:
         """Start the event-driven Pyglet main loop (no 60 FPS polling)."""
         self.ui.request_redraw()
-        pyglet.app.run(interval=None)
+        self._pyglet.app.run(interval=None)
 
 
 def run(

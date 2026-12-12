@@ -1,37 +1,28 @@
-"""Optional PySide integration (PySide6 and PySide2).
+"""Optional pure-QPainter PySide integration (PySide6 and PySide2).
 
-Importing ``pyggy.qt`` is strictly optional: core ``pyggy`` keeps zero Qt
-dependencies. Supports standalone PySide apps as well as DCC hosts (Nuke,
-Maya, Houdini) via ``QOpenGLWidget``.
+Importing ``pyggy.qt`` requires ZERO OpenGL and ZERO ``pyglet`` installation:
+all widgets, layouts, overlays, text editors, and ``Canvas`` primitives render
+natively via ``QtGui.QPainter`` inside a standard ``QtWidgets.QWidget``.
+Designed for both standalone PySide apps and VFX DCCs (Nuke, Maya, Houdini).
 """
 
 from collections.abc import Callable
+from pathlib import Path
 from typing import Any
 
-import pyglet
-
-# Disable Pyglet's hidden shadow window if Qt is imported before pyglet.gl.
-pyglet.options["shadow_window"] = False
-
-from pyglet import clock, gl, math as pg_math  # noqa: E402
-from pyglet.gl import base as gl_base  # noqa: E402
-from pyglet.graphics import shader  # noqa: E402
-from pyglet.window import key as pg_key, mouse as pg_mouse  # noqa: E402
-
-from pyggy.layout import Layout  # noqa: E402
-from pyggy.ui import UiContext  # noqa: E402
+from pyggy import common
+from pyggy.layout import Layout
+from pyggy.ui import UiContext
 
 try:
-    from PySide6 import QtCore, QtGui, QtOpenGLWidgets, QtWidgets
+    from PySide6 import QtCore, QtGui, QtWidgets
 
     QT_BINDING = "PySide6"
-    _q_opengl_widget: Any = QtOpenGLWidgets.QOpenGLWidget
 except ImportError:
     try:
         from PySide2 import QtCore, QtGui, QtWidgets  # type: ignore[no-redef]
 
         QT_BINDING = "PySide2"
-        _q_opengl_widget = QtWidgets.QOpenGLWidget
     except ImportError as exc:
         raise ImportError(
             "pyggy.qt requires PySide6 or PySide2.",
@@ -55,102 +46,78 @@ _RIGHT_BTN = _enum(QtCore.Qt, "MouseButton", "RightButton")
 _MID_BTN = _enum(QtCore.Qt, "MouseButton", "MiddleButton")
 
 _STRONG_FOCUS = _enum(QtCore.Qt, "FocusPolicy", "StrongFocus")
+_NO_PEN = _enum(QtCore.Qt, "PenStyle", "NoPen")
+_NO_BRUSH = _enum(QtCore.Qt, "BrushStyle", "NoBrush")
+_ROUND_CAP = _enum(QtCore.Qt, "PenCapStyle", "RoundCap")
+_ROUND_JOIN = _enum(QtCore.Qt, "PenJoinStyle", "RoundJoin")
+_ANTIALIAS = _enum(QtGui.QPainter, "RenderHint", "Antialiasing")
+_TEXT_AA = _enum(QtGui.QPainter, "RenderHint", "TextAntialiasing")
+_SMOOTH_PIX = _enum(QtGui.QPainter, "RenderHint", "SmoothPixmapTransform")
+_INTERSECT_CLIP = _enum(QtCore.Qt, "ClipOperation", "IntersectClip")
 
 _QT_KEY_TO_MOTION = {
-    _enum(QtCore.Qt, "Key", "Key_Left"): pg_key.MOTION_LEFT,
-    _enum(QtCore.Qt, "Key", "Key_Right"): pg_key.MOTION_RIGHT,
-    _enum(QtCore.Qt, "Key", "Key_Up"): pg_key.MOTION_UP,
-    _enum(QtCore.Qt, "Key", "Key_Down"): pg_key.MOTION_DOWN,
-    _enum(QtCore.Qt, "Key", "Key_Home"): pg_key.MOTION_BEGINNING_OF_LINE,
-    _enum(QtCore.Qt, "Key", "Key_End"): pg_key.MOTION_END_OF_LINE,
-    _enum(QtCore.Qt, "Key", "Key_Backspace"): pg_key.MOTION_BACKSPACE,
-    _enum(QtCore.Qt, "Key", "Key_Delete"): pg_key.MOTION_DELETE,
+    _enum(QtCore.Qt, "Key", "Key_Left"): common.MOTION_LEFT,
+    _enum(QtCore.Qt, "Key", "Key_Right"): common.MOTION_RIGHT,
+    _enum(QtCore.Qt, "Key", "Key_Up"): common.MOTION_UP,
+    _enum(QtCore.Qt, "Key", "Key_Down"): common.MOTION_DOWN,
+    _enum(QtCore.Qt, "Key", "Key_Home"): common.MOTION_BEGINNING_OF_LINE,
+    _enum(QtCore.Qt, "Key", "Key_End"): common.MOTION_END_OF_LINE,
+    _enum(QtCore.Qt, "Key", "Key_Backspace"): common.MOTION_BACKSPACE,
+    _enum(QtCore.Qt, "Key", "Key_Delete"): common.MOTION_DELETE,
 }
 
 _QT_KEY_TO_SYMBOL = {
-    _enum(QtCore.Qt, "Key", "Key_Return"): pg_key.ENTER,
-    _enum(QtCore.Qt, "Key", "Key_Enter"): pg_key.ENTER,
-    _enum(QtCore.Qt, "Key", "Key_Escape"): pg_key.ESCAPE,
-    _enum(QtCore.Qt, "Key", "Key_Tab"): pg_key.TAB,
-    _enum(QtCore.Qt, "Key", "Key_A"): pg_key.A,
-    _enum(QtCore.Qt, "Key", "Key_C"): pg_key.C,
-    _enum(QtCore.Qt, "Key", "Key_V"): pg_key.V,
-    _enum(QtCore.Qt, "Key", "Key_X"): pg_key.X,
-    _enum(QtCore.Qt, "Key", "Key_Shift"): pg_key.LSHIFT,
-    _enum(QtCore.Qt, "Key", "Key_Alt"): pg_key.LALT,
-    _enum(QtCore.Qt, "Key", "Key_Control"): pg_key.LCTRL,
+    _enum(QtCore.Qt, "Key", "Key_Return"): common.KEY_ENTER,
+    _enum(QtCore.Qt, "Key", "Key_Enter"): common.KEY_ENTER,
+    _enum(QtCore.Qt, "Key", "Key_Escape"): common.KEY_ESCAPE,
+    _enum(QtCore.Qt, "Key", "Key_Tab"): common.KEY_TAB,
+    _enum(QtCore.Qt, "Key", "Key_A"): common.KEY_A,
+    _enum(QtCore.Qt, "Key", "Key_C"): common.KEY_C,
+    _enum(QtCore.Qt, "Key", "Key_V"): common.KEY_V,
+    _enum(QtCore.Qt, "Key", "Key_X"): common.KEY_X,
+    _enum(QtCore.Qt, "Key", "Key_Shift"): common.KEY_LSHIFT,
+    _enum(QtCore.Qt, "Key", "Key_Alt"): common.KEY_LALT,
+    _enum(QtCore.Qt, "Key", "Key_Control"): common.KEY_LCTRL,
 }
-
-_WINDOW_VERT = """#version 150 core
-in vec2 position;
-uniform WindowBlock {
-    mat4 projection;
-    mat4 view;
-} window;
-void main() {
-    gl_Position = window.projection * window.view * vec4(position, 0.0, 1.0);
-}
-"""
-
-_WINDOW_FRAG = """#version 150 core
-out vec4 final_color;
-void main() {
-    final_color = vec4(1.0);
-}
-"""
-
-
-class _QtPygletContext(gl_base.Context):
-    """Lightweight Pyglet GL Context bound to Qt's active QOpenGLWidget."""
-
-    def __init__(self) -> None:
-        super().__init__(config=None)  # type: ignore[arg-type]
-        self.canvas = object()
 
 
 def configure_opengl(
-    major: int = 3,
-    minor: int = 3,
-    core: bool = True,
+    _major: int = 3,
+    _minor: int = 3,
+    _core: bool = True,
 ) -> None:
-    """Configure Qt's default QSurfaceFormat (call before QApplication)."""
-    fmt = QtGui.QSurfaceFormat()
-    fmt.setVersion(int(major), int(minor))
-    profile_name = "CoreProfile" if core else "CompatibilityProfile"
-    profile = _enum(QtGui.QSurfaceFormat, "OpenGLContextProfile", profile_name)
-    fmt.setProfile(profile)
-    QtGui.QSurfaceFormat.setDefaultFormat(fmt)
+    """No-op kept for compatibility; pyggy.qt now uses pure QPainter."""
 
 
 def _qt_mods(mods: Any) -> int:
     out = 0
     if mods & _SHIFT_MOD:
-        out |= pg_key.MOD_SHIFT
+        out |= common.MOD_SHIFT
     if mods & _CTRL_MOD:
-        out |= pg_key.MOD_CTRL
+        out |= common.MOD_CTRL
     if mods & _ALT_MOD:
-        out |= pg_key.MOD_ALT
+        out |= common.MOD_ALT
     return out
 
 
 def _qt_button(btn: Any) -> int:
     if btn == _LEFT_BTN:
-        return pg_mouse.LEFT
+        return common.MOUSE_LEFT
     if btn == _RIGHT_BTN:
-        return pg_mouse.RIGHT
+        return common.MOUSE_RIGHT
     if btn == _MID_BTN:
-        return pg_mouse.MIDDLE
+        return common.MOUSE_MIDDLE
     return 0
 
 
 def _qt_buttons(btns: Any) -> int:
     out = 0
     if btns & _LEFT_BTN:
-        out |= pg_mouse.LEFT
+        out |= common.MOUSE_LEFT
     if btns & _RIGHT_BTN:
-        out |= pg_mouse.RIGHT
+        out |= common.MOUSE_RIGHT
     if btns & _MID_BTN:
-        out |= pg_mouse.MIDDLE
+        out |= common.MOUSE_MIDDLE
     return out
 
 
@@ -165,8 +132,907 @@ def _event_xy(event: Any) -> tuple[float, float]:
     return (float(pt.x()), float(pt.y()))
 
 
-class PyggyWidget(_q_opengl_widget):
-    """QOpenGLWidget hosting an event-driven pyggy UiContext inside PySide."""
+def _qcolor(rgba: common.Color) -> Any:
+    return QtGui.QColor(int(rgba[0]), int(rgba[1]), int(rgba[2]), int(rgba[3]))
+
+
+def _qfont(font_name: str | None, font_size: float) -> Any:
+    font = QtGui.QFont(font_name) if font_name else QtGui.QFont()
+    font.setPointSizeF(max(6.0, float(font_size)))
+    return font
+
+
+def _rounded_rect_path(
+    x: float,
+    y: float,
+    w: float,
+    h: float,
+    radii: common.Radii,
+) -> Any:
+    """Build a QPainterPath with 4 independent (tl, tr, br, bl) radii."""
+    max_r = max(0.0, min(w, h) * 0.5)
+    tl = max(0.0, min(max_r, float(radii[0])))
+    tr = max(0.0, min(max_r, float(radii[1])))
+    br = max(0.0, min(max_r, float(radii[2])))
+    bl = max(0.0, min(max_r, float(radii[3])))
+
+    path = QtGui.QPainterPath()
+    path.moveTo(x + tl, y)
+    path.lineTo(x + w - tr, y)
+    if tr > 0.0:
+        path.arcTo(x + w - 2.0 * tr, y, 2.0 * tr, 2.0 * tr, 90.0, -90.0)
+    path.lineTo(x + w, y + h - br)
+    if br > 0.0:
+        path.arcTo(
+            x + w - 2.0 * br, y + h - 2.0 * br, 2.0 * br, 2.0 * br, 0.0, -90.0,
+        )
+    path.lineTo(x + bl, y + h)
+    if bl > 0.0:
+        path.arcTo(x, y + h - 2.0 * bl, 2.0 * bl, 2.0 * bl, 270.0, -90.0)
+    path.lineTo(x, y + tl)
+    if tl > 0.0:
+        path.arcTo(x, y, 2.0 * tl, 2.0 * tl, 180.0, -90.0)
+    path.closeSubpath()
+    return path
+
+
+def _order_key(parent: Any, order: int) -> tuple[int, ...]:
+    """Build hierarchical sort key matching Pyglet Group preorder."""
+    if parent is None:
+        return (order,)
+    chain: list[int] = []
+    cur = parent
+    while cur is not None:
+        chain.append(int(cur.order))
+        cur = cur.parent
+    chain.reverse()
+    chain.append(order)
+    return tuple(chain)
+
+
+class _QtScissor:
+    """Nested Top-Left clip rectangle for QPainter."""
+
+    def __init__(
+        self,
+        rect_gl: tuple[int, int, int, int],
+        order: int,
+        parent: "_QtScissor | None",
+    ) -> None:
+        self.rect_gl = rect_gl
+        self.order = order
+        self.parent = parent
+
+    def qt_rect(self, win_height: float) -> Any:
+        gx, gy, w, h = self.rect_gl
+        rect = QtCore.QRectF(
+            float(gx), win_height - float(gy) - float(h), w, h,
+        )
+        if self.parent is not None:
+            rect = rect.intersected(self.parent.qt_rect(win_height))
+        return rect
+
+
+class _QtDoc:
+    """Minimal document model matching Pyglet UnformattedDocument API."""
+
+    def __init__(self, text_value: str = "") -> None:
+        self.text = text_value
+        self.style: dict[str, Any] = {}
+
+    def insert_text(self, start: int, text_value: str) -> None:
+        pos = max(0, min(len(self.text), start))
+        self.text = self.text[:pos] + text_value + self.text[pos:]
+
+    def delete_text(self, start: int, end: int) -> None:
+        s = max(0, min(len(self.text), start))
+        e = max(s, min(len(self.text), end))
+        self.text = self.text[:s] + self.text[e:]
+
+    def set_style(
+        self, _start: int, _end: int, attrs: dict[str, Any],
+    ) -> None:
+        self.style.update(attrs)
+
+
+class _QtTextLayout:
+    """Minimal text layout state matching Pyglet IncrementalTextLayout API."""
+
+    def __init__(self, multiline: bool) -> None:
+        self.multiline = multiline
+        self.visible = True
+        self.x = 0.0
+        self.y = 0.0
+        self.width = 100.0
+        self.height = 20.0
+        self.view_x = 0.0
+        self.view_y = 0.0
+        self.content_height = 20.0
+        self.sel_start = 0
+        self.sel_end = 0
+
+    def set_selection(self, start: int, end: int) -> None:
+        self.sel_start = start
+        self.sel_end = end
+
+
+def _split_lines_with_offsets(text_val: str) -> list[tuple[int, str]]:
+    """Return [(start_char_index, line_text), ...] for each newline line."""
+    parts = text_val.split("\n")
+    out: list[tuple[int, str]] = []
+    offset = 0
+    for part in parts:
+        out.append((offset, part))
+        offset += len(part) + 1
+    return out
+
+
+class _QtCaret:
+    """Pure-Python caret matching Pyglet Caret editing and selection API."""
+
+    def __init__(
+        self,
+        doc: _QtDoc,
+        layout: _QtTextLayout,
+        cache: "QtPainterCache",
+    ) -> None:
+        self._doc = doc
+        self._layout = layout
+        self._cache = cache
+        self.position = 0
+        self.mark: int | None = None
+        self.visible = False
+        self.blink_on = True
+
+    def _sync_selection(self) -> None:
+        if self.mark is None:
+            self._layout.set_selection(0, 0)
+        else:
+            s = min(self.mark, self.position)
+            e = max(self.mark, self.position)
+            self._layout.set_selection(s, e)
+
+    def _clamp(self) -> None:
+        n = len(self._doc.text)
+        self.position = max(0, min(n, self.position))
+        if self.mark is not None:
+            self.mark = max(0, min(n, self.mark))
+        self._sync_selection()
+
+    def _delete_selection(self) -> bool:
+        if self.mark is None or self.mark == self.position:
+            self.mark = None
+            self._sync_selection()
+            return False
+        s = min(self.mark, self.position)
+        e = max(self.mark, self.position)
+        self._doc.delete_text(s, e)
+        self.position = s
+        self.mark = None
+        self._sync_selection()
+        return True
+
+    def select_all(self) -> None:
+        self.mark = 0
+        self.position = len(self._doc.text)
+        self._sync_selection()
+
+    def on_text(self, text_value: str) -> None:
+        self._delete_selection()
+        if not self._layout.multiline:
+            text_value = text_value.replace("\r", "").replace("\n", "")
+        else:
+            text_value = text_value.replace("\r\n", "\n").replace("\r", "\n")
+        if not text_value:
+            return
+        self._doc.insert_text(self.position, text_value)
+        self.position += len(text_value)
+        self.blink_on = True
+        self._clamp()
+
+    def _move_pos(self, motion: int) -> int:
+        txt = self._doc.text
+        pos = max(0, min(len(txt), self.position))
+        if motion == common.MOTION_LEFT:
+            return max(0, pos - 1)
+        if motion == common.MOTION_RIGHT:
+            return min(len(txt), pos + 1)
+        if motion == common.MOTION_BEGINNING_OF_LINE:
+            nl = txt.rfind("\n", 0, pos)
+            return nl + 1
+        if motion == common.MOTION_END_OF_LINE:
+            nl = txt.find("\n", pos)
+            return len(txt) if nl == -1 else nl
+        if motion in (common.MOTION_UP, common.MOTION_DOWN):
+            lines = _split_lines_with_offsets(txt)
+            cur_idx = 0
+            for idx, (off, line_str) in enumerate(lines):
+                if off <= pos <= off + len(line_str):
+                    cur_idx = idx
+                    break
+            col = pos - lines[cur_idx][0]
+            nxt = cur_idx - 1 if motion == common.MOTION_UP else cur_idx + 1
+            if 0 <= nxt < len(lines):
+                off, line_str = lines[nxt]
+                return off + min(col, len(line_str))
+            return 0 if motion == common.MOTION_UP else len(txt)
+        return pos
+
+    def on_text_motion(self, motion: int) -> None:
+        if motion == common.MOTION_BACKSPACE:
+            if not self._delete_selection() and self.position > 0:
+                self._doc.delete_text(self.position - 1, self.position)
+                self.position -= 1
+            self.blink_on = True
+            self._clamp()
+            return
+        if motion == common.MOTION_DELETE:
+            if not self._delete_selection() and self.position < len(
+                self._doc.text,
+            ):
+                self._doc.delete_text(self.position, self.position + 1)
+            self.blink_on = True
+            self._clamp()
+            return
+        if (
+            self.mark is not None
+            and motion in (common.MOTION_LEFT, common.MOTION_RIGHT)
+        ):
+            self.position = (
+                min(self.mark, self.position)
+                if motion == common.MOTION_LEFT
+                else max(self.mark, self.position)
+            )
+            self.mark = None
+        else:
+            self.mark = None
+            self.position = self._move_pos(motion)
+        self.blink_on = True
+        self._clamp()
+
+    def on_text_motion_select(self, motion: int) -> None:
+        if self.mark is None:
+            self.mark = self.position
+        self.position = self._move_pos(motion)
+        self.blink_on = True
+        self._clamp()
+
+    def _hit_index(self, gl_x: float, gl_y: float) -> int:
+        font = _qfont(
+            self._doc.style.get("font_name"),
+            float(self._doc.style.get("font_size", 10.0)),
+        )
+        fm = QtGui.QFontMetricsF(font)
+        line_h = max(14.0, fm.lineSpacing())
+        qt_x = gl_x - self._layout.x + self._layout.view_x
+        qt_y = (
+            (self._cache.win_height - gl_y)
+            - self._layout.y
+            - self._layout.view_y
+        )
+        lines = _split_lines_with_offsets(self._doc.text)
+        if self._layout.multiline:
+            row = max(0, min(len(lines) - 1, int(qt_y // line_h)))
+        else:
+            row = 0
+        off, line_str = lines[row]
+        best = 0
+        best_dist = abs(qt_x)
+        for idx in range(1, len(line_str) + 1):
+            w = fm.horizontalAdvance(line_str[:idx])
+            dist = abs(qt_x - w)
+            if dist <= best_dist:
+                best_dist = dist
+                best = idx
+            else:
+                break
+        return off + best
+
+    def move_to_point(self, x: float, y: float) -> None:
+        self.mark = None
+        self.position = self._hit_index(x, y)
+        self.blink_on = True
+        self._clamp()
+
+    def on_mouse_press(
+        self, x: float, y: float, _button: int, modifiers: int,
+    ) -> None:
+        idx = self._hit_index(x, y)
+        if modifiers & common.MOD_SHIFT:
+            if self.mark is None:
+                self.mark = self.position
+            self.position = idx
+        else:
+            self.mark = None
+            self.position = idx
+        self.blink_on = True
+        self._clamp()
+
+    def on_mouse_drag(
+        self,
+        x: float,
+        y: float,
+        _dx: float,
+        _dy: float,
+        _buttons: int,
+        _modifiers: int,
+    ) -> None:
+        if self.mark is None:
+            self.mark = self.position
+        self.position = self._hit_index(x, y)
+        self.blink_on = True
+        self._clamp()
+
+    def on_mouse_scroll(
+        self, _x: float, _y: float, _sx: float, scroll_y: float,
+    ) -> None:
+        if not self._layout.multiline:
+            return
+        max_scroll = max(
+            0.0, self._layout.content_height - self._layout.height,
+        )
+        new_y = self._layout.view_y + scroll_y * 24.0
+        self._layout.view_y = max(-max_scroll, min(0.0, new_y))
+
+
+class QtPainterCache:
+    """Backend-compatible primitive cache painted with QtGui.QPainter."""
+
+    def __init__(self) -> None:
+        self.alpha_scale = 1.0
+        self.win_height = 600.0
+        self._draw_list: list[dict[str, Any]] = []
+        self._seq = 0
+        self._text_bundles: dict[Any, dict[str, Any]] = {}
+        self._used_text_keys: set[Any] = set()
+        self._scissors: dict[Any, _QtScissor] = {}
+        self._images: dict[str, Any] = {}
+
+    def begin_frame(self) -> None:
+        """Reset per-frame draw command list."""
+        self._draw_list.clear()
+        self._seq = 0
+        self._used_text_keys.clear()
+
+    def end_frame(self) -> None:
+        """Hide text bundles not used on this frame."""
+        for key, bundle in self._text_bundles.items():
+            if key not in self._used_text_keys:
+                bundle["layout"].visible = False
+                bundle["caret"].visible = False
+
+    def prune_hidden(self) -> None:
+        """Remove inactive cached text editors."""
+        stale = [
+            k for k, b in self._text_bundles.items()
+            if not b["layout"].visible
+        ]
+        for key in stale:
+            self._text_bundles.pop(key, None)
+
+    def delete_all(self) -> None:
+        """Clear all cached commands, scissors, editors, and images."""
+        self._draw_list.clear()
+        self._text_bundles.clear()
+        self._scissors.clear()
+        self._images.clear()
+
+    def _push(
+        self,
+        kind: str,
+        order: int,
+        parent: Any,
+        payload: dict[str, Any],
+    ) -> None:
+        self._seq += 1
+        self._draw_list.append({
+            "kind": kind,
+            "order_key": _order_key(parent, order),
+            "seq": self._seq,
+            "clip": parent if isinstance(parent, _QtScissor) else None,
+            "payload": payload,
+        })
+
+    def get_scissor(
+        self,
+        key: Any,
+        scissor_rect: tuple[int, int, int, int],
+        order: int = 0,
+        parent: Any = None,
+    ) -> _QtScissor:
+        """Create or update a cached nested QPainter clip node."""
+        par = parent if isinstance(parent, _QtScissor) else None
+        node = self._scissors.get(key)
+        if node is None:
+            node = _QtScissor(scissor_rect, order, par)
+            self._scissors[key] = node
+        else:
+            node.rect_gl = scissor_rect
+            node.order = order
+            node.parent = par
+        return node
+
+    def get_group(self, order: int, parent: Any = None) -> Any:
+        """Return a lightweight group wrapper for Canvas.layer()."""
+        return _QtScissor(
+            parent.rect_gl if isinstance(parent, _QtScissor) else (
+                0, 0, 100000, 100000,
+            ),
+            order,
+            parent if isinstance(parent, _QtScissor) else None,
+        )
+
+    def rect(
+        self,
+        key: Any,
+        gl_rect: common.Rect,
+        color: common.Color,
+        order: int,
+        parent: Any = None,
+        radii: common.Radii = (0.0, 0.0, 0.0, 0.0),
+    ) -> None:
+        self.rounded_box(
+            key, gl_rect, color, color, 0.0, radii, order, parent=parent,
+        )
+
+    def bordered_rect(
+        self,
+        key: Any,
+        gl_rect: common.Rect,
+        color: common.Color,
+        border_color: common.Color,
+        border: float,
+        order: int,
+        parent: Any = None,
+        radii: common.Radii = (0.0, 0.0, 0.0, 0.0),
+    ) -> None:
+        self.rounded_box(
+            key, gl_rect, color, border_color, border, radii, order,
+            parent=parent,
+        )
+
+    def rounded_box(
+        self,
+        _key: Any,
+        gl_rect: common.Rect,
+        color: common.Color,
+        border_color: common.Color,
+        border: float,
+        radii: common.Radii,
+        order: int,
+        parent: Any = None,
+    ) -> None:
+        self._push("box", order, parent, {
+            "gl_rect": gl_rect,
+            "color": common.scale_color(color, self.alpha_scale),
+            "border_color": common.scale_color(border_color, self.alpha_scale),
+            "border": float(border),
+            "radii": radii,
+        })
+
+    def chevron(
+        self,
+        _key: Any,
+        cx: float,
+        cy: float,
+        size: float,
+        direction: str,
+        color: common.Color,
+        order: int,
+        thickness: float = 0.75,
+        parent: Any = None,
+    ) -> None:
+        self._push("chevron", order, parent, {
+            "cx": float(cx),
+            "cy": float(cy),
+            "size": float(size),
+            "direction": direction,
+            "color": common.scale_color(color, self.alpha_scale),
+            "thickness": float(thickness),
+        })
+
+    def line(
+        self,
+        _key: Any,
+        x1: float,
+        y1: float,
+        x2: float,
+        y2: float,
+        thickness: float,
+        color: common.Color,
+        order: int,
+        parent: Any = None,
+    ) -> None:
+        self._push("line", order, parent, {
+            "pts": (float(x1), float(y1), float(x2), float(y2)),
+            "thickness": float(thickness),
+            "color": common.scale_color(color, self.alpha_scale),
+        })
+
+    def polyline(
+        self,
+        _key: Any,
+        points: list[tuple[float, float]],
+        thickness: float,
+        color: common.Color,
+        order: int,
+        parent: Any = None,
+    ) -> None:
+        if len(points) < 2:
+            return
+        self._push("polyline", order, parent, {
+            "pts": tuple(points),
+            "thickness": float(thickness),
+            "color": common.scale_color(color, self.alpha_scale),
+        })
+
+    def resolve_image(self, source: Any) -> Any | None:
+        """Load and cache a file path, QPixmap, QImage, or RGBA image."""
+        if source is None:
+            return None
+        if isinstance(source, (str, Path)):
+            path_str = str(source)
+            cached = self._images.get(path_str)
+            if cached is not None:
+                return cached
+            pix = QtGui.QPixmap(path_str)
+            if pix.isNull():
+                return None
+            self._images[path_str] = pix
+            return pix
+        if isinstance(source, QtGui.QPixmap):
+            return source
+        if isinstance(source, QtGui.QImage):
+            return QtGui.QPixmap.fromImage(source)
+        # Duck-typed Pyglet ImageData fallback (for shared demos)
+        if hasattr(source, "get_data") and hasattr(source, "width"):
+            w, h = int(source.width), int(source.height)
+            raw = source.get_data("RGBA", -w * 4)
+            fmt = _enum(QtGui.QImage, "Format", "Format_RGBA8888")
+            qimg = QtGui.QImage(raw, w, h, w * 4, fmt)
+            return QtGui.QPixmap.fromImage(qimg.copy())
+        return None
+
+    def sprite(
+        self,
+        _key: Any,
+        source: Any,
+        gl_rect: common.Rect,
+        order: int,
+        parent: Any = None,
+        opacity: int = 255,
+    ) -> None:
+        pix = self.resolve_image(source)
+        if pix is None:
+            return
+        eff_op = max(0, min(255, int(round(opacity * self.alpha_scale))))
+        self._push("sprite", order, parent, {
+            "pixmap": pix,
+            "gl_rect": gl_rect,
+            "opacity": eff_op / 255.0,
+        })
+
+    def label(
+        self,
+        _key: Any,
+        content: str,
+        x: float,
+        y: float,
+        color: common.Color,
+        font_name: str | None,
+        font_size: float,
+        anchor_x: str,
+        anchor_y: str,
+        order: int,
+        parent: Any = None,
+    ) -> None:
+        self._push("label", order, parent, {
+            "text": content,
+            "x": float(x),
+            "y": float(y),
+            "color": common.scale_color(color, self.alpha_scale),
+            "font_name": font_name,
+            "font_size": float(font_size),
+            "anchor_x": anchor_x,
+            "anchor_y": anchor_y,
+        })
+
+    def text_input(
+        self,
+        key: Any,
+        gl_rect: common.Rect,
+        theme: dict[str, Any],
+        order: int,
+        multiline: bool = False,
+        parent: Any = None,
+    ) -> dict[str, Any]:
+        """Create or update a pure-Qt text editor bundle and schedule draw."""
+        self._used_text_keys.add(key)
+        bundle = self._text_bundles.get(key)
+        if bundle is None:
+            doc = _QtDoc("")
+            layout = _QtTextLayout(multiline)
+            caret = _QtCaret(doc, layout, self)
+            bundle = {
+                "doc": doc,
+                "layout": layout,
+                "caret": caret,
+                "multiline": multiline,
+            }
+            self._text_bundles[key] = bundle
+
+        gx, gy, w, h = gl_rect
+        qt_y = self.win_height - gy - h
+        layout = bundle["layout"]
+        layout.visible = True
+        layout.x = float(gx)
+        layout.y = float(qt_y)
+        layout.width = max(4.0, float(w))
+        layout.height = max(4.0, float(h))
+
+        text_col = common.scale_color(theme["text"], self.alpha_scale)
+        bundle["doc"].set_style(0, len(bundle["doc"].text), {
+            "font_name": theme["font_name"],
+            "font_size": theme["font_size"],
+            "color": text_col,
+        })
+        self._push("text_input", order, parent, {
+            "bundle": bundle,
+            "theme": theme,
+            "text_color": text_col,
+        })
+        return bundle
+
+    def paint(self, painter: Any, win_height: float) -> None:
+        """Render the current frame's primitives via QtGui.QPainter."""
+        self.win_height = float(win_height)
+        painter.setRenderHint(_ANTIALIAS, True)
+        painter.setRenderHint(_TEXT_AA, True)
+        painter.setRenderHint(_SMOOTH_PIX, True)
+
+        items = sorted(
+            self._draw_list,
+            key=lambda it: (it["order_key"], it["seq"]),
+        )
+        active_clip: _QtScissor | None = None
+        for item in items:
+            clip = item["clip"]
+            if clip is not active_clip:
+                painter.setClipping(False)
+                if clip is not None:
+                    painter.setClipRect(clip.qt_rect(self.win_height))
+                active_clip = clip
+
+            kind = item["kind"]
+            p = item["payload"]
+            if kind == "box":
+                self._paint_box(painter, p)
+            elif kind == "chevron":
+                self._paint_chevron(painter, p)
+            elif kind == "line":
+                self._paint_line(painter, p)
+            elif kind == "polyline":
+                self._paint_polyline(painter, p)
+            elif kind == "sprite":
+                self._paint_sprite(painter, p)
+            elif kind == "label":
+                self._paint_label(painter, p)
+            elif kind == "text_input":
+                self._paint_text_input(painter, p)
+        painter.setClipping(False)
+
+    def _paint_box(self, painter: Any, p: dict[str, Any]) -> None:
+        gx, gy, w, h = p["gl_rect"]
+        if w <= 0.0 or h <= 0.0:
+            return
+        x = float(gx)
+        y = self.win_height - float(gy) - float(h)
+        bw = p["border"]
+        inset = bw * 0.5 if bw > 0.0 else 0.0
+        path = _rounded_rect_path(
+            x + inset,
+            y + inset,
+            max(0.5, w - 2.0 * inset),
+            max(0.5, h - 2.0 * inset),
+            p["radii"],
+        )
+        painter.setBrush(QtGui.QBrush(_qcolor(p["color"])))
+        if bw > 0.0:
+            pen = QtGui.QPen(_qcolor(p["border_color"]), bw)
+            painter.setPen(pen)
+        else:
+            painter.setPen(_NO_PEN)
+        painter.drawPath(path)
+
+    def _paint_chevron(self, painter: Any, p: dict[str, Any]) -> None:
+        cx = p["cx"]
+        cy = self.win_height - p["cy"]
+        s = p["size"]
+        d = p["direction"]
+        if d == "right":
+            pts = (
+                (cx - s * 0.22, cy - s * 0.42),
+                (cx + s * 0.24, cy),
+                (cx - s * 0.22, cy + s * 0.42),
+            )
+        elif d == "check":
+            pts = (
+                (cx - s * 0.45, cy - s * 0.02),
+                (cx - s * 0.12, cy + s * 0.34),
+                (cx + s * 0.48, cy - s * 0.36),
+            )
+        else:
+            pts = (
+                (cx - s * 0.42, cy - s * 0.22),
+                (cx, cy + s * 0.24),
+                (cx + s * 0.42, cy - s * 0.22),
+            )
+        pen = QtGui.QPen(_qcolor(p["color"]), max(1.2, p["thickness"] * 1.8))
+        pen.setCapStyle(_ROUND_CAP)
+        pen.setJoinStyle(_ROUND_JOIN)
+        painter.setPen(pen)
+        painter.setBrush(_NO_BRUSH)
+        poly = QtGui.QPolygonF([QtCore.QPointF(px, py) for px, py in pts])
+        painter.drawPolyline(poly)
+
+    def _paint_line(self, painter: Any, p: dict[str, Any]) -> None:
+        x1, y1, x2, y2 = p["pts"]
+        pen = QtGui.QPen(_qcolor(p["color"]), max(1.0, p["thickness"]))
+        pen.setCapStyle(_ROUND_CAP)
+        painter.setPen(pen)
+        painter.drawLine(
+            QtCore.QPointF(x1, self.win_height - y1),
+            QtCore.QPointF(x2, self.win_height - y2),
+        )
+
+    def _paint_polyline(self, painter: Any, p: dict[str, Any]) -> None:
+        pen = QtGui.QPen(_qcolor(p["color"]), max(1.0, p["thickness"]))
+        pen.setCapStyle(_ROUND_CAP)
+        pen.setJoinStyle(_ROUND_JOIN)
+        painter.setPen(pen)
+        painter.setBrush(_NO_BRUSH)
+        wh = self.win_height
+        poly = QtGui.QPolygonF([
+            QtCore.QPointF(float(px), wh - float(py)) for px, py in p["pts"]
+        ])
+        painter.drawPolyline(poly)
+
+    def _paint_sprite(self, painter: Any, p: dict[str, Any]) -> None:
+        gx, gy, w, h = p["gl_rect"]
+        if w <= 0.0 or h <= 0.0:
+            return
+        y = self.win_height - float(gy) - float(h)
+        target = QtCore.QRectF(float(gx), y, float(w), float(h))
+        pix = p["pixmap"]
+        src = QtCore.QRectF(0.0, 0.0, float(pix.width()), float(pix.height()))
+        painter.save()
+        painter.setOpacity(p["opacity"])
+        painter.drawPixmap(target, pix, src)
+        painter.restore()
+
+    def _paint_label(self, painter: Any, p: dict[str, Any]) -> None:
+        content = p["text"]
+        if not content:
+            return
+        font = _qfont(p["font_name"], p["font_size"])
+        painter.setFont(font)
+        painter.setPen(_qcolor(p["color"]))
+        fm = QtGui.QFontMetricsF(font)
+        tw = fm.horizontalAdvance(content)
+        x = p["x"]
+        ax = p["anchor_x"]
+        if ax == "center":
+            x -= tw * 0.5
+        elif ax == "right":
+            x -= tw
+        y_qt = self.win_height - p["y"]
+        ay = p["anchor_y"]
+        if ay == "top":
+            baseline = y_qt + fm.ascent()
+        elif ay == "bottom":
+            baseline = y_qt - fm.descent()
+        else:
+            baseline = y_qt + (fm.ascent() - fm.descent()) * 0.5
+        painter.drawText(QtCore.QPointF(x, baseline), content)
+
+    def _paint_text_input(self, painter: Any, p: dict[str, Any]) -> None:
+        bundle = p["bundle"]
+        layout: _QtTextLayout = bundle["layout"]
+        doc: _QtDoc = bundle["doc"]
+        caret: _QtCaret = bundle["caret"]
+        theme = p["theme"]
+
+        font = _qfont(theme["font_name"], float(theme["font_size"]))
+        fm = QtGui.QFontMetricsF(font)
+        line_h = max(14.0, fm.lineSpacing())
+        lines = _split_lines_with_offsets(doc.text)
+        layout.content_height = max(line_h, len(lines) * line_h)
+
+        # Keep caret horizontally visible in single-line fields
+        if not layout.multiline:
+            cx_adv = fm.horizontalAdvance(doc.text[:caret.position])
+            if cx_adv - layout.view_x > layout.width - 4.0:
+                layout.view_x = max(0.0, cx_adv - layout.width + 8.0)
+            elif cx_adv - layout.view_x < 0.0:
+                layout.view_x = max(0.0, cx_adv - 8.0)
+        else:
+            layout.view_x = 0.0
+
+        box = QtCore.QRectF(layout.x, layout.y, layout.width, layout.height)
+        painter.save()
+        painter.setClipRect(box, _INTERSECT_CLIP)
+        painter.setFont(font)
+
+        sel_s = layout.sel_start
+        sel_e = layout.sel_end
+        has_sel = caret.visible and sel_e > sel_s
+        sel_bg = _qcolor(theme["selection_bg"])
+        sel_fg = _qcolor(theme["selection_text"])
+        txt_fg = _qcolor(p["text_color"])
+        caret_col = _qcolor(theme["caret"])
+
+        base_y = (
+            layout.y + layout.view_y
+            if layout.multiline
+            else layout.y + (layout.height - line_h) * 0.5
+        )
+        ascent = fm.ascent()
+
+        for row_idx, (off, line_str) in enumerate(lines):
+            ly = base_y + row_idx * line_h
+            if ly + line_h < layout.y or ly > layout.y + layout.height:
+                continue
+            lx = layout.x - layout.view_x
+            line_end = off + len(line_str)
+
+            # Selection highlight
+            if has_sel and sel_e > off and sel_s < line_end:
+                ls = max(0, sel_s - off)
+                le = min(len(line_str), sel_e - off)
+                sx0 = lx + fm.horizontalAdvance(line_str[:ls])
+                sx1 = lx + fm.horizontalAdvance(line_str[:le])
+                painter.fillRect(
+                    QtCore.QRectF(sx0, ly, max(2.0, sx1 - sx0), line_h),
+                    sel_bg,
+                )
+                painter.setPen(txt_fg)
+                if ls > 0:
+                    painter.drawText(
+                        QtCore.QPointF(lx, ly + ascent), line_str[:ls],
+                    )
+                painter.setPen(sel_fg)
+                painter.drawText(
+                    QtCore.QPointF(sx0, ly + ascent), line_str[ls:le],
+                )
+                painter.setPen(txt_fg)
+                if le < len(line_str):
+                    painter.drawText(
+                        QtCore.QPointF(sx1, ly + ascent), line_str[le:],
+                    )
+            else:
+                painter.setPen(txt_fg)
+                painter.drawText(QtCore.QPointF(lx, ly + ascent), line_str)
+
+            # Blinking caret line
+            if (
+                caret.visible
+                and caret.blink_on
+                and off <= caret.position <= line_end
+            ):
+                cx = lx + fm.horizontalAdvance(
+                    line_str[:caret.position - off],
+                )
+                painter.setPen(QtGui.QPen(caret_col, 1.2))
+                painter.drawLine(
+                    QtCore.QPointF(cx, ly + 1.0),
+                    QtCore.QPointF(cx, ly + line_h - 1.0),
+                )
+
+        painter.restore()
+
+
+class PyggyWidget(QtWidgets.QWidget):
+    """Pure-QPainter QWidget hosting an event-driven pyggy UiContext."""
 
     def __init__(
         self,
@@ -176,29 +1042,80 @@ class PyggyWidget(_q_opengl_widget):
     ) -> None:
         super().__init__(parent)
         self._draw_fn = draw_fn
-        self._theme = theme
-        self._gl_ctx: _QtPygletContext | None = None
-        self._ubo_prog: shader.ShaderProgram | None = None
-        self._ubo: Any = None
-        self.ui: UiContext | None = None
+        self._timers: dict[Callable[..., Any], Any] = {}
         self._last_pos: tuple[float, float] = (0.0, 0.0)
+        self._cache = QtPainterCache()
+        self.ui = UiContext(
+            width=max(1, self.width()),
+            height=max(1, self.height()),
+            theme=theme,
+            redraw_hook=self.update,
+            cache=self._cache,
+            schedule_once=self._schedule_once,
+            schedule_interval=self._schedule_interval,
+            unschedule=self._unschedule,
+            clipboard_get_fn=self._qt_clipboard_get,
+            clipboard_set_fn=self._qt_clipboard_set,
+        )
         self.setMouseTracking(True)
         self.setFocusPolicy(_STRONG_FOCUS)
 
-        self._clock_timer = QtCore.QTimer(self)
-        self._clock_timer.setSingleShot(True)
-        self._clock_timer.timeout.connect(self._tick_pyglet_clock)
+    @staticmethod
+    def _qt_clipboard_get() -> str:
+        cb = QtGui.QGuiApplication.clipboard()
+        return str(cb.text()) if cb is not None else ""
+
+    @staticmethod
+    def _qt_clipboard_set(value: str) -> None:
+        cb = QtGui.QGuiApplication.clipboard()
+        if cb is not None:
+            cb.setText(value)
+
+    def _schedule_once(self, fn: Callable[..., Any], delay: float) -> None:
+        self._unschedule(fn)
+        timer = QtCore.QTimer(self)
+        timer.setSingleShot(True)
+
+        def fire() -> None:
+            self._timers.pop(fn, None)
+            fn(delay)
+
+        timer.timeout.connect(fire)
+        self._timers[fn] = timer
+        timer.start(max(1, int(round(delay * 1000.0))))
+
+    def _schedule_interval(
+        self, fn: Callable[..., Any], interval: float,
+    ) -> None:
+        self._unschedule(fn)
+        timer = QtCore.QTimer(self)
+        timer.setSingleShot(False)
+
+        def fire() -> None:
+            if self.ui.focused_editor is not None:
+                caret = self.ui.focused_editor["bundle"]["caret"]
+                if hasattr(caret, "blink_on"):
+                    caret.blink_on = not caret.blink_on
+            fn(interval)
+
+        timer.timeout.connect(fire)
+        self._timers[fn] = timer
+        timer.start(max(16, int(round(interval * 1000.0))))
+
+    def _unschedule(self, fn: Callable[..., Any]) -> None:
+        timer = self._timers.pop(fn, None)
+        if timer is not None:
+            timer.stop()
+            timer.deleteLater()
 
     @property
-    def theme(self) -> dict[str, Any] | None:
-        """Return the active theme dict (or initial theme before GL init)."""
-        return self.ui.theme if self.ui is not None else self._theme
+    def theme(self) -> dict[str, Any]:
+        """Return the active live theme dict."""
+        return self.ui.theme
 
     def set_theme(self, theme: dict[str, Any]) -> None:
         """Replace the active theme dict and redraw."""
-        self._theme = theme
-        if self.ui is not None:
-            self.ui.set_theme(theme)
+        self.ui.set_theme(theme)
 
     def set_draw_fn(self, draw_fn: Callable[[Layout], None]) -> None:
         """Replace the draw_ui callback and request a redraw."""
@@ -207,106 +1124,44 @@ class PyggyWidget(_q_opengl_widget):
 
     def refresh(self) -> None:
         """Request a redraw after mutating app_data outside pyggy."""
-        if self.ui is not None:
-            self.ui.request_redraw()
+        self.ui.request_redraw()
 
     def invalidate(self) -> None:
         """Release focus and resync all widgets after reloading app_data."""
-        if self.ui is not None:
-            self.ui.invalidate()
+        self.ui.invalidate()
 
-    def _schedule_clock(self) -> None:
-        sleep = clock.get_sleep_time(False)
-        if sleep is not None:
-            self._clock_timer.start(max(16, int(sleep * 1000)))
+    def resizeEvent(self, event: Any) -> None:  # noqa: N802
+        super().resizeEvent(event)
+        w = max(1, self.width())
+        h = max(1, self.height())
+        self._cache.win_height = float(h)
+        self.ui.on_resize(w, h)
 
-    def _tick_pyglet_clock(self) -> None:
-        clock.tick()
-        self._schedule_clock()
-
-    def _on_redraw_requested(self) -> None:
-        self.update()
-        self._schedule_clock()
-
-    def _update_projection(self, w: int, h: int) -> None:
-        if self._ubo is None:
-            return
-        proj = pg_math.Mat4.orthogonal_projection(
-            0, max(w, 1), 0, max(h, 1), -8192, 8192,
-        )
-        with self._ubo as block:
-            block.projection[:] = proj
-            block.view[:] = pg_math.Mat4()
-
-    def _cleanup(self) -> None:
-        if self.ui is None or self._gl_ctx is None:
-            return
-        self.makeCurrent()
-        self._gl_ctx.set_current()
-        self.ui.delete()
-        self.ui = None
-        self.doneCurrent()
-
-    def initializeGL(self) -> None:  # noqa: N802
-        self._gl_ctx = _QtPygletContext()
-        self._gl_ctx.set_current()
-        self._ubo_prog = shader.ShaderProgram(
-            shader.Shader(_WINDOW_VERT, "vertex"),
-            shader.Shader(_WINDOW_FRAG, "fragment"),
-        )
-        self._ubo = self._ubo_prog.uniform_blocks["WindowBlock"].create_ubo()
-        self._update_projection(self.width(), self.height())
-        self.ui = UiContext(
-            width=max(1, self.width()),
-            height=max(1, self.height()),
-            theme=self._theme,
-            redraw_hook=self._on_redraw_requested,
-        )
-        self.ui.pixel_ratio = float(self.devicePixelRatioF())
-        qt_ctx = self.context()
-        if qt_ctx is not None:
-            qt_ctx.aboutToBeDestroyed.connect(self._cleanup)
-
-    def resizeGL(self, w: int, h: int) -> None:  # noqa: N802
-        if self._gl_ctx is None or self.ui is None:
-            return
-        self._gl_ctx.set_current()
-        self._update_projection(w, h)
-        self.ui.pixel_ratio = float(self.devicePixelRatioF())
-        self.ui.on_resize(max(1, w), max(1, h))
-
-    def paintGL(self) -> None:  # noqa: N802
-        if self._gl_ctx is None or self.ui is None or self._ubo is None:
-            return
-        self._gl_ctx.set_current()
-        dpr = float(self.devicePixelRatioF())
-        gl.glViewport(
-            0,
-            0,
-            int(round(self.width() * dpr)),
-            int(round(self.height() * dpr)),
-        )
-        self._ubo.bind()
-        gl.glDisable(gl.GL_DEPTH_TEST)
-        gl.glEnable(gl.GL_BLEND)
-        gl.glBlendFunc(gl.GL_SRC_ALPHA, gl.GL_ONE_MINUS_SRC_ALPHA)
-
-        r, g, b, a = self.ui.theme["window_bg"]
-        gl.glClearColor(r / 255.0, g / 255.0, b / 255.0, a / 255.0)
-        gl.glClear(gl.GL_COLOR_BUFFER_BIT)
+    def paintEvent(self, _event: Any) -> None:  # noqa: N802
+        w = max(1, self.width())
+        h = max(1, self.height())
+        self._cache.win_height = float(h)
+        if self.ui.win_width != float(w) or self.ui.win_height != float(h):
+            self.ui.win_width = float(w)
+            self.ui.win_height = float(h)
 
         self.ui.needs_redraw = False
         self.ui.build(self._draw_fn)
-        self.ui.batch.draw()
-        self._schedule_clock()
+
+        painter = QtGui.QPainter(self)
+        try:
+            painter.fillRect(
+                0, 0, w, h, _qcolor(self.ui.theme["window_bg"]),
+            )
+            self._cache.paint(painter, float(h))
+        finally:
+            painter.end()
 
     def _gl_pos(self, event: Any) -> tuple[float, float]:
         x, y = _event_xy(event)
         return (x, float(self.height()) - y)
 
     def mouseMoveEvent(self, event: Any) -> None:  # noqa: N802
-        if self.ui is None:
-            return
         gx, gy = self._gl_pos(event)
         dx, dy = gx - self._last_pos[0], gy - self._last_pos[1]
         self._last_pos = (gx, gy)
@@ -320,8 +1175,6 @@ class PyggyWidget(_q_opengl_widget):
 
     def mousePressEvent(self, event: Any) -> None:  # noqa: N802
         self.setFocus()
-        if self.ui is None:
-            return
         gx, gy = self._gl_pos(event)
         self._last_pos = (gx, gy)
         self.ui.on_mouse_press(
@@ -329,8 +1182,6 @@ class PyggyWidget(_q_opengl_widget):
         )
 
     def mouseReleaseEvent(self, event: Any) -> None:  # noqa: N802
-        if self.ui is None:
-            return
         gx, gy = self._gl_pos(event)
         self._last_pos = (gx, gy)
         self.ui.on_mouse_release(
@@ -338,15 +1189,11 @@ class PyggyWidget(_q_opengl_widget):
         )
 
     def wheelEvent(self, event: Any) -> None:  # noqa: N802
-        if self.ui is None:
-            return
         gx, gy = self._gl_pos(event)
         delta = event.angleDelta()
         self.ui.on_mouse_scroll(gx, gy, delta.x() / 120.0, delta.y() / 120.0)
 
     def keyPressEvent(self, event: Any) -> None:  # noqa: N802
-        if self.ui is None:
-            return
         qt_k = event.key()
         mods = _qt_mods(event.modifiers())
         if qt_k in _QT_KEY_TO_SYMBOL:
@@ -354,27 +1201,34 @@ class PyggyWidget(_q_opengl_widget):
                 return
         if qt_k in _QT_KEY_TO_MOTION:
             motion = _QT_KEY_TO_MOTION[qt_k]
-            if mods & pg_key.MOD_SHIFT:
+            if mods & common.MOD_SHIFT:
                 self.ui.on_text_motion_select(motion)
             else:
                 self.ui.on_text_motion(motion)
             return
         txt = event.text()
-        if txt and not (mods & pg_key.MOD_CTRL) and ord(txt[0]) >= 32:
+        if (
+            txt
+            and not (mods & common.MOD_CTRL)
+            and (ord(txt[0]) >= 32 or txt in ("\r", "\n"))
+        ):
             self.ui.on_text(txt)
 
     def keyReleaseEvent(self, event: Any) -> None:  # noqa: N802
-        if self.ui is None:
-            return
         qt_k = event.key()
         if qt_k in _QT_KEY_TO_SYMBOL:
             self.ui.on_key_release(
                 _QT_KEY_TO_SYMBOL[qt_k], _qt_mods(event.modifiers()),
             )
 
+    def closeEvent(self, event: Any) -> None:  # noqa: N802
+        self.ui.delete()
+        super().closeEvent(event)
+
 
 __all__ = [
     "QT_BINDING",
     "PyggyWidget",
+    "QtPainterCache",
     "configure_opengl",
 ]

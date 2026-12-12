@@ -1,6 +1,7 @@
 """Headless unit tests for menu_bar, tabs, tree_view, and image widgets."""
 
 import json
+import os
 import sys
 import unittest
 from pathlib import Path
@@ -401,6 +402,70 @@ class TestNavigationAndWidgets(unittest.TestCase):
 
         new_time_r = ctx.rects[frames[2][0]]
         self.assertLess(new_time_r[3], time_r[3] - 40.0)
+
+    def test_qt_qpainter_cache_and_caret_without_opengl(self) -> None:
+        try:
+            from PySide6 import QtGui
+        except ImportError:
+            self.skipTest("PySide6 not installed")
+
+        if not os.environ.get("DISPLAY") and not os.environ.get(
+            "WAYLAND_DISPLAY",
+        ):
+            os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+        qt_app = QtGui.QGuiApplication.instance()
+        if qt_app is None:
+            qt_app = QtGui.QGuiApplication([])
+
+        from pyggy import qt as qt_mod
+        from pyggy.ui import UiContext
+
+        cache = qt_mod.QtPainterCache()
+        ctx = UiContext(
+            width=400.0,
+            height=300.0,
+            cache=cache,
+            schedule_once=lambda _fn, _d: None,
+            schedule_interval=lambda _fn, _i: None,
+            unschedule=lambda _fn: None,
+        )
+        data: dict[str, Any] = {
+            "name": "Alice",
+            "speed": 5.0,
+            "flag": True,
+            "mode": "B",
+        }
+
+        def draw_ui(layout: Any) -> None:
+            p = layout.panel("Qt")
+            p.prop(data, "name", label="Name")
+            p.prop(
+                data, "speed", widget="slider", min_val=0.0, max_val=10.0,
+            )
+            p.prop(data, "flag", widget="checkbox")
+            p.prop(
+                data, "mode", widget="enum", items=["A", "B"], expand=True,
+            )
+
+        ctx.build(draw_ui)
+        str_id = next(
+            k for k in ctx.rects if isinstance(k, tuple) and "name" in k
+        )
+        sx, sy, sw, sh = ctx.rects[str_id]
+        click_at(ctx, draw_ui, sx + sw * 0.8, sy + sh * 0.5)
+        self.assertEqual(ctx.focused_id, str_id)
+        ctx.on_text("!")
+        self.assertEqual(data["name"], "Alice!")
+
+        # Paint into an offscreen QImage via QPainter (zero OpenGL)
+        fmt = qt_mod._enum(QtGui.QImage, "Format", "Format_ARGB32")
+        img = QtGui.QImage(400, 300, fmt)
+        painter = QtGui.QPainter(img)
+        try:
+            cache.paint(painter, 300.0)
+        finally:
+            painter.end()
+        self.assertIsNotNone(qt_app)
 
 
 if __name__ == "__main__":
