@@ -1335,7 +1335,7 @@ class PrimitiveCache:
             new_caret = pyglet.text.caret.Caret(
                 txt_layout,
                 batch=self.batch,
-                color=theme['caret'],
+                color=caret_col,
                 window=None,
             )
             new_caret.visible = was_vis
