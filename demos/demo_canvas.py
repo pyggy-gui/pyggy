@@ -146,16 +146,6 @@ def evaluate_graph(data: dict[str, Any]) -> dict[str, float]:
     return cache
 
 
-def _header_rgba(node: dict[str, Any]) -> tuple[int, int, int, int]:
-    c = node['color']
-    return (
-        int(round(max(0.0, min(1.0, float(c[0]))) * 255)),
-        int(round(max(0.0, min(1.0, float(c[1]))) * 255)),
-        int(round(max(0.0, min(1.0, float(c[2]))) * 255)),
-        255,
-    )
-
-
 def main() -> None:
     """Launch the interactive node-graph canvas demo."""
     app_data = make_default_graph()
@@ -283,7 +273,7 @@ def main() -> None:
             x2, y2 = _in_socket_pos(dst, int(lk['to_slot']))
             canvas.draw_bezier(
                 ('lk', idx), x1, y1, x2, y2,
-                color=(188, 188, 188, 230), thickness=2.0, order=14,
+                color=(0.74, 0.74, 0.74, 0.9), thickness=2.0, order=14,
             )
 
         # Draw live wire preview while dragging from an output socket
@@ -294,7 +284,7 @@ def main() -> None:
                 mx, my = canvas.mouse_world
                 canvas.draw_bezier(
                     'wire_preview', x1, y1, mx, my,
-                    color=(235, 235, 235, 255), thickness=2.0, order=28,
+                    color=(0.92, 0.92, 0.92, 1.0), thickness=2.0, order=28,
                 )
 
         # Draw nodes and sockets
@@ -318,14 +308,14 @@ def main() -> None:
             )
             canvas.draw_rect(
                 (nid, 'hdr'), nx + 1.0, ny + 1.0, NODE_W - 2.0, HEADER_H,
-                color=_header_rgba(node),
+                color=node['color'],
                 radius=(4.0, 4.0, 0.0, 0.0),
                 order=base_ord + 1,
             )
             canvas.draw_text(
                 (nid, 'title'), node['title'],
                 nx + 10.0, ny + HEADER_H * 0.5 + 1.0,
-                color=(245, 245, 245, 255), order=base_ord + 3,
+                color=(0.96, 0.96, 0.96, 1.0), order=base_ord + 3,
             )
 
             # Node body value/operation readout
@@ -344,11 +334,11 @@ def main() -> None:
             for slot in range(_input_count(node)):
                 sx, sy = _in_socket_pos(node, slot)
                 hot = canvas.hit_world_circle(sx, sy, SOCKET_R + 5.0)
-                col = (230, 230, 230, 255) if hot else (150, 150, 150, 255)
+                col = (0.9, 0.9, 0.9, 1.0) if hot else (0.59, 0.59, 0.59, 1.0)
                 canvas.draw_circle(
                     (nid, 'in', slot), sx, sy, SOCKET_R,
                     color=col,
-                    border_color=(24, 24, 24, 255),
+                    border_color=(0.094, 0.094, 0.094, 1.0),
                     border=1.2,
                     order=base_ord + 4,
                 )
@@ -357,11 +347,13 @@ def main() -> None:
             if _has_output(node):
                 sx, sy = _out_socket_pos(node)
                 hot = canvas.hit_world_circle(sx, sy, SOCKET_R + 5.0)
-                col = (240, 240, 240, 255) if hot else (200, 200, 200, 255)
+                col = (0.94, 0.94, 0.94, 1.0) if hot else (
+                    0.78, 0.78, 0.78, 1.0,
+                )
                 canvas.draw_circle(
                     (nid, 'out'), sx, sy, SOCKET_R,
                     color=col,
-                    border_color=(24, 24, 24, 255),
+                    border_color=(0.094, 0.094, 0.094, 1.0),
                     border=1.2,
                     order=base_ord + 4,
                 )
@@ -372,7 +364,7 @@ def main() -> None:
         hy = canvas.height - hud_h - 10.0
         canvas.draw_rect(
             'hud_bg', hx, hy, hud_w, hud_h,
-            color=(28, 28, 28, 215), border_color=theme['border'],
+            color=(0.11, 0.11, 0.11, 0.84), border_color=theme['border'],
             border=1.0, radius=4.0, order=45, space='local',
         )
         hud_txt = (

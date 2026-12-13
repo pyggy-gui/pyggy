@@ -7,7 +7,7 @@ from typing import Any
 from pyggy import common as graphics, widgets
 
 Rect = tuple[float, float, float, float]
-Color = tuple[int, int, int, int]
+Color = graphics.Color
 
 
 class Canvas:

@@ -9,51 +9,51 @@ from pathlib import Path
 from typing import Any
 
 DEFAULT_THEME: dict[str, Any] = {
-    # Window and container surfaces (RGBA)
-    'window_bg': (36, 36, 36, 255),
-    'frame_bg': (40, 40, 40, 255),
-    'canvas_bg': (30, 30, 30, 255),
-    'canvas_grid': (40, 40, 40, 255),
-    'canvas_grid_major': (52, 52, 52, 255),
-    'canvas_axis': (74, 74, 74, 255),
-    'panel_bg': (48, 48, 48, 255),
-    'panel_header': (56, 56, 56, 255),
-    'panel_header_hot': (66, 66, 66, 255),
-    'box_bg': (42, 42, 42, 255),
-    'list_row_alt': (44, 44, 44, 255),
-    'scrollbar_track': (30, 30, 30, 255),
-    'scrollbar_thumb': (96, 96, 96, 255),
-    'scrollbar_thumb_hot': (136, 136, 136, 255),
-    'border': (26, 26, 26, 255),
-    'separator': (66, 66, 66, 255),
+    # Window and container surfaces (RGBA floats in 0.0..1.0)
+    'window_bg': (0.141, 0.141, 0.141, 1.0),
+    'frame_bg': (0.157, 0.157, 0.157, 1.0),
+    'canvas_bg': (0.118, 0.118, 0.118, 1.0),
+    'canvas_grid': (0.157, 0.157, 0.157, 1.0),
+    'canvas_grid_major': (0.204, 0.204, 0.204, 1.0),
+    'canvas_axis': (0.290, 0.290, 0.290, 1.0),
+    'panel_bg': (0.188, 0.188, 0.188, 1.0),
+    'panel_header': (0.220, 0.220, 0.220, 1.0),
+    'panel_header_hot': (0.259, 0.259, 0.259, 1.0),
+    'box_bg': (0.165, 0.165, 0.165, 1.0),
+    'list_row_alt': (0.173, 0.173, 0.173, 1.0),
+    'scrollbar_track': (0.118, 0.118, 0.118, 1.0),
+    'scrollbar_thumb': (0.350, 0.350, 0.350, 1.0),
+    'scrollbar_thumb_hot': (0.450, 0.450, 0.450, 1.0),
+    'border': (0.102, 0.102, 0.102, 1.0),
+    'separator': (0.259, 0.259, 0.259, 1.0),
     # Interactive widgets
-    'widget_bg': (74, 74, 74, 255),
-    'widget_hot': (92, 92, 92, 255),
-    'widget_active': (208, 208, 208, 255),
-    'input_bg': (32, 32, 32, 255),
-    'input_hot': (40, 40, 40, 255),
-    'focus_border': (212, 212, 212, 255),
-    # Monochrome light-gray/white accent, sliders, and progress bars
-    'accent': (208, 208, 208, 255),
-    'accent_hot': (228, 228, 228, 255),
-    'progress_bg': (32, 32, 32, 255),
-    'progress_fill': (120, 120, 120, 255),
-    'slider_fill': (118, 118, 118, 255),
+    'widget_bg': (0.265, 0.265, 0.265, 1.0),
+    'widget_hot': (0.335, 0.335, 0.335, 1.0),
+    'widget_active': (0.480, 0.480, 0.480, 1.0),
+    'input_bg': (0.125, 0.125, 0.125, 1.0),
+    'input_hot': (0.157, 0.157, 0.157, 1.0),
+    'focus_border': (0.620, 0.620, 0.620, 1.0),
+    # Calm monochrome mid-gray accent, sliders, and progress bars
+    'accent': (0.480, 0.480, 0.480, 1.0),
+    'accent_hot': (0.550, 0.550, 0.550, 1.0),
+    'progress_bg': (0.125, 0.125, 0.125, 1.0),
+    'progress_fill': (0.450, 0.450, 0.450, 1.0),
+    'slider_fill': (0.450, 0.450, 0.450, 1.0),
     # Overlays (dropdowns, popups, tooltips)
-    'overlay_bg': (38, 38, 38, 255),
-    'overlay_border': (22, 22, 22, 255),
-    'overlay_hot': (208, 208, 208, 255),
-    'overlay_backdrop': (0, 0, 0, 140),
-    'tooltip_bg': (28, 28, 28, 245),
-    'tooltip_border': (90, 90, 90, 255),
+    'overlay_bg': (0.149, 0.149, 0.149, 1.0),
+    'overlay_border': (0.086, 0.086, 0.086, 1.0),
+    'overlay_hot': (0.480, 0.480, 0.480, 1.0),
+    'overlay_backdrop': (0.0, 0.0, 0.0, 0.55),
+    'tooltip_bg': (0.110, 0.110, 0.110, 0.96),
+    'tooltip_border': (0.353, 0.353, 0.353, 1.0),
     # Text and caret
-    'text': (230, 230, 230, 255),
-    'text_muted': (162, 162, 162, 255),
-    'text_active': (255, 255, 255, 255),
-    'text_on_accent': (24, 24, 24, 255),
-    'caret': (235, 235, 235, 255),
-    'selection_bg': (150, 150, 150, 255),
-    'selection_text': (20, 20, 20, 255),
+    'text': (0.865, 0.865, 0.865, 1.0),
+    'text_muted': (0.610, 0.610, 0.610, 1.0),
+    'text_active': (0.960, 0.960, 0.960, 1.0),
+    'text_on_accent': (0.960, 0.960, 0.960, 1.0),
+    'caret': (0.900, 0.900, 0.900, 1.0),
+    'selection_bg': (0.440, 0.440, 0.440, 1.0),
+    'selection_text': (0.960, 0.960, 0.960, 1.0),
     # Typography and layout metrics
     'font_name': None,
     'font_size': 10,
@@ -73,11 +73,16 @@ DEFAULT_THEME: dict[str, Any] = {
 }
 
 
-def normalize_color(value: Any) -> tuple[int, int, int, int]:
-    """Normalize a 3- or 4-element sequence into an RGBA int tuple."""
+def normalize_color(value: Any) -> tuple[float, float, float, float]:
+    """Normalize a 3- or 4-element float sequence into RGBA [0.0, 1.0]."""
     r, g, b, *rest = value
-    alpha = int(rest[0]) if rest else 255
-    return (int(r), int(g), int(b), alpha)
+    alpha = float(rest[0]) if rest else 1.0
+    return (
+        max(0.0, min(1.0, float(r))),
+        max(0.0, min(1.0, float(g))),
+        max(0.0, min(1.0, float(b))),
+        max(0.0, min(1.0, alpha)),
+    )
 
 
 def _normalize_theme_values(theme: dict[str, Any]) -> None:

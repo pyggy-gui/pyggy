@@ -119,7 +119,7 @@ def draw_label(
     rect: Rect,
     text: str,
     align: str = 'left',
-    color: tuple[int, int, int, int] | None = None,
+    color: graphics.Color | None = None,
     order: int | None = None,
 ) -> None:
     """Render a static single-line text label."""
@@ -168,10 +168,10 @@ def draw_box_bg(
     widget_id: Any,
     rect: Rect,
     depth: int = 0,
-    bg_color: tuple[int, int, int, int] | None = None,
+    bg_color: graphics.Color | None = None,
     radii: Radii | None = None,
     border: float | None = None,
-    border_color: tuple[int, int, int, int] | None = None,
+    border_color: graphics.Color | None = None,
 ) -> None:
     """Render a container background card (box, frame, popup, or panel)."""
     theme = ui.theme
@@ -1032,16 +1032,14 @@ def render_prop_vec(
         )
 
 
-def _rgba_from_floats(seq: list[Any] | tuple[Any, ...]) -> tuple[int, ...]:
-    """Convert 3 or 4 floats in [0.0, 1.0] into an RGBA 0-255 tuple."""
-    r = int(round(max(0.0, min(1.0, float(seq[0]))) * 255))
-    g = int(round(max(0.0, min(1.0, float(seq[1]))) * 255))
-    b = int(round(max(0.0, min(1.0, float(seq[2]))) * 255))
-    a = (
-        int(round(max(0.0, min(1.0, float(seq[3]))) * 255))
-        if len(seq) >= 4
-        else 255
-    )
+def _rgba_from_floats(
+    seq: list[Any] | tuple[Any, ...],
+) -> tuple[float, float, float, float]:
+    """Clamp 3 or 4 floats into an RGBA tuple in [0.0, 1.0]."""
+    r = max(0.0, min(1.0, float(seq[0])))
+    g = max(0.0, min(1.0, float(seq[1])))
+    b = max(0.0, min(1.0, float(seq[2])))
+    a = max(0.0, min(1.0, float(seq[3]))) if len(seq) >= 4 else 1.0
     return (r, g, b, a)
 
 
@@ -1125,7 +1123,7 @@ def render_prop_color(
     ui.cache.bordered_rect(
         (widget_id, 'swatch'),
         graphics.to_gl_rect(ctrl_rect, ui.win_height),
-        (rgba[0], rgba[1], rgba[2], 255),
+        (rgba[0], rgba[1], rgba[2], 1.0),
         theme['focus_border'] if hovered else theme['border'],
         theme['border_width'],
         ui.layer(graphics.LAYER_WIDGET),
@@ -1142,7 +1140,7 @@ def render_prop_color(
                 (ax + 1.0, ay + ah - bar_h - 1.0, alpha_w, bar_h),
                 ui.win_height,
             ),
-            (235, 235, 235, 255),
+            (0.922, 0.922, 0.922, 1.0),
             ui.layer(graphics.LAYER_WIDGET_FG),
             parent=ui.current_clip,
         )
@@ -1179,10 +1177,10 @@ def build_color_popup(
     """Populate a floating color picker popup with RGB/RGBA sliders."""
     seq = prop.get_prop(data, key)
     count = min(4, len(seq))
-    rgba = _rgba_from_floats(seq)
-    hex_str = f'#{rgba[0]:02X}{rgba[1]:02X}{rgba[2]:02X}'
+    rgba_u8 = graphics.to_rgba_u8(seq)
+    hex_str = f'#{rgba_u8[0]:02X}{rgba_u8[1]:02X}{rgba_u8[2]:02X}'
     if count >= 4:
-        hex_str += f'{rgba[3]:02X}'
+        hex_str += f'{rgba_u8[3]:02X}'
 
     popup_layout.label(f'Color  {hex_str}', muted=True, height=18.0)
     col = popup_layout.column(align=True)

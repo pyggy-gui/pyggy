@@ -22,9 +22,9 @@ from pyggy.common import (
     Color,
     Radii,
     Rect,
-    scale_color as _scale_color,
     to_gl_rect,
     to_gl_scissor,
+    to_rgba_u8,
 )
 
 _BOX_VERT = """#version 150 core
@@ -567,8 +567,8 @@ class PrimitiveCache:
     ) -> Any:
         """Create or dirty-update a 4-vertex SDF rounded box in the Batch."""
         self.used_keys.add(key)
-        color = _scale_color(color, self.alpha_scale)
-        border_color = _scale_color(border_color, self.alpha_scale)
+        color_u8 = to_rgba_u8(color, self.alpha_scale)
+        border_u8 = to_rgba_u8(border_color, self.alpha_scale)
         group = self._get_shader_group('box', order, parent)
         entry = self.entries.get(key)
         _, _, w, h = gl_rect
@@ -590,8 +590,8 @@ class PrimitiveCache:
                 local_pos=('f', loc),
                 half_size=('f', hs),
                 radii=('f', rad),
-                fill_color=('Bn', color * 4),
-                border_color=('Bn', border_color * 4),
+                fill_color=('Bn', color_u8 * 4),
+                border_color=('Bn', border_u8 * 4),
                 border_width=('f', (border,) * 4),
             )
             self.entries[key] = {
@@ -599,8 +599,8 @@ class PrimitiveCache:
                 'obj': vlist,
                 'visible': True,
                 'rect': gl_rect,
-                'color': color,
-                'border_color': border_color,
+                'color': color_u8,
+                'border_color': border_u8,
                 'border': border,
                 'radii': radii,
                 'group': group,
@@ -623,12 +623,12 @@ class PrimitiveCache:
         if entry['radii'] != radii:
             vlist.radii[:] = _pack_radii(radii, w, h)
             entry['radii'] = radii
-        if entry['color'] != color:
-            vlist.fill_color[:] = color * 4
-            entry['color'] = color
-        if entry['border_color'] != border_color:
-            vlist.border_color[:] = border_color * 4
-            entry['border_color'] = border_color
+        if entry['color'] != color_u8:
+            vlist.fill_color[:] = color_u8 * 4
+            entry['color'] = color_u8
+        if entry['border_color'] != border_u8:
+            vlist.border_color[:] = border_u8 * 4
+            entry['border_color'] = border_u8
         if entry['border'] != border:
             vlist.border_width[:] = (border,) * 4
             entry['border'] = border
@@ -648,7 +648,7 @@ class PrimitiveCache:
     ) -> Any:
         """Create or dirty-update a crisp anti-aliased SDF chevron."""
         self.used_keys.add(key)
-        color = _scale_color(color, self.alpha_scale)
+        color_u8 = to_rgba_u8(color, self.alpha_scale)
         group = self._get_shader_group('chevron', order, parent)
         geom_key = (cx, cy, size, direction, thickness)
         entry = self.entries.get(key)
@@ -667,7 +667,7 @@ class PrimitiveCache:
                 group,
                 position=('f', pos),
                 local_pos=('f', loc),
-                color=('Bn', color * 4),
+                color=('Bn', color_u8 * 4),
                 seg_a=('f', sa),
                 seg_b=('f', sb),
                 seg_c=('f', sc),
@@ -678,7 +678,7 @@ class PrimitiveCache:
                 'obj': vlist,
                 'visible': True,
                 'geom': geom_key,
-                'color': color,
+                'color': color_u8,
                 'group': group,
             }
             return vlist
@@ -697,9 +697,9 @@ class PrimitiveCache:
             vlist.seg_c[:] = sc
             vlist.thickness[:] = (thickness,) * 4
             entry['geom'] = geom_key
-        if entry['color'] != color:
-            vlist.color[:] = color * 4
-            entry['color'] = color
+        if entry['color'] != color_u8:
+            vlist.color[:] = color_u8 * 4
+            entry['color'] = color_u8
         return vlist
 
     def line(
@@ -716,7 +716,7 @@ class PrimitiveCache:
     ) -> shapes.Line:
         """Create or dirty-update a Pyglet 2.x shapes.Line."""
         self.used_keys.add(key)
-        color = _scale_color(color, self.alpha_scale)
+        color_u8 = to_rgba_u8(color, self.alpha_scale)
         group = self.get_group(order, parent)
         geom = (x1, y1, x2, y2, thickness)
         entry = self.entries.get(key)
@@ -727,7 +727,7 @@ class PrimitiveCache:
                 x2,
                 y2,
                 thickness=thickness,
-                color=color,
+                color=color_u8,
                 batch=self.batch,
                 group=group,
             )
@@ -736,7 +736,7 @@ class PrimitiveCache:
                 'obj': obj,
                 'visible': True,
                 'geom': geom,
-                'color': color,
+                'color': color_u8,
                 'group': group,
             }
             return obj
@@ -753,9 +753,9 @@ class PrimitiveCache:
             if entry['geom'][4] != thickness:
                 obj.thickness = thickness
             entry['geom'] = geom
-        if entry['color'] != color:
-            obj.color = color
-            entry['color'] = color
+        if entry['color'] != color_u8:
+            obj.color = color_u8
+            entry['color'] = color_u8
         if entry['group'] is not group:
             obj.group = group
             entry['group'] = group
@@ -774,7 +774,7 @@ class PrimitiveCache:
         if len(points) < 2:
             return None
         self.used_keys.add(key)
-        color = _scale_color(color, self.alpha_scale)
+        color_u8 = to_rgba_u8(color, self.alpha_scale)
         group = self._get_shader_group('poly', order, parent)
         pts_key = (tuple(points), thickness)
         vert_count = (len(points) - 1) * 4
@@ -795,7 +795,7 @@ class PrimitiveCache:
                 self.batch,
                 group,
                 position=('f', verts),
-                color=('Bn', color * vert_count),
+                color=('Bn', color_u8 * vert_count),
             )
             self.entries[key] = {
                 'kind': 'polyline',
@@ -803,7 +803,7 @@ class PrimitiveCache:
                 'visible': True,
                 'count': vert_count,
                 'pts': pts_key,
-                'color': color,
+                'color': color_u8,
                 'group': group,
             }
             return vlist
@@ -816,9 +816,9 @@ class PrimitiveCache:
             verts, _ = _polyline_quads(points, thickness)
             vlist.position[:] = verts
             entry['pts'] = pts_key
-        if entry['color'] != color:
-            vlist.color[:] = color * vert_count
-            entry['color'] = color
+        if entry['color'] != color_u8:
+            vlist.color[:] = color_u8 * vert_count
+            entry['color'] = color_u8
         return vlist
 
     def resolve_image(self, source: Any) -> Any | None:
@@ -922,7 +922,7 @@ class PrimitiveCache:
         self.used_keys.add(key)
         x = float(round(x))
         y = float(round(y))
-        color = _scale_color(color, self.alpha_scale)
+        color_u8 = to_rgba_u8(color, self.alpha_scale)
         group = self.get_group(order, parent)
         entry = self.entries.get(key)
         if entry is None:
@@ -934,7 +934,7 @@ class PrimitiveCache:
                 anchor_y=anchor_y,
                 font_name=font_name,
                 font_size=font_size,
-                color=color,
+                color=color_u8,
                 batch=self.batch,
                 group=group,
             )
@@ -944,7 +944,7 @@ class PrimitiveCache:
                 'visible': True,
                 'text': content,
                 'pos': (x, y),
-                'color': color,
+                'color': color_u8,
                 'font': (font_name, font_size),
                 'anchor': (anchor_x, anchor_y),
                 'group': group,
@@ -965,9 +965,9 @@ class PrimitiveCache:
             if entry['pos'][1] != y:
                 obj.y = y
             entry['pos'] = pos
-        if entry['color'] != color:
-            obj.color = color
-            entry['color'] = color
+        if entry['color'] != color_u8:
+            obj.color = color_u8
+            entry['color'] = color_u8
         font_key = (font_name, font_size)
         if entry['font'] != font_key:
             obj.font_name = font_name
@@ -1000,14 +1000,17 @@ class PrimitiveCache:
         int_w = max(1, int(round(w)))
         int_h = max(1, int(round(h)))
         geom = (gx, gy, int_w, int_h)
-        text_col = _scale_color(theme['text'], self.alpha_scale)
+        text_col = to_rgba_u8(theme['text'], self.alpha_scale)
+        sel_bg = to_rgba_u8(theme['selection_bg'])
+        sel_txt = to_rgba_u8(theme['selection_text'])
+        caret_col = to_rgba_u8(theme['caret'])
         style_key = (
             theme['font_name'],
             theme['font_size'],
             text_col,
-            theme['selection_bg'],
-            theme['selection_text'],
-            theme['caret'],
+            sel_bg,
+            sel_txt,
+            caret_col,
         )
         entry = self.entries.get(key)
 
@@ -1031,12 +1034,12 @@ class PrimitiveCache:
                 wrap_lines=multiline,
             )
             txt_layout.content_valign = 'top' if multiline else 'center'
-            txt_layout.selection_background_color = theme['selection_bg']
-            txt_layout.selection_color = theme['selection_text']
+            txt_layout.selection_background_color = sel_bg
+            txt_layout.selection_color = sel_txt
             caret = pyglet.text.caret.Caret(
                 txt_layout,
                 batch=self.batch,
-                color=theme['caret'],
+                color=caret_col,
                 window=None,
             )
             caret.visible = False
@@ -1078,9 +1081,9 @@ class PrimitiveCache:
                 'font_size': theme['font_size'],
                 'color': text_col,
             })
-            txt_layout.selection_background_color = theme['selection_bg']
-            txt_layout.selection_color = theme['selection_text']
-            bundle['caret'].color = theme['caret']
+            txt_layout.selection_background_color = sel_bg
+            txt_layout.selection_color = sel_txt
+            bundle['caret'].color = caret_col
             entry['style'] = style_key
         if entry['parent'] is not parent or entry['order'] != order:
             new_group = _VisibilityGroup(order=order, parent=parent)

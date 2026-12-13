@@ -29,10 +29,12 @@ class TestCanvas(unittest.TestCase):
             with layout.canvas(x=100, y=50, width=500, height=400) as cv:
                 captured['cv'] = cv
                 cv.draw_grid(step=40.0)
-                cv.draw_rect('box', 10.0, 20.0, 80.0, 40.0, (90, 90, 90, 255))
-                cv.draw_circle('dot', 50.0, 40.0, 6.0, (220, 220, 220, 255))
+                cv.draw_rect(
+                    'box', 10.0, 20.0, 80.0, 40.0, (0.35, 0.35, 0.35, 1.0),
+                )
+                cv.draw_circle('dot', 50.0, 40.0, 6.0, (0.86, 0.86, 0.86, 1.0))
                 cv.draw_bezier(
-                    'curve', 0.0, 0.0, 120.0, 80.0, (200, 200, 200, 255),
+                    'curve', 0.0, 0.0, 120.0, 80.0, (0.78, 0.78, 0.78, 1.0),
                 )
                 cv.draw_text('lbl', 'Node', 20.0, 30.0)
 

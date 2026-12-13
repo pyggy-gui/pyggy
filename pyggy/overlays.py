@@ -1486,7 +1486,7 @@ def render_table(
                 ui.cache.bordered_rect(
                     (widget_id, 'tb_acell'),
                     graphics.to_gl_rect(cell_hl, ui.win_height),
-                    (0, 0, 0, 28),
+                    (0.0, 0.0, 0.0, 0.11),
                     theme['text_on_accent'],
                     1.2,
                     1,
@@ -1629,11 +1629,9 @@ def render_table(
                     and ui.point_in_rect(cb_rect)
                 )
                 if row_sel:
-                    cb_bg = (
-                        theme['text_on_accent'] if val else theme['input_bg']
-                    )
-                    cb_bd = theme['text_on_accent']
-                    cb_mk = theme['accent']
+                    cb_bg = theme['widget_bg'] if val else theme['input_bg']
+                    cb_bd = theme['border']
+                    cb_mk = theme['text_on_accent']
                 else:
                     cb_bg = (
                         theme['accent']

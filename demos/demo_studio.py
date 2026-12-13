@@ -322,7 +322,7 @@ def main() -> None:
         )
         cv.draw_rect(
             'hud_bg', cv.width - 210.0, cv.height - 34.0, 200.0, 24.0,
-            color=(28, 28, 28, 215), border_color=theme['border'],
+            color=(0.11, 0.11, 0.11, 0.84), border_color=theme['border'],
             border=1.0, radius=4.0, order=45, space='local',
         )
         cv.draw_text(

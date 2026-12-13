@@ -163,7 +163,8 @@ def _event_xy(event: Any) -> tuple[float, float]:
 
 
 def _qcolor(rgba: common.Color) -> Any:
-    return QtGui.QColor(int(rgba[0]), int(rgba[1]), int(rgba[2]), int(rgba[3]))
+    r, g, b, a = common.to_rgba_u8(rgba)
+    return QtGui.QColor(r, g, b, a)
 
 
 def _qfont(font_name: str | None, font_size: float) -> Any:

@@ -405,15 +405,25 @@ class TestPropAndTheme(unittest.TestCase):
         ctx, _ = make_headless_ui(theme=custom)
         # External dict is bound in place, not copied
         self.assertIs(ctx.theme, custom)
-        custom['accent'] = (240, 240, 240, 255)
-        self.assertEqual(ctx.theme['accent'], (240, 240, 240, 255))
+        custom['accent'] = (0.94, 0.94, 0.94, 1.0)
+        self.assertEqual(ctx.theme['accent'], (0.94, 0.94, 0.94, 1.0))
 
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / 'theme.json'
             theme_mod.save_theme(path, custom)
             loaded = theme_mod.load_theme(path)
-            self.assertEqual(loaded['accent'], (240, 240, 240, 255))
+            self.assertEqual(loaded['accent'], (0.94, 0.94, 0.94, 1.0))
             self.assertEqual(loaded['corner_radius'], 3.0)
+
+        # RGB 3-tuple and RGBA 4-tuple normalize to [0.0, 1.0] floats & u8
+        self.assertEqual(
+            theme_mod.normalize_color([0.5, 0.25, 1.0]),
+            (0.5, 0.25, 1.0, 1.0),
+        )
+        self.assertEqual(
+            graphics.to_rgba_u8((1.0, 0.5, 0.0, 0.5), alpha_scale=0.5),
+            (255, 128, 0, 64),
+        )
 
     def test_to_gl_rect(self) -> None:
         self.assertEqual(

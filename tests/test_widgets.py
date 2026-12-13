@@ -161,7 +161,9 @@ class TestNavigationAndWidgets(unittest.TestCase):
             if state['show']:
                 layout.button('Transient')
             cv = layout.canvas(x=10, y=50, width=300, height=200)
-            cv.draw_bezier('w1', 0.0, 0.0, 100.0, 50.0, (200, 200, 200, 255))
+            cv.draw_bezier(
+                'w1', 0.0, 0.0, 100.0, 50.0, (0.78, 0.78, 0.78, 1.0),
+            )
 
         ctx.build(draw_ui)
         self.assertTrue(

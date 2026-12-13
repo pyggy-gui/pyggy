@@ -97,17 +97,6 @@ def evaluate_curve(data: dict[str, Any], t: float) -> float:
     return float(active[-1]['value'])
 
 
-def _rgb255(
-    color: list[float], alpha: int = 255,
-) -> tuple[int, int, int, int]:
-    return (
-        int(round(max(0.0, min(1.0, float(color[0]))) * 255)),
-        int(round(max(0.0, min(1.0, float(color[1]))) * 255)),
-        int(round(max(0.0, min(1.0, float(color[2]))) * 255)),
-        alpha,
-    )
-
-
 def main() -> None:
     """Launch the synchronized 4-view single-data demo."""
     app_data = make_default_data()
@@ -197,7 +186,7 @@ def main() -> None:
         # Curve rendered according to app_data["interpolation"]
         active = _sorted_enabled_keys(app_data)
         mode = str(app_data.get('interpolation', 'smooth'))
-        curve_col = (212, 212, 212, 235)
+        curve_col = (0.83, 0.83, 0.83, 0.92)
         for idx in range(len(active) - 1):
             k0, k1 = active[idx], active[idx + 1]
             x0, y0 = tv_to_local(float(k0['time']), float(k0['value']))
@@ -227,11 +216,12 @@ def main() -> None:
         px, py = tv_to_local(pt, pv)
         canvas.draw_line(
             'ph_line', px, pad_t - 6.0, px, pad_t + plot_h,
-            color=(235, 235, 235, 190), thickness=1.5, order=18, space='local',
+            color=(0.92, 0.92, 0.92, 0.75), thickness=1.5, order=18,
+            space='local',
         )
         canvas.draw_circle(
-            'ph_dot', px, py, 4.5, color=(250, 250, 250, 255),
-            border_color=(24, 24, 24, 255), border=1.0,
+            'ph_dot', px, py, 4.5, color=(0.98, 0.98, 0.98, 1.0),
+            border_color=(0.094, 0.094, 0.094, 1.0), border=1.0,
             order=26, space='local',
         )
         hdr = f"{app_data['clip_name']}  [{mode}]  t={pt:.1f}  val={pv:.2f}"
@@ -244,9 +234,14 @@ def main() -> None:
         for idx, kf in enumerate(keys):
             kx, ky = tv_to_local(float(kf['time']), float(kf['value']))
             is_sel = idx == sel_idx
-            alpha = 255 if kf['enabled'] else 85
-            col = _rgb255(kf['color'], alpha=alpha)
-            bcol = (255, 255, 255, 255) if is_sel else (22, 22, 22, 255)
+            alpha = 1.0 if kf['enabled'] else 0.33
+            kc = kf['color']
+            col = (float(kc[0]), float(kc[1]), float(kc[2]), alpha)
+            bcol = (
+                (1.0, 1.0, 1.0, 1.0)
+                if is_sel
+                else (0.086, 0.086, 0.086, 1.0)
+            )
             canvas.draw_circle(
                 ('kf', idx), kx, ky, 7.5 if is_sel else 6.0,
                 color=col, border_color=bcol,

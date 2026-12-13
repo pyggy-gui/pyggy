@@ -1117,7 +1117,7 @@ class Layout:
         min_zoom: float = 0.2,
         max_zoom: float = 5.0,
         border: bool = True,
-        bg_color: tuple[int, int, int, int] | None = None,
+        bg_color: graphics.Color | None = None,
     ) -> canvas_mod.Canvas:
         """Create a clipped 2D custom canvas (flat or ``with``)."""
         target = self._target()

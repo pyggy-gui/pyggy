@@ -64,21 +64,21 @@ def main() -> None:
         cv.draw_grid(step=32.0)
         cv.draw_rect(
             'n1', 30.0, 40.0, 110.0, 54.0,
-            (54, 54, 54, 255), border_color=(110, 110, 110, 255),
+            (0.21, 0.21, 0.21, 1.0), border_color=(0.43, 0.43, 0.43, 1.0),
             border=1.0, radius=4.0,
         )
         cv.draw_text('t1', str(app_data['shot']), 85.0, 67.0, align='center')
         cv.draw_rect(
             'n2', 210.0, 130.0, 110.0, 54.0,
-            (54, 54, 54, 255), border_color=(208, 208, 208, 255),
+            (0.21, 0.21, 0.21, 1.0), border_color=(0.82, 0.82, 0.82, 1.0),
             border=1.0, radius=4.0,
         )
         cv.draw_text('t2', str(app_data['mode']), 265.0, 157.0, align='center')
         cv.draw_bezier(
-            'w1', 140.0, 67.0, 210.0, 157.0, (208, 208, 208, 255),
+            'w1', 140.0, 67.0, 210.0, 157.0, (0.82, 0.82, 0.82, 1.0),
         )
-        cv.draw_circle('p1', 140.0, 67.0, 4.5, (234, 158, 176, 255))
-        cv.draw_circle('p2', 210.0, 157.0, 4.5, (234, 158, 176, 255))
+        cv.draw_circle('p1', 140.0, 67.0, 4.5, (0.92, 0.62, 0.69, 1.0))
+        cv.draw_circle('p2', 210.0, 157.0, 4.5, (0.92, 0.62, 0.69, 1.0))
         sync_qt_label()
 
     win = QtWidgets.QMainWindow()

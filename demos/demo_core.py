@@ -45,10 +45,10 @@ def main() -> None:
     app_ref: dict[str, pyggy.App | None] = {'app': None}
 
     def set_preset(
-        accent: tuple[int, int, int, int],
-        accent_hot: tuple[int, int, int, int],
-        fill: tuple[int, int, int, int],
-        fg: tuple[int, int, int, int],
+        accent: tuple[float, float, float, float],
+        accent_hot: tuple[float, float, float, float],
+        fill: tuple[float, float, float, float],
+        fg: tuple[float, float, float, float],
         name: str,
     ) -> None:
         theme.update({
@@ -126,21 +126,25 @@ def main() -> None:
                 theme, 'corner_radius', label='corner radius',
                 widget='slider', min_val=0.0, max_val=8.0, precision=1,
             )
+            p.prop(theme, 'accent', label='accent', widget='color')
             bar = p.row(align=True)
             if bar.button('mono'):
                 set_preset(
-                    (208, 208, 208, 255), (228, 228, 228, 255),
-                    (120, 120, 120, 255), (24, 24, 24, 255), 'monochrome',
+                    (0.480, 0.480, 0.480, 1.0), (0.550, 0.550, 0.550, 1.0),
+                    (0.450, 0.450, 0.450, 1.0), (0.960, 0.960, 0.960, 1.0),
+                    'monochrome',
                 )
             if bar.button('slate'):
                 set_preset(
-                    (92, 132, 184, 255), (110, 150, 204, 255),
-                    (74, 108, 154, 255), (250, 250, 250, 255), 'slate blue',
+                    (0.361, 0.518, 0.722, 1.0), (0.431, 0.588, 0.800, 1.0),
+                    (0.290, 0.424, 0.604, 1.0), (0.980, 0.980, 0.980, 1.0),
+                    'slate blue',
                 )
             if bar.button('amber'):
                 set_preset(
-                    (212, 162, 86, 255), (228, 180, 104, 255),
-                    (154, 118, 64, 255), (24, 24, 24, 255), 'warm amber',
+                    (0.831, 0.635, 0.337, 1.0), (0.894, 0.706, 0.408, 1.0),
+                    (0.604, 0.463, 0.251, 1.0), (0.094, 0.094, 0.094, 1.0),
+                    'warm amber',
                 )
 
         # --- Right column: object-bound properties, split, boxes ---

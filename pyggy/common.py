@@ -5,10 +5,11 @@ and the optional PySide QPainter backend (``pyggy.qt``).
 """
 
 import sys
+from typing import Any
 
 Rect = tuple[float, float, float, float]
 Radii = tuple[float, float, float, float]
-Color = tuple[int, int, int, int]
+Color = tuple[float, float, float, float]
 
 # Draw layer ordering (shared across OpenGL Batch Groups and QPainter)
 LAYER_BG = 0
@@ -171,9 +172,26 @@ def to_gl_scissor(
     )
 
 
-def scale_color(color: Color, alpha_scale: float) -> Color:
-    """Scale an RGBA color's alpha channel when alpha_scale < 1.0."""
-    if alpha_scale >= 0.999:
-        return color
-    r, g, b, a = color
-    return (r, g, b, max(0, min(255, int(round(a * alpha_scale)))))
+def scale_color(color: Any, alpha_scale: float) -> Color:
+    """Normalize a 3- or 4-float RGBA color [0.0, 1.0] and scale alpha."""
+    r = max(0.0, min(1.0, float(color[0])))
+    g = max(0.0, min(1.0, float(color[1])))
+    b = max(0.0, min(1.0, float(color[2])))
+    a = max(0.0, min(1.0, float(color[3]))) if len(color) >= 4 else 1.0
+    if alpha_scale < 0.999:
+        a = max(0.0, min(1.0, a * alpha_scale))
+    return (r, g, b, a)
+
+
+def to_rgba_u8(
+    color: Any,
+    alpha_scale: float = 1.0,
+) -> tuple[int, int, int, int]:
+    """Convert a [0.0, 1.0] RGB/RGBA float color into 0-255 RGBA ints."""
+    r, g, b, a = scale_color(color, alpha_scale)
+    return (
+        int(round(r * 255.0)),
+        int(round(g * 255.0)),
+        int(round(b * 255.0)),
+        int(round(a * 255.0)),
+    )

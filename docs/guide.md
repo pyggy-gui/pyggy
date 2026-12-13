@@ -650,17 +650,17 @@ cv.draw_grid(step=40.0, major_every=4)
 
 cv.draw_rect(
     'node_1', 40, 60, 160, 80,
-    color=(52, 52, 52, 255),
-    border_color=(90, 90, 90, 255),
+    color=(0.20, 0.20, 0.20, 1.0),
+    border_color=(0.35, 0.35, 0.35, 1.0),
     border=1.0,
     radius=5.0,
     order=20,
     space='world',
 )
 
-cv.draw_circle('port_out', 200, 100, 6.0, color=(220, 220, 220, 255), order=25)
-cv.draw_line('axis', 0, 0, 200, 0, color=(140, 140, 140, 255), thickness=1.5)
-cv.draw_bezier('wire_1', 200, 100, 360, 180, color=(200, 200, 200, 255), thickness=2.0)
+cv.draw_circle('port_out', 200, 100, 6.0, color=(0.86, 0.86, 0.86, 1.0), order=25)
+cv.draw_line('axis', 0, 0, 200, 0, color=(0.55, 0.55, 0.55, 1.0), thickness=1.5)
+cv.draw_bezier('wire_1', 200, 100, 360, 180, color=(0.78, 0.78, 0.78, 1.0), thickness=2.0)
 cv.draw_image('thumb', 'assets/pyggy_icon.png', 60, 80, w=64, h=64)
 cv.draw_text('title', 'Node A', 52, 74, align='left', size=10.0)
 
@@ -668,7 +668,7 @@ cv.draw_text('title', 'Node A', 52, 74, align='left', size=10.0)
 cv.draw_text(
     'hud', f'Zoom: {int(cv.zoom * 100)}%',
     12, cv.height - 16,
-    color=(160, 160, 160, 255),
+    color=(0.63, 0.63, 0.63, 1.0),
     space='local',
     order=50,
 )
@@ -731,13 +731,13 @@ app.invalidate()
 
 ## 10. Live Themes
 
-Themes are plain JSON-serializable dicts bound in place - mutating keys updates the UI immediately:
+Themes are plain JSON-serializable dicts bound in place - all colors use `0.0..1.0` RGBA float tuples (same format as `widget='color'`), and mutating keys updates the UI immediately:
 
 ```python
 # Create from defaults with overrides
 theme = pyggy.make_theme({
     'corner_radius': 4.0,
-    'accent': (234, 158, 176, 255),
+    'accent': (0.92, 0.62, 0.69, 1.0),
     'disabled_alpha': 0.42,
 })
 
@@ -750,10 +750,11 @@ app = pyggy.App(draw_ui, theme=theme)
 # app.set_theme(other_theme)
 ```
 
-Because `theme` is a plain `dict`, you can even expose live theme sliders right inside your app:
+Because `theme` is a plain `dict`, you can even expose live theme controls (including `widget='color'` pickers) right inside your app:
 
 ```python
 layout.prop(theme, 'corner_radius', widget='slider', min_val=0.0, max_val=10.0)
+layout.prop(theme, 'accent', widget='color')
 layout.prop(theme, 'disabled_alpha', widget='slider', min_val=0.15, max_val=0.85)
 ```
 

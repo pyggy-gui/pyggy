@@ -1190,7 +1190,7 @@ class App:
             try:
                 self.ui.needs_redraw = False
                 r, g, b, a = self.ui.theme['window_bg']
-                gl.glClearColor(r / 255.0, g / 255.0, b / 255.0, a / 255.0)
+                gl.glClearColor(float(r), float(g), float(b), float(a))
                 win.clear()
                 self.ui.build(self.draw_fn)
                 if not self._closed and win.context is not None:
