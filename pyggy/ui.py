@@ -153,6 +153,7 @@ class UiContext:
         self.table_sort_states: dict[Any, tuple[int | None, bool]] = {}
         self.table_active_col: dict[Any, int] = {}
         self.table_edit_pending: tuple[Any, int, int] | None = None
+        self.color_states: dict[Any, tuple[float, float]] = {}
         self.canvas_states: dict[Any, dict[str, float]] = {}
         self.canvas_pan_id: Any = None
         self.canvas_left_id: Any = None
@@ -903,6 +904,9 @@ class UiContext:
             return
         if not (buttons & common.MOUSE_LEFT):
             return
+        lx, ly = self._last_click_pos
+        if abs(self.mouse_x - lx) > 6.0 or abs(self.mouse_y - ly) > 6.0:
+            self._last_click_time = -1.0
         if (
             self.focused_editor is not None
             and self.active_id is None

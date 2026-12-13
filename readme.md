@@ -123,7 +123,7 @@ qt_app.exec()
 - `bool`: toggle button (default) | `widget='checkbox'`
 - `int` / `float`: horizontal draggable field + click-to-type (default) | `widget='slider'`
 - `enum`: `widget='enum', items=[...]` dropdown (default) | joined radio buttons (`expand=True`)
-- `list` / `tuple` (2-4 numbers): `widget='vec'` (default) | `widget='color'` (swatch + RGBA popup, or inline sliders with `expand=True`)
+- `list` / `tuple` (2-4 numbers): `widget='vec'` (default) | `widget='color'` (swatch + HSV wheel popup, or inline wheel + infinite HDR value bar with `expand=True`)
 
 ### Display, Navigation, Overlays & Canvas
 
@@ -164,6 +164,7 @@ python3 demos/demo_studio.py  # Studio layout: menu_bar, Outliner tree_view, tab
 python3 demos/demo_multiview.py  # Single dict synced live across 4 different views & widgets
 python3 demos/demo_dialog.py  # Centered backdrop popups, cursor popover, stretch() footer, shortcuts
 python3 demos/demo_table.py  # Data-driven table: checkboxes, inline editing, sliders, enums, buttons
+python3 demos/demo_color.py  # Inline HSV color wheels with infinite HDR value bar + popup swatches
 python3 demos/demo_pyside6.py  # Pure QPainter PySide6 integration (pyggy.qt, zero OpenGL/pyglet)
 
 python3 -m unittest discover -s tests -v

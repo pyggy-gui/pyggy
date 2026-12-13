@@ -95,7 +95,7 @@ def main() -> None:
             p.tooltip('drag any axis horizontally or click to type')
             p.prop(app_data, 'scale', min_val=0.01, step=0.05)
             p.prop(app_data, 'tint', label='tint (popup)', widget='color')
-            p.tooltip('click color swatch to open rgba slider popup')
+            p.tooltip('click color swatch to open color wheel popup')
             p.prop(
                 app_data, 'mode', label='curve', widget='enum',
                 items=['linear', 'bezier', 'step'],

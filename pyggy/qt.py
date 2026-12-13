@@ -641,6 +641,45 @@ class QtPainterCache:
             'radii': radii,
         })
 
+    def v_gradient_rect(
+        self,
+        _key: Any,
+        gl_rect: common.Rect,
+        top_color: common.Color,
+        bottom_color: common.Color,
+        border_color: common.Color,
+        border: float,
+        radii: common.Radii,
+        order: int,
+        parent: Any = None,
+    ) -> None:
+        self._push('v_grad', order, parent, {
+            'gl_rect': gl_rect,
+            'top_color': common.scale_color(top_color, self.alpha_scale),
+            'bottom_color': common.scale_color(bottom_color, self.alpha_scale),
+            'border_color': common.scale_color(border_color, self.alpha_scale),
+            'border': float(border),
+            'radii': radii,
+        })
+
+    def color_wheel(
+        self,
+        _key: Any,
+        gl_rect: common.Rect,
+        value: float,
+        border_color: common.Color,
+        border: float,
+        order: int,
+        parent: Any = None,
+    ) -> None:
+        self._push('color_wheel', order, parent, {
+            'gl_rect': gl_rect,
+            'value': max(0.0, min(1.0, float(value))),
+            'alpha': max(0.0, min(1.0, float(self.alpha_scale))),
+            'border_color': common.scale_color(border_color, self.alpha_scale),
+            'border': float(border),
+        })
+
     def chevron(
         self,
         _key: Any,
@@ -838,6 +877,10 @@ class QtPainterCache:
             p = item['payload']
             if kind == 'box':
                 self._paint_box(painter, p)
+            elif kind == 'v_grad':
+                self._paint_v_grad(painter, p)
+            elif kind == 'color_wheel':
+                self._paint_color_wheel(painter, p)
             elif kind == 'chevron':
                 self._paint_chevron(painter, p)
             elif kind == 'line':
@@ -874,6 +917,80 @@ class QtPainterCache:
         else:
             painter.setPen(_NO_PEN)
         painter.drawPath(path)
+
+    def _paint_v_grad(self, painter: Any, p: dict[str, Any]) -> None:
+        gx, gy, w, h = p['gl_rect']
+        if w <= 0.0 or h <= 0.0:
+            return
+        x = float(gx)
+        y = self.win_height - float(gy) - float(h)
+        bw = p['border']
+        inset = bw * 0.5 if bw > 0.0 else 0.0
+        path = _rounded_rect_path(
+            x + inset,
+            y + inset,
+            max(0.5, w - 2.0 * inset),
+            max(0.5, h - 2.0 * inset),
+            p['radii'],
+        )
+        grad = QtGui.QLinearGradient(x, y, x, y + h)
+        grad.setColorAt(0.0, _qcolor(p['top_color']))
+        grad.setColorAt(1.0, _qcolor(p['bottom_color']))
+        painter.setBrush(QtGui.QBrush(grad))
+        if bw > 0.0:
+            painter.setPen(QtGui.QPen(_qcolor(p['border_color']), bw))
+        else:
+            painter.setPen(_NO_PEN)
+        painter.drawPath(path)
+
+    def _paint_color_wheel(self, painter: Any, p: dict[str, Any]) -> None:
+        gx, gy, w, h = p['gl_rect']
+        if w <= 1.0 or h <= 1.0:
+            return
+        x = float(gx)
+        y = self.win_height - float(gy) - float(h)
+        rad = min(w, h) * 0.5
+        cx = x + w * 0.5
+        cy = y + h * 0.5
+        bw = p['border']
+        v = p['value']
+        alpha = p['alpha']
+        inner_r = max(1.0, rad - bw * 0.5)
+
+        painter.save()
+        if alpha < 0.999:
+            painter.setOpacity(alpha)
+        circle = QtGui.QPainterPath()
+        circle.addEllipse(QtCore.QPointF(cx, cy), inner_r, inner_r)
+        painter.setClipPath(circle, _INTERSECT_CLIP)
+
+        conical = QtGui.QConicalGradient(cx, cy, 0.0)
+        stops = (
+            (0.0, (v, 0.0, 0.0, 1.0)),
+            (1.0 / 6.0, (v, v, 0.0, 1.0)),
+            (2.0 / 6.0, (0.0, v, 0.0, 1.0)),
+            (3.0 / 6.0, (0.0, v, v, 1.0)),
+            (4.0 / 6.0, (0.0, 0.0, v, 1.0)),
+            (5.0 / 6.0, (v, 0.0, v, 1.0)),
+            (1.0, (v, 0.0, 0.0, 1.0)),
+        )
+        for pos, col in stops:
+            conical.setColorAt(pos, _qcolor(col))
+        painter.setPen(_NO_PEN)
+        painter.setBrush(QtGui.QBrush(conical))
+        painter.drawEllipse(QtCore.QPointF(cx, cy), inner_r, inner_r)
+
+        radial = QtGui.QRadialGradient(cx, cy, inner_r)
+        radial.setColorAt(0.0, _qcolor((v, v, v, 1.0)))
+        radial.setColorAt(1.0, _qcolor((v, v, v, 0.0)))
+        painter.setBrush(QtGui.QBrush(radial))
+        painter.drawEllipse(QtCore.QPointF(cx, cy), inner_r, inner_r)
+        painter.restore()
+
+        if bw > 0.0:
+            painter.setBrush(_NO_BRUSH)
+            painter.setPen(QtGui.QPen(_qcolor(p['border_color']), bw))
+            painter.drawEllipse(QtCore.QPointF(cx, cy), inner_r, inner_r)
 
     def _paint_chevron(self, painter: Any, p: dict[str, Any]) -> None:
         cx = p['cx']

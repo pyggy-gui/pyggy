@@ -27,6 +27,7 @@ def main() -> None:
         'enabled': True,
         'locked': False,
         'mode': 'bezier',
+        'accent': [0.92, 0.62, 0.69],
         'notes': 'pure qpainter pyggy ui inside pyside6\nno opengl needed',
     }
 
@@ -57,11 +58,16 @@ def main() -> None:
             expand=True,
         )
         col.prop(
-            app_data, 'notes', widget='text_area', height=84,
+            app_data, 'accent', label='node color', widget='color',
+            expand=True, height=112,
+        )
+        col.prop(
+            app_data, 'notes', widget='text_area', height=64,
         )
 
         cv = ws.canvas(pan_zoom=True)
         cv.draw_grid(step=32.0)
+        accent = app_data['accent']
         cv.draw_rect(
             'n1', 30.0, 40.0, 110.0, 54.0,
             (0.21, 0.21, 0.21, 1.0), border_color=(0.43, 0.43, 0.43, 1.0),
@@ -70,20 +76,18 @@ def main() -> None:
         cv.draw_text('t1', str(app_data['shot']), 85.0, 67.0, align='center')
         cv.draw_rect(
             'n2', 210.0, 130.0, 110.0, 54.0,
-            (0.21, 0.21, 0.21, 1.0), border_color=(0.82, 0.82, 0.82, 1.0),
-            border=1.0, radius=4.0,
+            (0.21, 0.21, 0.21, 1.0), border_color=accent,
+            border=1.5, radius=4.0,
         )
         cv.draw_text('t2', str(app_data['mode']), 265.0, 157.0, align='center')
-        cv.draw_bezier(
-            'w1', 140.0, 67.0, 210.0, 157.0, (0.82, 0.82, 0.82, 1.0),
-        )
-        cv.draw_circle('p1', 140.0, 67.0, 4.5, (0.92, 0.62, 0.69, 1.0))
-        cv.draw_circle('p2', 210.0, 157.0, 4.5, (0.92, 0.62, 0.69, 1.0))
+        cv.draw_bezier('w1', 140.0, 67.0, 210.0, 157.0, accent)
+        cv.draw_circle('p1', 140.0, 67.0, 4.5, accent)
+        cv.draw_circle('p2', 210.0, 157.0, 4.5, accent)
         sync_qt_label()
 
     win = QtWidgets.QMainWindow()
     win.setWindowTitle('pyggy.qt - pyside6 integration')
-    win.resize(820, 440)
+    win.resize(840, 560)
 
     pyggy_view = PyggyWidget(draw_ui)
 
@@ -100,6 +104,7 @@ def main() -> None:
         app_data['shot'] = 'sh010'
         app_data['speed'] = 2.5
         app_data['mode'] = 'bezier'
+        app_data['accent'] = [0.92, 0.62, 0.69]
         app_data['locked'] = False
         sync_qt_label()
         pyggy_view.invalidate()

@@ -5,6 +5,8 @@ rects synchronously during draw_ui) and rendering (using exact solved rects
 during the single-pass layout commit). All Pyglet objects live in ui.cache.
 """
 
+import colorsys
+import math
 from typing import Any
 
 from pyggy import common as graphics, overlays, prop
@@ -14,9 +16,6 @@ Radii = tuple[float, float, float, float]
 
 draw_menu_overlay = overlays.draw_menu_overlay
 draw_tooltip_overlay = overlays.draw_tooltip_overlay
-
-_VEC_AXES = ('X', 'Y', 'Z', 'W')
-_COLOR_CHANNELS = ('R', 'G', 'B', 'A')
 
 
 def _default_radii(ui: Any, radii: Radii | None) -> Radii:
@@ -1023,10 +1022,9 @@ def render_prop_vec(
         sub_rect = _joined_sub_rect(ctrl_rect, idx, count, border)
         ui.store_rect(sub_id, sub_rect)
         sub_radii = _joined_sub_radii(rad, idx, count)
-        axis_lbl = _VEC_AXES[idx] if sub_rect[2] >= 54.0 else ''
         slot = _SeqSlot(data, key, idx)
         render_prop_number(
-            ui, sub_id, sub_rect, slot, 'val', axis_lbl, False, 'float',
+            ui, sub_id, sub_rect, slot, 'val', '', False, 'float',
             min_val=min_val, max_val=max_val, precision=precision,
             radii=sub_radii,
         )
@@ -1043,6 +1041,98 @@ def _rgba_from_floats(
     return (r, g, b, a)
 
 
+def _rgb_to_hsv_state(
+    ui: Any,
+    widget_id: Any,
+    seq: list[Any] | tuple[Any, ...],
+) -> tuple[float, float, float]:
+    """Read (h, s, v) with HDR v >= 0 and preserved hue/sat at zero."""
+    r = float(seq[0])
+    g = float(seq[1])
+    b = float(seq[2])
+    v = max(0.0, r, g, b)
+    prev_h, prev_s = ui.color_states.get(widget_id, (0.0, 0.0))
+    if v > 1e-6:
+        rn = max(0.0, min(1.0, r / v))
+        gn = max(0.0, min(1.0, g / v))
+        bn = max(0.0, min(1.0, b / v))
+        h, s, _ = colorsys.rgb_to_hsv(rn, gn, bn)
+        if s <= 1e-5:
+            h = prev_h
+        ui.color_states[widget_id] = (h, s)
+        return h, s, v
+    return prev_h, prev_s, 0.0
+
+
+def _write_rgb_channels(
+    data: Any,
+    key: str,
+    r: float,
+    g: float,
+    b: float,
+) -> None:
+    """Write updated RGB floats into data[key], preserving alpha and type."""
+    seq = prop.get_prop(data, key)
+    updated = list(seq)
+    updated[0] = round(r, 4)
+    updated[1] = round(g, 4)
+    updated[2] = round(b, 4)
+    if isinstance(seq, tuple):
+        prop.set_prop(data, key, tuple(updated))
+    else:
+        prop.set_prop(data, key, updated)
+
+
+def color_expanded_height(
+    count: int,
+    label: str,
+    row_h: float,
+    wheel_h: float | None = None,
+) -> float:
+    """Compute total height of an inline expanded color wheel picker."""
+    wh = 132.0 if wheel_h is None else max(64.0, float(wheel_h))
+    hdr_h = 22.0 if label else 0.0
+    alpha_h = (row_h + 4.0) if count >= 4 else 0.0
+    return hdr_h + wh + 6.0 + row_h + alpha_h
+
+
+def _color_picker_rects(
+    rect: Rect,
+    count: int,
+    label: str,
+    row_h: float,
+    border: float,
+    wheel_h: float | None = None,
+) -> tuple[Rect | None, Rect, Rect, list[Rect], Rect | None]:
+    """Compute sub-rects for wheel, infinite value bar, RGB row, and alpha."""
+    x, y, w, _ = rect
+    wh = 132.0 if wheel_h is None else max(64.0, float(wheel_h))
+    hdr_rect: Rect | None = None
+    cy = y
+    if label:
+        hdr_rect = (x, cy, w, 18.0)
+        cy += 22.0
+
+    vbar_w = 18.0
+    vbar_gap = 8.0
+    wheel_d = float(round(min(wh, max(64.0, w - vbar_w - vbar_gap))))
+    group_w = wheel_d + vbar_gap + vbar_w
+    wx = float(round(x + max(0.0, (w - group_w) * 0.5)))
+    wy = float(round(cy + max(0.0, (wh - wheel_d) * 0.5)))
+    wheel_rect: Rect = (wx, wy, wheel_d, wheel_d)
+    vbar_rect: Rect = (wx + wheel_d + vbar_gap, wy, vbar_w, wheel_d)
+
+    rgb_y = cy + wh + 6.0
+    rgb_rects = [
+        _joined_sub_rect((x, rgb_y, w, row_h), idx, 3, border)
+        for idx in range(3)
+    ]
+    alpha_rect: Rect | None = None
+    if count >= 4:
+        alpha_rect = (x, rgb_y + row_h + 4.0, w, row_h)
+    return hdr_rect, wheel_rect, vbar_rect, rgb_rects, alpha_rect
+
+
 def interact_prop_color(
     ui: Any,
     widget_id: Any,
@@ -1051,8 +1141,9 @@ def interact_prop_color(
     key: str,
     label: str,
     expand: bool,
+    wheel_h: float | None = None,
 ) -> bool:
-    """Handle color swatch popup toggle or inline RGB/RGBA slider edits."""
+    """Handle color swatch popup toggle or inline wheel + infinite V bar."""
     if rect is None:
         return False
     seq = prop.get_prop(data, key)
@@ -1074,13 +1165,147 @@ def interact_prop_color(
                 )
         return ui.was_modified(widget_id)
 
+    _, wheel_rect, vbar_rect, rgb_rects, alpha_rect = _color_picker_rects(
+        rect, count, label, row_h, border, wheel_h=wheel_h,
+    )
+    h, s, v = _rgb_to_hsv_state(ui, widget_id, seq)
     changed = False
-    for idx in range(count):
-        sy = y + row_h + 4.0 + idx * (row_h - border)
+
+    # --- 1. Hue/Saturation Wheel ---
+    wx, wy, wd, wh_px = wheel_rect
+    cx = wx + wd * 0.5
+    cy = wy + wh_px * 0.5
+    inner_r = max(1.0, wd * 0.5 - border - 1.0)
+    wheel_id = (widget_id, 'wheel')
+    in_wheel = (
+        ui.hit_test(wheel_rect, widget_id)
+        and math.hypot(ui.mouse_x - cx, ui.mouse_y - cy) <= wd * 0.5 + 2.0
+    )
+
+    if in_wheel and ui.mouse_pressed:
+        dx = ui.mouse_x - cx
+        dy = cy - ui.mouse_y
+        new_s = min(1.0, math.hypot(dx, dy) / inner_r)
+        new_h = (
+            (math.atan2(dy, dx) / (2.0 * math.pi)) % 1.0
+            if new_s > 1e-5
+            else h
+        )
+        ui.color_states[widget_id] = (new_h, new_s)
+        ui.drag_state = {
+            'id': wheel_id,
+            'kind': 'color_wheel',
+            'cx': cx,
+            'cy': cy,
+            'radius': inner_r,
+            'start_v': v,
+            'prev_mx': ui.mouse_x,
+            'prev_my': ui.mouse_y,
+            'cur_x': math.cos(new_h * 2.0 * math.pi) * (new_s * inner_r),
+            'cur_y': math.sin(new_h * 2.0 * math.pi) * (new_s * inner_r),
+        }
+        r_out, g_out, b_out = colorsys.hsv_to_rgb(new_h, new_s, v)
+        _write_rgb_channels(data, key, r_out, g_out, b_out)
+        h, s = new_h, new_s
+        changed = True
+
+    drag = ui.drag_state
+    if (
+        drag is not None
+        and drag['id'] == wheel_id
+        and ui.mouse_down
+        and (ui.mouse_x != drag['prev_mx'] or ui.mouse_y != drag['prev_my'])
+    ):
+        if ui.shift_down:
+            dx_step = (ui.mouse_x - drag['prev_mx']) * 0.15
+            dy_step = (drag['prev_my'] - ui.mouse_y) * 0.15
+            px = drag['cur_x'] + dx_step
+            py = drag['cur_y'] + dy_step
+            dist = math.hypot(px, py)
+            if dist > drag['radius']:
+                scale = drag['radius'] / dist
+                px *= scale
+                py *= scale
+            drag['cur_x'] = px
+            drag['cur_y'] = py
+        else:
+            px = ui.mouse_x - drag['cx']
+            py = drag['cy'] - ui.mouse_y
+            dist = math.hypot(px, py)
+            if dist > drag['radius']:
+                scale = drag['radius'] / dist
+                px *= scale
+                py *= scale
+            drag['cur_x'] = px
+            drag['cur_y'] = py
+        drag['prev_mx'] = ui.mouse_x
+        drag['prev_my'] = ui.mouse_y
+        new_s = min(1.0, math.hypot(px, py) / drag['radius'])
+        new_h = (
+            (math.atan2(py, px) / (2.0 * math.pi)) % 1.0
+            if new_s > 1e-5
+            else h
+        )
+        ui.color_states[widget_id] = (new_h, new_s)
+        r_out, g_out, b_out = colorsys.hsv_to_rgb(
+            new_h, new_s, drag['start_v'],
+        )
+        _write_rgb_channels(data, key, r_out, g_out, b_out)
+        h, s = new_h, new_s
+        changed = True
+
+    # --- 2. Infinite Relative Value Bar (HDR capable) ---
+    vbar_id = (widget_id, 'vbar')
+    vbar_hot = ui.hit_test(vbar_rect, widget_id)
+    if vbar_hot:
+        ui.set_cursor('size_ns')
+    if vbar_hot and ui.mouse_pressed:
+        if ui.double_clicked:
+            r_out, g_out, b_out = colorsys.hsv_to_rgb(h, s, 1.0)
+            _write_rgb_channels(data, key, r_out, g_out, b_out)
+            v = 1.0
+            changed = True
+        else:
+            ui.drag_state = {
+                'id': vbar_id,
+                'kind': 'color_val',
+                'prev_y': ui.mouse_y,
+                'val': v,
+                'h': h,
+                's': s,
+            }
+
+    drag = ui.drag_state
+    if drag is not None and drag['id'] == vbar_id and ui.mouse_down:
+        ui.set_cursor('size_ns')
+        dy = drag['prev_y'] - ui.mouse_y
+        drag['prev_y'] = ui.mouse_y
+        if dy != 0.0:
+            step = 0.001 if ui.shift_down else 0.01
+            new_v = max(0.0, drag['val'] + dy * step)
+            drag['val'] = new_v
+            r_out, g_out, b_out = colorsys.hsv_to_rgb(
+                drag['h'], drag['s'], new_v,
+            )
+            _write_rgb_channels(data, key, r_out, g_out, b_out)
+            v = new_v
+            changed = True
+
+    # --- 3. Compact RGB numeric row + optional Alpha slider ---
+    for idx in range(3):
         sub_id = (widget_id, 'col', idx)
         slot = _SeqSlot(data, key, idx)
         if interact_prop_number(
-            ui, sub_id, (x, sy, w, row_h), slot, 'val', False, 'slider',
+            ui, sub_id, rgb_rects[idx], slot, 'val', False, 'number',
+            0.0, None, 0.01, 2,
+        ):
+            changed = True
+
+    if alpha_rect is not None:
+        sub_id = (widget_id, 'col', 3)
+        slot = _SeqSlot(data, key, 3)
+        if interact_prop_number(
+            ui, sub_id, alpha_rect, slot, 'val', False, 'slider',
             0.0, 1.0, 0.01, 2,
         ):
             changed = True
@@ -1096,76 +1321,171 @@ def render_prop_color(
     label: str,
     expand: bool = False,
     radii: Radii | None = None,
+    wheel_h: float | None = None,
 ) -> None:
-    """Render a color swatch preview with optional inline RGB/RGBA sliders."""
+    """Render a color swatch or inline HSV wheel + infinite value slider."""
     theme = ui.theme
     seq = prop.get_prop(data, key)
     count = min(4, len(seq))
-    rgba = _rgba_from_floats(seq)
     row_h = float(theme['row_height'])
     border = float(theme['border_width'])
     x, y, w, _ = rect
-    top_rect = (x, y, w, row_h)
-    lbl_rect, ctrl_rect = _split_ctrl_rect(top_rect, label, theme)
 
-    if lbl_rect is not None:
+    if not expand:
+        rgba = _rgba_from_floats(seq)
+        top_rect = (x, y, w, row_h)
+        lbl_rect, ctrl_rect = _split_ctrl_rect(top_rect, label, theme)
+        if lbl_rect is not None:
+            draw_label(
+                ui,
+                (widget_id, 'prop_lbl'),
+                lbl_rect,
+                label,
+                align='right',
+                color=theme['text_muted'],
+            )
+        rad = _default_radii(ui, radii)
+        hovered = ui.hit_test(ctrl_rect, widget_id)
+        ui.cache.bordered_rect(
+            (widget_id, 'swatch'),
+            graphics.to_gl_rect(ctrl_rect, ui.win_height),
+            (rgba[0], rgba[1], rgba[2], 1.0),
+            theme['focus_border'] if hovered else theme['border'],
+            border,
+            ui.layer(graphics.LAYER_WIDGET),
+            parent=ui.current_clip,
+            radii=rad,
+        )
+        if count >= 4:
+            ax, ay, aw, ah = ctrl_rect
+            bar_h = 3.0
+            alpha_w = max(
+                1.0, (aw - 2.0) * max(0.0, min(1.0, float(seq[3]))),
+            )
+            ui.cache.rect(
+                (widget_id, 'alpha'),
+                graphics.to_gl_rect(
+                    (ax + 1.0, ay + ah - bar_h - 1.0, alpha_w, bar_h),
+                    ui.win_height,
+                ),
+                (0.922, 0.922, 0.922, 1.0),
+                ui.layer(graphics.LAYER_WIDGET_FG),
+                parent=ui.current_clip,
+            )
+        return
+
+    hdr_rect, wheel_rect, vbar_rect, rgb_rects, alpha_rect = (
+        _color_picker_rects(
+            rect, count, label, row_h, border, wheel_h=wheel_h,
+        )
+    )
+    h, s, v = _rgb_to_hsv_state(ui, widget_id, seq)
+
+    if hdr_rect is not None:
         draw_label(
             ui,
             (widget_id, 'prop_lbl'),
-            lbl_rect,
+            hdr_rect,
             label,
-            align='right',
+            align='left',
             color=theme['text_muted'],
         )
 
-    rad = _default_radii(ui, radii)
-    hovered = ui.hit_test(ctrl_rect, widget_id)
-    ui.cache.bordered_rect(
-        (widget_id, 'swatch'),
-        graphics.to_gl_rect(ctrl_rect, ui.win_height),
-        (rgba[0], rgba[1], rgba[2], 1.0),
-        theme['focus_border'] if hovered else theme['border'],
-        theme['border_width'],
+    # --- 1. GPU / QPainter HSV Wheel + Reticle ---
+    wx, wy, wd, wh_px = wheel_rect
+    ui.cache.color_wheel(
+        (widget_id, 'wheel'),
+        graphics.to_gl_rect(wheel_rect, ui.win_height),
+        min(1.0, v),
+        theme['border'],
+        border,
         ui.layer(graphics.LAYER_WIDGET),
         parent=ui.current_clip,
-        radii=rad,
     )
-    if count >= 4:
-        ax, ay, aw, ah = ctrl_rect
-        bar_h = 3.0
-        alpha_w = max(1.0, (aw - 2.0) * max(0.0, min(1.0, float(seq[3]))))
+    cx = wx + wd * 0.5
+    cy = wy + wh_px * 0.5
+    inner_r = max(1.0, wd * 0.5 - border - 1.0)
+    angle = h * 2.0 * math.pi
+    dot_x = cx + math.cos(angle) * (s * inner_r)
+    dot_y = cy - math.sin(angle) * (s * inner_r)
+    dot_d = 9.0
+    dot_r = dot_d * 0.5
+    dot_rect = (dot_x - dot_r, dot_y - dot_r, dot_d, dot_d)
+    ui.cache.bordered_rect(
+        (widget_id, 'w_dot'),
+        graphics.to_gl_rect(dot_rect, ui.win_height),
+        (0.98, 0.98, 0.98, 0.95),
+        (0.06, 0.06, 0.06, 0.95),
+        1.5,
+        ui.layer(graphics.LAYER_CONTENT),
+        parent=ui.current_clip,
+        radii=(dot_r, dot_r, dot_r, dot_r),
+    )
+
+    # --- 2. Infinite Relative Value Bar with scrolling ticks ---
+    vx, vy, vw, vh = vbar_rect
+    vbar_id = (widget_id, 'vbar')
+    vbar_hot = ui.hit_test(vbar_rect, widget_id)
+    vbar_drag = ui.drag_state is not None and ui.drag_state['id'] == vbar_id
+    top_v = min(1.0, max(0.0, v))
+    bot_v = min(1.0, max(0.0, v - 1.0))
+    vr = min(3.0, float(theme['corner_radius']))
+    ui.cache.v_gradient_rect(
+        (widget_id, 'vbar_bg'),
+        graphics.to_gl_rect(vbar_rect, ui.win_height),
+        (top_v, top_v, top_v, 1.0),
+        (bot_v, bot_v, bot_v, 1.0),
+        theme['focus_border'] if (vbar_hot or vbar_drag) else theme['border'],
+        border,
+        (vr, vr, vr, vr),
+        ui.layer(graphics.LAYER_WIDGET),
+        parent=ui.current_clip,
+    )
+    tick_step = 10.0
+    tick_phase = (-(v * 100.0)) % tick_step
+    tick_w = max(4.0, vw - 8.0)
+    tick_x = float(round(vx + (vw - tick_w) * 0.5))
+    t_idx = 0
+    ty = vy + 3.0 + tick_phase
+    while ty < vy + vh - 3.0:
+        t_norm = (ty - vy) / max(1.0, vh)
+        lum = top_v * (1.0 - t_norm) + bot_v * t_norm
+        t_col = (0.0, 0.0, 0.0, 0.42) if lum > 0.45 else (1.0, 1.0, 1.0, 0.28)
         ui.cache.rect(
-            (widget_id, 'alpha'),
+            (widget_id, 'vt', t_idx),
             graphics.to_gl_rect(
-                (ax + 1.0, ay + ah - bar_h - 1.0, alpha_w, bar_h),
-                ui.win_height,
+                (tick_x, float(round(ty)), tick_w, 1.0), ui.win_height,
             ),
-            (0.922, 0.922, 0.922, 1.0),
+            t_col,
             ui.layer(graphics.LAYER_WIDGET_FG),
             parent=ui.current_clip,
         )
+        t_idx += 1
+        ty += tick_step
 
-    if not expand:
-        return
-
+    # --- 3. Compact RGB numeric row + optional Alpha slider ---
     r = float(theme['corner_radius'])
-    for idx in range(count):
-        sy = y + row_h + 4.0 + idx * (row_h - border)
+    rad = (r, r, r, r)
+    for idx in range(3):
         sub_id = (widget_id, 'col', idx)
-        ui.store_rect(sub_id, (x, sy, w, row_h))
-        first = idx == 0
-        last = idx == count - 1
-        sub_rad = (
-            r if first else 0.0,
-            r if first else 0.0,
-            r if last else 0.0,
-            r if last else 0.0,
-        )
+        sub_rect = rgb_rects[idx]
+        ui.store_rect(sub_id, sub_rect)
+        sub_rad = _joined_sub_radii(rad, idx, 3)
         slot = _SeqSlot(data, key, idx)
         render_prop_number(
-            ui, sub_id, (x, sy, w, row_h), slot, 'val',
-            _COLOR_CHANNELS[idx], False, 'slider',
-            min_val=0.0, max_val=1.0, precision=2, radii=sub_rad,
+            ui, sub_id, sub_rect, slot, 'val',
+            '', False, 'number',
+            min_val=0.0, max_val=None, precision=2, radii=sub_rad,
+        )
+
+    if alpha_rect is not None:
+        sub_id = (widget_id, 'col', 3)
+        ui.store_rect(sub_id, alpha_rect)
+        slot = _SeqSlot(data, key, 3)
+        render_prop_number(
+            ui, sub_id, alpha_rect, slot, 'val',
+            'a', False, 'slider',
+            min_val=0.0, max_val=1.0, precision=2, radii=rad,
         )
 
 
@@ -1173,29 +1493,23 @@ def build_color_popup(
     popup_layout: Any,
     data: Any,
     key: str,
+    parent_wid: Any = None,
 ) -> None:
-    """Populate a floating color picker popup with RGB/RGBA sliders."""
+    """Populate a floating color picker popup with HSV wheel and V bar."""
     seq = prop.get_prop(data, key)
     count = min(4, len(seq))
     rgba_u8 = graphics.to_rgba_u8(seq)
-    hex_str = f'#{rgba_u8[0]:02X}{rgba_u8[1]:02X}{rgba_u8[2]:02X}'
+    v = max(0.0, float(seq[0]), float(seq[1]), float(seq[2]))
+    hex_str = f'#{rgba_u8[0]:02x}{rgba_u8[1]:02x}{rgba_u8[2]:02x}'
     if count >= 4:
-        hex_str += f'{rgba_u8[3]:02X}'
-
-    popup_layout.label(f'Color  {hex_str}', muted=True, height=18.0)
-    col = popup_layout.column(align=True)
-    for idx in range(count):
-        slot = _SeqSlot(data, key, idx)
-        col.prop(
-            slot,
-            'val',
-            label=_COLOR_CHANNELS[idx],
-            widget='slider',
-            min_val=0.0,
-            max_val=1.0,
-            step=0.01,
-            precision=2,
-        )
+        hex_str += f'{rgba_u8[3]:02x}'
+    hdr = f'{hex_str}  v {v:.2f}' if v > 1.005 else hex_str
+    popup_layout.label(hdr, muted=True, height=18.0)
+    if popup_layout.prop(
+        data, key, label='', widget='color', expand=True, height=144.0,
+    ):
+        if parent_wid is not None:
+            popup_layout.ui.modified_ids.add(parent_wid)
 
 
 def interact_prop_enum(

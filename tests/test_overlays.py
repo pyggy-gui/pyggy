@@ -119,6 +119,78 @@ class TestOverlaysAndScroll(unittest.TestCase):
         self.assertTrue(ctx.on_key_press(key.ESCAPE, 0))
         self.assertIsNone(ctx.open_popup)
 
+    def test_color_wheel_and_infinite_hdr_value_bar(self) -> None:
+        ctx, fake = make_headless_ui(320.0, 320.0)
+        data: dict[str, Any] = {'col': [0.5, 0.5, 0.5]}
+
+        def draw_ui(layout: Any) -> None:
+            layout.prop(
+                data, 'col', label='', widget='color',
+                expand=True, height=120.0,
+            )
+
+        ctx.build(draw_ui)
+        wheel_entry = next(
+            e for e in fake.entries.values() if e['kind'] == 'color_wheel'
+        )
+        vbar_entry = next(
+            e for e in fake.entries.values() if e['kind'] == 'v_gradient_rect'
+        )
+        wx, wgy, wd, wh = wheel_entry['state']['rect']
+        wy_tl = ctx.win_height - wgy - wh
+        vx, vgy, vw, vh = vbar_entry['state']['rect']
+        vy_tl = ctx.win_height - vgy - vh
+
+        # Click right rim of wheel (hue=0 -> red, sat~1) at v=0.5
+        click_at(ctx, draw_ui, wx + wd * 0.9, wy_tl + wh * 0.5)
+        self.assertGreater(data['col'][0], 0.45)
+        self.assertLess(data['col'][1], 0.15)
+        self.assertLess(data['col'][2], 0.15)
+
+        # Drag infinite value bar UP 150px -> HDR value > 1.5
+        v_cx = vx + vw * 0.5
+        v_cy = vy_tl + vh * 0.5
+        ctx.on_mouse_press(v_cx, ctx.win_height - v_cy, mouse.LEFT, 0)
+        ctx.build(draw_ui)
+        ctx.on_mouse_drag(
+            v_cx, ctx.win_height - (v_cy - 150.0), 0.0, 150.0, mouse.LEFT, 0,
+        )
+        ctx.build(draw_ui)
+        self.assertEqual(ctx.cursor, 'size_ns')
+        ctx.on_mouse_release(
+            v_cx, ctx.win_height - (v_cy - 150.0), mouse.LEFT, 0,
+        )
+        ctx.build(draw_ui)
+        self.assertGreater(data['col'][0], 1.5)
+
+        # Drag value down to 0 and back up -> hue/sat preserved (still red)
+        ctx.on_mouse_press(v_cx, ctx.win_height - v_cy, mouse.LEFT, 0)
+        ctx.build(draw_ui)
+        ctx.on_mouse_drag(
+            v_cx, ctx.win_height - (v_cy + 300.0), 0.0, -300.0, mouse.LEFT, 0,
+        )
+        ctx.build(draw_ui)
+        self.assertAlmostEqual(max(data['col']), 0.0, places=3)
+        ctx.on_mouse_drag(
+            v_cx, ctx.win_height - (v_cy + 200.0), 0.0, 100.0, mouse.LEFT, 0,
+        )
+        ctx.build(draw_ui)
+        ctx.on_mouse_release(
+            v_cx, ctx.win_height - (v_cy + 200.0), mouse.LEFT, 0,
+        )
+        ctx.build(draw_ui)
+        self.assertGreater(data['col'][0], 0.8)
+        self.assertLess(data['col'][1], 0.25)
+
+        # Double-click value bar resets value cleanly to 1.0
+        ctx.on_mouse_press(v_cx, ctx.win_height - v_cy, mouse.LEFT, 0)
+        ctx.on_mouse_release(v_cx, ctx.win_height - v_cy, mouse.LEFT, 0)
+        ctx.on_mouse_press(v_cx, ctx.win_height - v_cy, mouse.LEFT, 0)
+        ctx.build(draw_ui)
+        ctx.on_mouse_release(v_cx, ctx.win_height - v_cy, mouse.LEFT, 0)
+        ctx.build(draw_ui)
+        self.assertAlmostEqual(max(data['col']), 1.0, places=2)
+
     def test_list_view_selection_and_context_menu(self) -> None:
         ctx, _ = make_headless_ui(400.0, 400.0)
         data: dict[str, Any] = {

@@ -180,6 +180,73 @@ void main() {
 }
 """
 
+_WHEEL_VERT = """#version 150 core
+in vec2 position;
+in vec2 local_pos;
+in float radius;
+in float val;
+in float alpha_val;
+in vec4 border_color;
+in float border_width;
+
+out vec2 v_local;
+out float v_radius;
+out float v_val;
+out float v_alpha;
+out vec4 v_border_col;
+out float v_border_w;
+
+uniform WindowBlock {
+    mat4 projection;
+    mat4 view;
+} window;
+
+void main() {
+    gl_Position = window.projection * window.view * vec4(position, 0.0, 1.0);
+    v_local = local_pos;
+    v_radius = radius;
+    v_val = val;
+    v_alpha = alpha_val;
+    v_border_col = border_color;
+    v_border_w = border_width;
+}
+"""
+
+_WHEEL_FRAG = """#version 150 core
+in vec2 v_local;
+in float v_radius;
+in float v_val;
+in float v_alpha;
+in vec4 v_border_col;
+in float v_border_w;
+
+out vec4 final_color;
+
+vec3 hsv_to_rgb(float h, float s, float v) {
+    vec3 p = abs(fract(vec3(h) + vec3(1.0, 2.0 / 3.0, 1.0 / 3.0)) * 6.0 - 3.0);
+    return v * mix(vec3(1.0), clamp(p - 1.0, 0.0, 1.0), s);
+}
+
+void main() {
+    float r = length(v_local);
+    float dist = r - v_radius;
+    float outer = 1.0 - smoothstep(-0.75, 0.75, dist);
+    if (outer < 0.01) {
+        discard;
+    }
+    float sat = clamp(r / max(1.0, v_radius - v_border_w), 0.0, 1.0);
+    float hue = fract(atan(v_local.y, v_local.x) / 6.28318530718);
+    vec3 rgb = hsv_to_rgb(hue, sat, v_val);
+    vec4 col = vec4(rgb, v_alpha);
+    if (v_border_w > 0.0) {
+        float inner = 1.0 - smoothstep(-0.6, 0.6, dist + v_border_w);
+        vec4 bcol = vec4(v_border_col.rgb, v_border_col.a * v_alpha);
+        col = mix(bcol, col, inner);
+    }
+    final_color = vec4(col.rgb, col.a * outer);
+}
+"""
+
 _STALE_FRAME_LIMIT = 60
 
 
@@ -391,6 +458,7 @@ class PrimitiveCache:
         self._box_program: shader.ShaderProgram | None = None
         self._chevron_program: shader.ShaderProgram | None = None
         self._poly_program: shader.ShaderProgram | None = None
+        self._wheel_program: shader.ShaderProgram | None = None
 
     def _get_box_program(self) -> shader.ShaderProgram:
         if self._box_program is None:
@@ -415,6 +483,14 @@ class PrimitiveCache:
                 shader.Shader(_POLY_FRAG, 'fragment'),
             )
         return self._poly_program
+
+    def _get_wheel_program(self) -> shader.ShaderProgram:
+        if self._wheel_program is None:
+            self._wheel_program = shader.ShaderProgram(
+                shader.Shader(_WHEEL_VERT, 'vertex'),
+                shader.Shader(_WHEEL_FRAG, 'fragment'),
+            )
+        return self._wheel_program
 
     def get_group(
         self,
@@ -457,6 +533,8 @@ class PrimitiveCache:
                 prog = self._get_box_program()
             elif kind == 'poly':
                 prog = self._get_poly_program()
+            elif kind == 'wheel':
+                prog = self._get_wheel_program()
             else:
                 prog = self._get_chevron_program()
             group = _ShaderGroup(prog, order=order, parent=parent)
@@ -483,7 +561,9 @@ class PrimitiveCache:
                     obj['vis_group'].visible = False
                     obj['layout'].visible = False
                     obj['caret'].visible = False
-                elif kind in ('rounded_box', 'chevron', 'polyline'):
+                elif kind in (
+                    'rounded_box', 'chevron', 'polyline', 'color_wheel',
+                ):
                     obj.position[:] = (0.0,) * len(obj.position)
                 else:
                     obj.visible = False
@@ -626,6 +706,165 @@ class PrimitiveCache:
         if entry['color'] != color_u8:
             vlist.fill_color[:] = color_u8 * 4
             entry['color'] = color_u8
+        if entry['border_color'] != border_u8:
+            vlist.border_color[:] = border_u8 * 4
+            entry['border_color'] = border_u8
+        if entry['border'] != border:
+            vlist.border_width[:] = (border,) * 4
+            entry['border'] = border
+        return vlist
+
+    def v_gradient_rect(
+        self,
+        key: Any,
+        gl_rect: Rect,
+        top_color: Color,
+        bottom_color: Color,
+        border_color: Color,
+        border: float,
+        radii: Radii,
+        order: int,
+        parent: graphics.Group | None = None,
+    ) -> Any:
+        """Create or dirty-update a vertical gradient SDF rounded box."""
+        self.used_keys.add(key)
+        top_u8 = to_rgba_u8(top_color, self.alpha_scale)
+        bot_u8 = to_rgba_u8(bottom_color, self.alpha_scale)
+        border_u8 = to_rgba_u8(border_color, self.alpha_scale)
+        grad_u8 = bot_u8 * 2 + top_u8 * 2
+        group = self._get_shader_group('box', order, parent)
+        entry = self.entries.get(key)
+        _, _, w, h = gl_rect
+
+        if entry is not None and entry['group'] is not group:
+            entry['obj'].delete()
+            entry = None
+
+        if entry is None:
+            pos, loc, hs = _quad_positions(gl_rect)
+            rad = _pack_radii(radii, w, h)
+            vlist = group.program.vertex_list_indexed(
+                4,
+                gl.GL_TRIANGLES,
+                (0, 1, 2, 0, 2, 3),
+                self.batch,
+                group,
+                position=('f', pos),
+                local_pos=('f', loc),
+                half_size=('f', hs),
+                radii=('f', rad),
+                fill_color=('Bn', grad_u8),
+                border_color=('Bn', border_u8 * 4),
+                border_width=('f', (border,) * 4),
+            )
+            self.entries[key] = {
+                'kind': 'rounded_box',
+                'obj': vlist,
+                'visible': True,
+                'rect': gl_rect,
+                'color': grad_u8,
+                'border_color': border_u8,
+                'border': border,
+                'radii': radii,
+                'group': group,
+            }
+            return vlist
+
+        vlist = entry['obj']
+        was_hidden = not entry['visible']
+        if was_hidden:
+            entry['visible'] = True
+        if was_hidden or entry['rect'] != gl_rect:
+            pos, loc, hs = _quad_positions(gl_rect)
+            vlist.position[:] = pos
+            vlist.local_pos[:] = loc
+            vlist.half_size[:] = hs
+            if entry['rect'][2:] != gl_rect[2:]:
+                vlist.radii[:] = _pack_radii(radii, w, h)
+            entry['rect'] = gl_rect
+        if entry['radii'] != radii:
+            vlist.radii[:] = _pack_radii(radii, w, h)
+            entry['radii'] = radii
+        if entry['color'] != grad_u8:
+            vlist.fill_color[:] = grad_u8
+            entry['color'] = grad_u8
+        if entry['border_color'] != border_u8:
+            vlist.border_color[:] = border_u8 * 4
+            entry['border_color'] = border_u8
+        if entry['border'] != border:
+            vlist.border_width[:] = (border,) * 4
+            entry['border'] = border
+        return vlist
+
+    def color_wheel(
+        self,
+        key: Any,
+        gl_rect: Rect,
+        value: float,
+        border_color: Color,
+        border: float,
+        order: int,
+        parent: graphics.Group | None = None,
+    ) -> Any:
+        """Create or dirty-update a GPU-shaded anti-aliased HSV wheel."""
+        self.used_keys.add(key)
+        gx, gy, w, h = gl_rect
+        rad = max(1.0, min(w, h) * 0.5)
+        disp_v = max(0.0, min(1.0, float(value)))
+        alpha = max(0.0, min(1.0, float(self.alpha_scale)))
+        border_u8 = to_rgba_u8(border_color, 1.0)
+        group = self._get_shader_group('wheel', order, parent)
+        entry = self.entries.get(key)
+
+        if entry is not None and entry['group'] is not group:
+            entry['obj'].delete()
+            entry = None
+
+        if entry is None:
+            pos, loc, _ = _quad_positions(gl_rect)
+            vlist = group.program.vertex_list_indexed(
+                4,
+                gl.GL_TRIANGLES,
+                (0, 1, 2, 0, 2, 3),
+                self.batch,
+                group,
+                position=('f', pos),
+                local_pos=('f', loc),
+                radius=('f', (rad,) * 4),
+                val=('f', (disp_v,) * 4),
+                alpha_val=('f', (alpha,) * 4),
+                border_color=('Bn', border_u8 * 4),
+                border_width=('f', (border,) * 4),
+            )
+            self.entries[key] = {
+                'kind': 'color_wheel',
+                'obj': vlist,
+                'visible': True,
+                'rect': gl_rect,
+                'val': disp_v,
+                'alpha': alpha,
+                'border_color': border_u8,
+                'border': border,
+                'group': group,
+            }
+            return vlist
+
+        vlist = entry['obj']
+        was_hidden = not entry['visible']
+        if was_hidden:
+            entry['visible'] = True
+        if was_hidden or entry['rect'] != gl_rect:
+            pos, loc, _ = _quad_positions(gl_rect)
+            vlist.position[:] = pos
+            vlist.local_pos[:] = loc
+            vlist.radius[:] = (rad,) * 4
+            entry['rect'] = gl_rect
+        if entry['val'] != disp_v:
+            vlist.val[:] = (disp_v,) * 4
+            entry['val'] = disp_v
+        if entry['alpha'] != alpha:
+            vlist.alpha_val[:] = (alpha,) * 4
+            entry['alpha'] = alpha
         if entry['border_color'] != border_u8:
             vlist.border_color[:] = border_u8 * 4
             entry['border_color'] = border_u8

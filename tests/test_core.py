@@ -278,6 +278,48 @@ class FakeCache:
             'parent': parent,
         })
 
+    def v_gradient_rect(
+        self,
+        key_id: Any,
+        gl_rect: Any,
+        top_color: Any,
+        bottom_color: Any,
+        border_color: Any,
+        border: float,
+        radii: Any,
+        order: int,
+        parent: Any = None,
+    ) -> Any:
+        return self._upsert('v_gradient_rect', key_id, {
+            'rect': gl_rect,
+            'top_color': top_color,
+            'bottom_color': bottom_color,
+            'border_color': border_color,
+            'border': border,
+            'radii': radii,
+            'order': order,
+            'parent': parent,
+        })
+
+    def color_wheel(
+        self,
+        key_id: Any,
+        gl_rect: Any,
+        value: float,
+        border_color: Any,
+        border: float,
+        order: int,
+        parent: Any = None,
+    ) -> Any:
+        return self._upsert('color_wheel', key_id, {
+            'rect': gl_rect,
+            'value': value,
+            'border_color': border_color,
+            'border': border,
+            'order': order,
+            'parent': parent,
+        })
+
     def line(
         self,
         key_id: Any,

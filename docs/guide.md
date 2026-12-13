@@ -360,16 +360,19 @@ app_data['pos'] = [1.0, 2.5, 0.0]
 layout.prop(app_data, 'pos', label='Position', step=0.1, precision=2)
 ```
 
-### `color` - RGB / RGBA float colors (`0.0` to `1.0`)
+### `color` - RGB / RGBA float colors (HSV wheel + infinite HDR value bar)
 
 ```python
 app_data['tint'] = [0.9, 0.5, 0.6, 1.0]
 
-# Compact color swatch that opens a floating RGBA slider popup on click
-layout.prop(app_data, 'tint', label='Tint', widget='color')
+# Compact color swatch that opens a floating HSV color wheel popup on click
+layout.prop(app_data, 'tint', label='tint', widget='color')
 
-# Inline RGB/RGBA sliders directly inside the panel
-layout.prop(app_data, 'tint', label='Tint', widget='color', expand=True)
+# Inline HSV color wheel + infinite vertical HDR value bar + RGB/(A) fields
+# (drag value bar up/down freely, Shift for fine control, double-click resets to 1.0)
+layout.prop(
+    app_data, 'tint', label='tint', widget='color', expand=True, height=132,
+)
 ```
 
 ### Binding to plain Python objects

@@ -2078,9 +2078,8 @@ class Layout:
 
         if kind == 'color':
             count = min(4, len(value))
-            border = float(self.ui.theme['border_width'])
             col_h = (
-                row_h + 4.0 + count * (row_h - border) + border
+                widgets.color_expanded_height(count, lbl, row_h, height)
                 if expand
                 else row_h
             )
@@ -2089,6 +2088,7 @@ class Layout:
                     target,
                     lambda: widgets.interact_prop_color(
                         self.ui, wid, prev_rect, data, key, lbl, expand,
+                        wheel_h=height,
                     ),
                 )
                 if is_en
@@ -2100,17 +2100,17 @@ class Layout:
                 col_h,
                 lambda rect, rad: widgets.render_prop_color(
                     self.ui, wid, rect, data, key, lbl,
-                    expand=expand, radii=rad,
+                    expand=expand, radii=rad, wheel_h=height,
                 ),
                 enabled=is_en,
             )
             if not expand and is_en:
-                pop = self.popup((wid, 'color_pop'), width=210.0)
+                pop = self.popup((wid, 'color_pop'), width=220.0)
                 if pop:
-                    widgets.build_color_popup(pop, data, key)
+                    widgets.build_color_popup(pop, data, key, parent_wid=wid)
             elif not expand and self.ui.is_popup_open((wid, 'color_pop')):
                 self.ui.close_popup()
-            return changed
+            return changed or self.ui.was_modified(wid)
 
         if kind == 'enum':
             changed = (
