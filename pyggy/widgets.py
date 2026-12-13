@@ -248,6 +248,7 @@ def render_button(
     text: str,
     active: bool = False,
     radii: Radii | None = None,
+    focused: bool = False,
 ) -> None:
     """Render a push or toggle button."""
     theme = ui.theme
@@ -264,12 +265,15 @@ def render_button(
         bg = theme["widget_bg"]
         fg = theme["text"]
 
-    order = ui.layer(graphics.LAYER_WIDGET + (1 if (pressed or active) else 0))
+    order = ui.layer(
+        graphics.LAYER_WIDGET
+        + (2 if focused else (1 if (pressed or active) else 0)),
+    )
     ui.cache.bordered_rect(
         (widget_id, "bg"),
         graphics.to_gl_rect(rect, ui.win_height),
         bg,
-        theme["border"],
+        theme["focus_border"] if focused else theme["border"],
         theme["border_width"],
         order,
         parent=ui.current_clip,
@@ -328,7 +332,14 @@ def interact_prop_bool(
     data: Any,
     key: str,
 ) -> bool:
-    """Toggle a boolean property if clicked."""
+    """Toggle a boolean property on click or focused Space/Enter."""
+    if ui.focused_id == widget_id and not ui.disabled and (
+        ui.consume_key(graphics.KEY_SPACE)
+        or ui.consume_key(graphics.KEY_ENTER)
+    ):
+        prop.set_prop(data, key, not bool(prop.get_prop(data, key)))
+        ui.mark_modified(widget_id)
+        return True
     if interact_click(ui, widget_id, rect):
         prop.set_prop(data, key, not bool(prop.get_prop(data, key)))
         return True
@@ -346,9 +357,19 @@ def render_prop_bool(
     radii: Radii | None = None,
 ) -> None:
     """Render a boolean property as a toggle button or checkbox."""
+    if ui.focused_id == widget_id and ui.disabled:
+        ui.clear_focus(commit=False)
+    if not ui.disabled:
+        ui.register_focusable(
+            widget_id, lambda: ui.focus_widget(widget_id),
+        )
+    focused = ui.focused_id == widget_id
     value = bool(prop.get_prop(data, key))
     if widget != "checkbox":
-        render_button(ui, widget_id, rect, label, active=value, radii=radii)
+        render_button(
+            ui, widget_id, rect, label, active=value,
+            radii=radii, focused=focused,
+        )
         return
 
     theme = ui.theme
@@ -365,9 +386,9 @@ def render_prop_bool(
         (widget_id, "cb_bg"),
         graphics.to_gl_rect(box_rect, ui.win_height),
         bg,
-        theme["border"],
+        theme["focus_border"] if focused else theme["border"],
         theme["border_width"],
-        ui.layer(graphics.LAYER_WIDGET),
+        ui.layer(graphics.LAYER_WIDGET + (2 if focused else 0)),
         parent=ui.current_clip,
         radii=(cb_r, cb_r, cb_r, cb_r),
     )
@@ -466,6 +487,20 @@ def _render_text_box(
         caret.visible = False
         if doc.text != current_text or ui.force_sync:
             doc.text = current_text
+
+    if not ui.disabled:
+        ui.register_focusable(
+            widget_id,
+            lambda: ui.focus_text_editor(
+                widget_id,
+                bundle,
+                ctrl_rect,
+                on_change=lambda val: prop.set_prop(data, key, val),
+                on_commit=None,
+                multiline=multiline,
+                select_all=not multiline,
+            ),
+        )
 
     if hovered and ui.mouse_pressed:
         ui.focus_text_editor(
@@ -680,6 +715,17 @@ def render_prop_number(
     if ui.focused_id == widget_id and ui.disabled:
         ui.clear_focus(commit=True)
 
+    raw_val = prop.get_prop(data, key)
+    value = int(round(raw_val)) if is_int else float(raw_val)
+    if not ui.disabled:
+        ui.register_focusable(
+            widget_id,
+            lambda: _enter_number_edit(
+                ui, widget_id, rect, data, key, value, is_int,
+                min_val, max_val, precision,
+            ),
+        )
+
     if ui.focused_id == widget_id:
         if ui.hit_test(rect, widget_id):
             ui.set_cursor("text")
@@ -688,8 +734,6 @@ def render_prop_number(
         )
         return
 
-    raw_val = prop.get_prop(data, key)
-    value = int(round(raw_val)) if is_int else float(raw_val)
     hovered = ui.hit_test(rect, widget_id)
     is_dragging = ui.active_id == widget_id
     if hovered or is_dragging:
@@ -1166,11 +1210,53 @@ def interact_prop_enum(
     items: list[Any] | tuple[Any, ...] | None,
     expand: bool = False,
 ) -> bool:
-    """Process radio or dropdown clicks for an enum property."""
+    """Process radio or dropdown clicks and keyboard focus for an enum."""
     norm = normalize_items(items)
     if not norm or rect is None:
         return ui.was_modified(widget_id)
     _, ctrl_rect = _split_ctrl_rect(rect, label, ui.theme)
+
+    if ui.focused_id == widget_id and not ui.disabled:
+        current = prop.get_prop(data, key)
+        values = [val for val, _ in norm]
+        cur_idx = values.index(current) if current in values else 0
+        if ui.consume_key(graphics.KEY_LEFT) or ui.consume_key(
+            graphics.KEY_UP,
+        ):
+            nxt = values[(cur_idx - 1) % len(values)]
+            if nxt != current:
+                prop.set_prop(data, key, nxt)
+                ui.mark_modified(widget_id)
+                return True
+        elif ui.consume_key(graphics.KEY_RIGHT) or ui.consume_key(
+            graphics.KEY_DOWN,
+        ):
+            nxt = values[(cur_idx + 1) % len(values)]
+            if nxt != current:
+                prop.set_prop(data, key, nxt)
+                ui.mark_modified(widget_id)
+                return True
+        elif not expand and (
+            ui.consume_key(graphics.KEY_SPACE)
+            or ui.consume_key(graphics.KEY_ENTER)
+        ):
+            is_open_kb = (
+                ui.open_menu is not None
+                and ui.open_menu["kind"] == "dropdown"
+                and ui.open_menu["id"] == widget_id
+            )
+            if is_open_kb:
+                ui.close_menu()
+            else:
+                ui.open_menu = {
+                    "id": widget_id,
+                    "kind": "dropdown",
+                    "rect": ctrl_rect,
+                    "data": data,
+                    "key": key,
+                    "items": norm,
+                }
+            ui.request_redraw()
 
     if expand:
         current = prop.get_prop(data, key)
@@ -1219,6 +1305,12 @@ def render_prop_enum(
     norm = normalize_items(items)
     if not norm:
         return
+    if ui.focused_id == widget_id and ui.disabled:
+        ui.clear_focus(commit=False)
+    if not ui.disabled:
+        ui.register_focusable(
+            widget_id, lambda: ui.focus_widget(widget_id),
+        )
     lbl_rect, ctrl_rect = _split_ctrl_rect(rect, label, ui.theme)
     if lbl_rect is not None:
         draw_label(
@@ -1262,6 +1354,17 @@ def _render_enum_radio(
             active=(current == item_val),
             radii=_joined_sub_radii(radii, idx, count),
         )
+    if ui.focused_id == widget_id:
+        ui.cache.bordered_rect(
+            (widget_id, "rad_focus"),
+            graphics.to_gl_rect(rect, ui.win_height),
+            (0, 0, 0, 0),
+            ui.theme["focus_border"],
+            ui.theme["border_width"],
+            ui.layer(graphics.LAYER_WIDGET + 2),
+            parent=ui.current_clip,
+            radii=radii,
+        )
 
 
 def _render_enum_dropdown(
@@ -1285,6 +1388,7 @@ def _render_enum_dropdown(
         ui.open_menu["rect"] = rect
         ui.open_menu["items"] = items
 
+    focused = ui.focused_id == widget_id
     bg = theme["accent"] if is_open else (
         theme["widget_hot"] if hovered else theme["widget_bg"]
     )
@@ -1293,9 +1397,9 @@ def _render_enum_dropdown(
         (widget_id, "dd_bg"),
         graphics.to_gl_rect(rect, ui.win_height),
         bg,
-        theme["focus_border"] if is_open else theme["border"],
+        theme["focus_border"] if (is_open or focused) else theme["border"],
         theme["border_width"],
-        ui.layer(graphics.LAYER_WIDGET + (1 if is_open else 0)),
+        ui.layer(graphics.LAYER_WIDGET + (2 if (is_open or focused) else 0)),
         parent=ui.current_clip,
         radii=radii,
     )

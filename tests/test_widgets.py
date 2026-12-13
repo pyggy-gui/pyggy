@@ -614,6 +614,136 @@ class TestNavigationAndWidgets(unittest.TestCase):
         ]
         self.assertEqual(vis_ph, ["Type notes..."])
 
+    def test_tab_focus_cycling_and_shortcuts(self) -> None:
+        from pyggy import common
+
+        ctx, _ = make_headless_ui(420.0, 300.0)
+        data: dict[str, Any] = {
+            "first": "A",
+            "locked": "Skip",
+            "count": 10,
+        }
+        events: list[str] = []
+
+        def draw_ui(layout: Any) -> None:
+            layout.prop(data, "first", label="First")
+            layout.prop(data, "locked", label="Locked", enabled=False)
+            layout.prop(data, "count", label="Count")
+            if layout.shortcut("ctrl+s"):
+                events.append("save")
+            if layout.shortcut("delete"):
+                events.append("delete")
+            col = layout.column(enabled=False)
+            if col.shortcut("ctrl+d"):
+                events.append("disabled")
+
+        ctx.build(draw_ui)
+        first_id = next(
+            k for k in ctx.rects if isinstance(k, tuple) and "first" in k
+        )
+        count_id = next(
+            k for k in ctx.rects if isinstance(k, tuple) and "count" in k
+        )
+
+        # Plain Delete fires when not typing
+        ctx.on_key_press(common.KEY_DELETE, 0)
+        ctx.build(draw_ui)
+        self.assertEqual(events, ["delete"])
+
+        # Disabled container suppresses shortcuts
+        ctx.on_key_press(ord("d"), common.MOD_ACCEL)
+        ctx.build(draw_ui)
+        self.assertEqual(events, ["delete"])
+
+        # Tab focuses first enabled field, skips disabled field, hits count
+        self.assertTrue(ctx.on_key_press(common.KEY_TAB, 0))
+        ctx.build(draw_ui)
+        self.assertEqual(ctx.focused_id, first_id)
+
+        # Plain Delete is ignored while typing, but Ctrl+S still fires
+        ctx.on_key_press(common.KEY_DELETE, 0)
+        ctx.on_key_press(ord("s"), common.MOD_ACCEL)
+        ctx.build(draw_ui)
+        self.assertEqual(events, ["delete", "save"])
+
+        # Next Tab jumps over disabled 'locked' directly to numeric 'count'
+        self.assertTrue(ctx.on_key_press(common.KEY_TAB, 0))
+        ctx.build(draw_ui)
+        self.assertEqual(ctx.focused_id, count_id)
+        ctx.on_text("42")
+        # Shift+Tab (including X11 ISO_Left_Tab 0xFE20) commits and goes back
+        self.assertTrue(
+            ctx.on_key_press(common.KEY_ISO_LEFT_TAB, common.MOD_SHIFT),
+        )
+        ctx.build(draw_ui)
+        self.assertEqual(data["count"], 42)
+        self.assertEqual(ctx.focused_id, first_id)
+
+    def test_enum_tab_focus_arrows_and_dropdown_space(self) -> None:
+        from pyggy import common
+
+        ctx, _ = make_headless_ui(420.0, 260.0)
+        data = {"radio": "EXR", "drop": "A"}
+
+        def draw_ui(layout: Any) -> None:
+            layout.prop(
+                data, "radio", widget="enum",
+                items=["EXR", "PNG", "MP4"], expand=True,
+            )
+            layout.prop(
+                data, "drop", widget="enum", items=["A", "B", "C"],
+            )
+
+        ctx.build(draw_ui)
+        radio_id = next(
+            k for k in ctx.rects if isinstance(k, tuple) and "radio" in k
+        )
+        drop_id = next(
+            k for k in ctx.rects if isinstance(k, tuple) and "drop" in k
+        )
+
+        # Tab focuses radio enum; Right arrow moves EXR -> PNG
+        ctx.on_key_press(common.KEY_TAB, 0)
+        ctx.build(draw_ui)
+        self.assertEqual(ctx.focused_id, radio_id)
+        ctx.on_key_press(common.KEY_RIGHT, 0)
+        ctx.build(draw_ui)
+        self.assertEqual(data["radio"], "PNG")
+
+        # Next Tab focuses dropdown enum; Left wraps A -> C, Space opens menu
+        ctx.on_key_press(common.KEY_TAB, 0)
+        ctx.build(draw_ui)
+        self.assertEqual(ctx.focused_id, drop_id)
+        ctx.on_key_press(common.KEY_LEFT, 0)
+        ctx.build(draw_ui)
+        self.assertEqual(data["drop"], "C")
+
+        ctx.on_key_press(common.KEY_SPACE, 0)
+        ctx.build(draw_ui)
+        self.assertIsNotNone(ctx.open_menu)
+        self.assertEqual(ctx.open_menu["id"], drop_id)
+
+    def test_checkbox_tab_focus_and_space_toggle(self) -> None:
+        from pyggy import common
+
+        ctx, _ = make_headless_ui(400.0, 200.0)
+        data = {"checked": False}
+
+        def draw_ui(layout: Any) -> None:
+            layout.prop(data, "checked", label="Active", widget="checkbox")
+
+        ctx.build(draw_ui)
+        cb_id = next(
+            k for k in ctx.rects if isinstance(k, tuple) and "checked" in k
+        )
+        ctx.on_key_press(common.KEY_TAB, 0)
+        ctx.build(draw_ui)
+        self.assertEqual(ctx.focused_id, cb_id)
+
+        ctx.on_key_press(common.KEY_SPACE, 0)
+        ctx.build(draw_ui)
+        self.assertTrue(data["checked"])
+
 
 if __name__ == "__main__":
     unittest.main()

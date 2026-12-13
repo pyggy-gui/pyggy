@@ -391,12 +391,17 @@ layout.tabs(app_data, "mode", modes)  # tabs
 layout.label("Section Title", align="left")  # align: "left" | "center" | "right"
 layout.label("Helper caption", muted=True)
 
-if layout.button("Render"):
+if layout.button("Render") or layout.shortcut("ctrl+r"):
     start_render()
+
+if layout.shortcut("delete"):  # ignored automatically while typing
+    delete_selected()
 
 layout.progress_bar(0.65)  # displays "65%"
 layout.progress_bar(0.65, text="13 / 20 frames")  # custom caption
 ```
+
+`Tab` and `Shift+Tab` automatically cycle focus across all enabled text, numeric, `bool` (checkbox/toggle), and `enum` fields (use `Space`/`Enter` to toggle a checkbox or open a dropdown, `←`/`→` or `↑`/`↓` to switch enum values, and `Esc` to cancel; disabled widgets and collapsed panels are skipped). `layout.shortcut(combo, when_typing=None, enabled=True)` supports modifiers (`ctrl`/`cmd`, `shift`, `alt`) and keys (`a`–`z`, `0`–`9`, `f1`–`f12`, `space`, `enter`, `delete`, `backspace`, `escape`, `left`/`right`/`up`/`down`, `home`, `end`, `pageup`, `pagedown`) identically in Pyglet and `pyggy.qt`.
 
 ### `image`
 

@@ -1617,6 +1617,23 @@ class Layout:
             "weight": max(0.01, float(weight)),
         })
 
+    def shortcut(
+        self,
+        combo: str,
+        when_typing: bool | None = None,
+        enabled: bool = True,
+    ) -> bool:
+        """Return True on the frame the keyboard shortcut combo is pressed.
+
+        Examples: ``layout.shortcut("ctrl+s")``, ``layout.shortcut("delete")``.
+        Plain keys (without Ctrl/Cmd) are automatically ignored while typing in
+        a text field unless ``when_typing=True``.
+        """
+        target = self._target()
+        if target._suppressed or not self._is_enabled(target, enabled):
+            return False
+        return self.ui.consume_shortcut(combo, when_typing=when_typing)
+
     def separator(
         self,
         height: float | None = None,

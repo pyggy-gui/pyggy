@@ -93,7 +93,7 @@ pyggy.run(
 
 ### Display, Lists, Overlays & Canvas
 
-- `label(text, align="left", muted=False)`, `button(text)`, `progress_bar(value)`
+- `label(text, align="left", muted=False)`, `button(text)`, `progress_bar(value)`, `shortcut("ctrl+s")` (plus automatic `Tab` / `Shift+Tab` field navigation)
 - `image(source, height=150, fit="contain"|"cover"|"stretch")` (file path or `pyglet.image` texture)
 - `list_view(items, data, active_index_key, height=140)`
 - `tree_view(nodes, data, active_id_key, height=180)` (collapsible Outliner on nested dicts)

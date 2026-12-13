@@ -99,7 +99,10 @@ def main() -> None:
         if bar.button("Cancel") and app_ref["app"] is not None:
             app_ref["app"].close()
         can_export = bool(str(app_data["output_path"]).strip())
-        if bar.button("Export", enabled=can_export):
+        if (
+            bar.button("Export", enabled=can_export)
+            or layout.shortcut("ctrl+s", enabled=can_export)
+        ):
             ui_state["status"] = (
                 f"Exported {app_data['format']} "
                 f"({app_data['frame_start']}-{app_data['frame_end']})"
@@ -107,6 +110,8 @@ def main() -> None:
             print("Export:", app_data)
         if not can_export:
             bar.tooltip("Enter an output path first")
+        else:
+            bar.tooltip("Export (Ctrl+S) — press Tab to move between fields")
 
     app = pyggy.App(
         draw_ui,

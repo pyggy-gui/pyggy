@@ -142,6 +142,9 @@ class UiContext:
         self.rect_clips: dict[Any, Rect | None] = {}
         self._next_rects: dict[Any, Rect] = {}
         self._next_rect_clips: dict[Any, Rect | None] = {}
+        self._focusables: list[tuple[Any, Callable[[], None], bool]] = []
+        self._next_focusables: list[tuple[Any, Callable[[], None], bool]] = []
+        self.pressed_keys: list[tuple[int, int]] = []
         self.scroll_states: dict[Any, list[float]] = {}
         self.scroll_drag: dict[str, Any] | None = None
         self.split_states: dict[Any, list[float]] = {}
@@ -519,6 +522,67 @@ class UiContext:
             return
         self.request_redraw()
 
+    def register_focusable(
+        self,
+        widget_id: Any,
+        activate_fn: Callable[[], None],
+    ) -> None:
+        """Register an enabled focusable field in Tab navigation order."""
+        self._next_focusables.append((widget_id, activate_fn, self.in_overlay))
+
+    def focus_widget(self, widget_id: Any) -> None:
+        """Assign keyboard focus to a non-text widget (e.g. enum)."""
+        if self.focused_editor is not None:
+            self.clear_focus(commit=True)
+        self.focused_id = widget_id
+        self.focused_editor = None
+        self.request_redraw()
+
+    def consume_key(self, symbol: int, mods: int = 0) -> bool:
+        """Return True and consume (symbol, mods) from pressed_keys."""
+        for idx, (p_sym, p_mods) in enumerate(self.pressed_keys):
+            if p_sym == symbol and p_mods == mods:
+                self.pressed_keys.pop(idx)
+                return True
+        return False
+
+    def consume_shortcut(
+        self,
+        combo: str,
+        when_typing: bool | None = None,
+    ) -> bool:
+        """Return True and consume combo if pressed on this frame."""
+        if not self.pressed_keys:
+            return False
+        sym, req_mods = common.parse_shortcut(combo)
+        allow_typing = (
+            bool(req_mods & common.MOD_ACCEL)
+            if when_typing is None
+            else bool(when_typing)
+        )
+        if self.focused_editor is not None and not allow_typing:
+            return False
+        return self.consume_key(sym, req_mods)
+
+    def _cycle_focus(self, backward: bool = False) -> bool:
+        """Move focus to the next or previous enabled editable field."""
+        if self.open_popup is not None:
+            pool = [item for item in self._focusables if item[2]]
+        else:
+            pool = [item for item in self._focusables if not item[2]]
+        if not pool:
+            return False
+        ids = [item[0] for item in pool]
+        if self.focused_id in ids:
+            cur_idx = ids.index(self.focused_id)
+            nxt_idx = (cur_idx + (-1 if backward else 1)) % len(pool)
+            self.clear_focus(commit=True)
+        else:
+            nxt_idx = len(pool) - 1 if backward else 0
+        pool[nxt_idx][1]()
+        self.request_redraw()
+        return True
+
     def register_focused_editor(
         self,
         widget_id: Any,
@@ -596,6 +660,7 @@ class UiContext:
         self._frame_tooltip = None
         self._next_rects = {}
         self._next_rect_clips = {}
+        self._next_focusables = []
         self.layer_offset = 0
         self.in_overlay = False
         self.disabled = False
@@ -617,6 +682,7 @@ class UiContext:
         self.cache.end_frame()
         self.rects = self._next_rects
         self.rect_clips = self._next_rect_clips
+        self._focusables = self._next_focusables
 
         if self.cursor != self._applied_cursor:
             self._applied_cursor = self.cursor
@@ -644,6 +710,7 @@ class UiContext:
         self.right_pressed = False
         self.scroll_dx = 0.0
         self.scroll_dy = 0.0
+        self.pressed_keys.clear()
         self.force_sync = False
         self.modified_ids.clear()
 
@@ -746,6 +813,8 @@ class UiContext:
                 self.request_redraw()
                 return
             self.clear_focus(commit=True)
+        elif self.focused_id is not None:
+            self.focused_id = None
 
         self.mouse_down = True
         self.mouse_pressed = True
@@ -829,7 +898,7 @@ class UiContext:
         self.request_redraw()
 
     def on_key_press(self, symbol: int, modifiers: int) -> bool:
-        """Handle shortcut keys, focus exit, and clipboard operations."""
+        """Handle shortcut keys, Tab cycling, focus exit, and clipboard."""
         self.shift_down = bool(modifiers & common.MOD_SHIFT)
         self.alt_down = bool(modifiers & common.MOD_ALT)
         if symbol == common.KEY_ESCAPE:
@@ -839,57 +908,81 @@ class UiContext:
             if self.open_popup is not None:
                 self.close_popup()
                 return True
-            if self.focused_editor is not None:
+            if self.focused_id is not None:
                 self.clear_focus(commit=False)
                 return True
-            return False
-
-        editor = self.focused_editor
-        if editor is None:
+            self.pressed_keys.append(
+                (symbol, modifiers & common.MOD_SHORTCUT_MASK),
+            )
+            self.request_redraw()
             return False
 
         if (
-            symbol in (common.KEY_RETURN, common.KEY_ENTER)
-            and not editor["multiline"]
+            symbol in (common.KEY_TAB, common.KEY_ISO_LEFT_TAB)
+            and self.open_menu is None
         ):
-            self.clear_focus(commit=True)
-            return True
+            backward = (
+                symbol == common.KEY_ISO_LEFT_TAB
+                or bool(modifiers & common.MOD_SHIFT)
+            )
+            if self._cycle_focus(backward=backward):
+                return True
 
+        editor = self.focused_editor
         ctrl = bool(modifiers & common.MOD_ACCEL)
-        if not ctrl:
-            return False
+        if editor is not None:
+            if (
+                symbol in (common.KEY_RETURN, common.KEY_ENTER)
+                and not editor["multiline"]
+            ):
+                self.clear_focus(commit=True)
+                return True
 
-        bundle = editor["bundle"]
-        caret = bundle["caret"]
-        if symbol == common.KEY_A:
-            caret.select_all()
+            if ctrl:
+                bundle = editor["bundle"]
+                caret = bundle["caret"]
+                if symbol == common.KEY_A:
+                    caret.select_all()
+                    self.request_redraw()
+                    return True
+                if symbol == common.KEY_C:
+                    selected = self._get_selected_text(bundle)
+                    if selected:
+                        self._clipboard_set(selected)
+                    return True
+                if symbol == common.KEY_X:
+                    selected = self._get_selected_text(bundle)
+                    if selected:
+                        self._clipboard_set(selected)
+                        self._delete_selection(bundle)
+                        self._sync_editor_change()
+                        self.request_redraw()
+                    return True
+                if symbol == common.KEY_V:
+                    pasted = self._clipboard_get()
+                    if not editor["multiline"]:
+                        pasted = pasted.replace("\r", " ").replace("\n", " ")
+                    if pasted:
+                        self._delete_selection(bundle)
+                        pos = caret.position
+                        bundle["doc"].insert_text(pos, pasted)
+                        caret.position = pos + len(pasted)
+                        self._sync_editor_change()
+                        self.request_redraw()
+                    return True
+
+        bare_mods = (
+            common.KEY_LSHIFT,
+            common.KEY_RSHIFT,
+            common.KEY_LALT,
+            common.KEY_RALT,
+            common.KEY_LCTRL,
+        )
+        if symbol not in bare_mods:
+            self.pressed_keys.append(
+                (symbol, modifiers & common.MOD_SHORTCUT_MASK),
+            )
             self.request_redraw()
-            return True
-        if symbol == common.KEY_C:
-            selected = self._get_selected_text(bundle)
-            if selected:
-                self._clipboard_set(selected)
-            return True
-        if symbol == common.KEY_X:
-            selected = self._get_selected_text(bundle)
-            if selected:
-                self._clipboard_set(selected)
-                self._delete_selection(bundle)
-                self._sync_editor_change()
-                self.request_redraw()
-            return True
-        if symbol == common.KEY_V:
-            pasted = self._clipboard_get()
-            if not editor["multiline"]:
-                pasted = pasted.replace("\r", " ").replace("\n", " ")
-            if pasted:
-                self._delete_selection(bundle)
-                pos = caret.position
-                bundle["doc"].insert_text(pos, pasted)
-                caret.position = pos + len(pasted)
-                self._sync_editor_change()
-                self.request_redraw()
-            return True
         return False
 
     def on_key_release(self, _symbol: int, modifiers: int) -> None:
@@ -903,9 +996,15 @@ class UiContext:
         if editor is None:
             return False
         if not editor["multiline"]:
-            text_value = text_value.replace("\r", "").replace("\n", "")
+            text_value = (
+                text_value.replace("\r", "")
+                .replace("\n", "")
+                .replace("\t", "")
+            )
             if not text_value:
                 return True
+        elif text_value == "\t":
+            return True
         editor["bundle"]["caret"].on_text(text_value)
         self._sync_editor_change()
         self.request_redraw()
@@ -954,6 +1053,11 @@ class App:
     ) -> None:
         import pyglet
         from pyglet import clock, event, gl
+        from pyglet.window import key as pg_key
+
+        # X11 maps Shift+Tab to XK_ISO_Left_Tab (0xFE20), which Pyglet's Xlib
+        # backend mangles into user_key(keycode) unless present in _key_names.
+        pg_key._key_names.setdefault(common.KEY_ISO_LEFT_TAB, "ISO_LEFT_TAB")
 
         self._pyglet = pyglet
         self._clock = clock
@@ -1071,6 +1175,11 @@ class App:
 
         @win.event
         def on_key_release(symbol: int, modifiers: int) -> None:
+            if symbol in (common.KEY_TAB, common.KEY_ISO_LEFT_TAB):
+                pressed = getattr(win, "pressed_keys", None)
+                if isinstance(pressed, set):
+                    pressed.discard(common.KEY_TAB)
+                    pressed.discard(common.KEY_ISO_LEFT_TAB)
             self.ui.on_key_release(symbol, modifiers)
 
         @win.event

@@ -34,12 +34,29 @@ MOD_CTRL = 0x2
 MOD_ALT = 0x4
 MOD_COMMAND = 0x40
 MOD_ACCEL = MOD_COMMAND if sys.platform == "darwin" else MOD_CTRL
+MOD_SHORTCUT_MASK = MOD_ACCEL | MOD_SHIFT | MOD_ALT
 
 # Key symbols & text motions (identical to pyglet.window.key)
+KEY_SPACE = 0x20
+KEY_PLUS = 0x2B
+KEY_MINUS = 0x2D
 KEY_ESCAPE = 0xFF1B
 KEY_ENTER = 0xFF0D
 KEY_RETURN = 0xFF0D
 KEY_TAB = 0xFF09
+KEY_ISO_LEFT_TAB = 0xFE20
+KEY_BACKSPACE = 0xFF08
+KEY_DELETE = 0xFFFF
+KEY_INSERT = 0xFF63
+KEY_HOME = 0xFF50
+KEY_LEFT = 0xFF51
+KEY_UP = 0xFF52
+KEY_RIGHT = 0xFF53
+KEY_DOWN = 0xFF54
+KEY_PAGEUP = 0xFF55
+KEY_PAGEDOWN = 0xFF56
+KEY_END = 0xFF57
+KEY_F1 = 0xFFBE
 KEY_A = 0x61
 KEY_C = 0x63
 KEY_V = 0x76
@@ -60,6 +77,76 @@ MOTION_BEGINNING_OF_LINE = 0x3
 MOTION_END_OF_LINE = 0x4
 MOTION_COPY = 0x7
 MOTION_PASTE = 0x8
+
+_NAMED_KEYS: dict[str, int] = {
+    "space": KEY_SPACE,
+    "enter": KEY_ENTER,
+    "return": KEY_RETURN,
+    "tab": KEY_TAB,
+    "esc": KEY_ESCAPE,
+    "escape": KEY_ESCAPE,
+    "backspace": KEY_BACKSPACE,
+    "del": KEY_DELETE,
+    "delete": KEY_DELETE,
+    "ins": KEY_INSERT,
+    "insert": KEY_INSERT,
+    "home": KEY_HOME,
+    "end": KEY_END,
+    "pageup": KEY_PAGEUP,
+    "pagedown": KEY_PAGEDOWN,
+    "left": KEY_LEFT,
+    "up": KEY_UP,
+    "right": KEY_RIGHT,
+    "down": KEY_DOWN,
+    "plus": KEY_PLUS,
+    "minus": KEY_MINUS,
+}
+for _i in range(1, 13):
+    _NAMED_KEYS[f"f{_i}"] = KEY_F1 + _i - 1
+
+_MOD_NAMES: dict[str, int] = {
+    "ctrl": MOD_ACCEL,
+    "control": MOD_ACCEL,
+    "cmd": MOD_ACCEL,
+    "accel": MOD_ACCEL,
+    "shift": MOD_SHIFT,
+    "alt": MOD_ALT,
+}
+
+_SHORTCUT_CACHE: dict[str, tuple[int, int]] = {}
+
+
+def parse_shortcut(combo: str) -> tuple[int, int]:
+    """Parse a shortcut string like 'ctrl+s' or 'delete' into (sym, mods)."""
+    key_str = combo.strip().lower()
+    cached = _SHORTCUT_CACHE.get(key_str)
+    if cached is not None:
+        return cached
+
+    mods = 0
+    sym = 0
+    parts = [p.strip() for p in key_str.split("+") if p.strip()]
+    if not parts and "+" in key_str:
+        parts = ["plus"]
+    for part in parts:
+        mod_bit = _MOD_NAMES.get(part)
+        if mod_bit is not None:
+            mods |= mod_bit
+        elif part in _NAMED_KEYS:
+            sym = _NAMED_KEYS[part]
+        elif len(part) == 1 and ("a" <= part <= "z" or "0" <= part <= "9"):
+            sym = ord(part)
+        elif part == "-":
+            sym = KEY_MINUS
+        else:
+            raise ValueError(
+                f"Unknown key token {part!r} in shortcut {combo!r}",
+            )
+    if sym == 0:
+        raise ValueError(f"Shortcut {combo!r} must include a key.")
+    result = (sym, mods)
+    _SHORTCUT_CACHE[key_str] = result
+    return result
 
 
 def to_gl_rect(rect: Rect, win_height: float) -> Rect:

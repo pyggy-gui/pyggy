@@ -74,19 +74,41 @@ _QT_KEY_TO_MOTION = {
     _enum(QtCore.Qt, "Key", "Key_Delete"): common.MOTION_DELETE,
 }
 
-_QT_KEY_TO_SYMBOL = {
+_QT_BACKTAB = _enum(QtCore.Qt, "Key", "Key_Backtab")
+_QT_KEY_TO_SYMBOL: dict[Any, int] = {
+    _enum(QtCore.Qt, "Key", "Key_Space"): common.KEY_SPACE,
+    _enum(QtCore.Qt, "Key", "Key_Plus"): common.KEY_PLUS,
+    _enum(QtCore.Qt, "Key", "Key_Minus"): common.KEY_MINUS,
     _enum(QtCore.Qt, "Key", "Key_Return"): common.KEY_ENTER,
     _enum(QtCore.Qt, "Key", "Key_Enter"): common.KEY_ENTER,
     _enum(QtCore.Qt, "Key", "Key_Escape"): common.KEY_ESCAPE,
     _enum(QtCore.Qt, "Key", "Key_Tab"): common.KEY_TAB,
-    _enum(QtCore.Qt, "Key", "Key_A"): common.KEY_A,
-    _enum(QtCore.Qt, "Key", "Key_C"): common.KEY_C,
-    _enum(QtCore.Qt, "Key", "Key_V"): common.KEY_V,
-    _enum(QtCore.Qt, "Key", "Key_X"): common.KEY_X,
+    _QT_BACKTAB: common.KEY_TAB,
+    _enum(QtCore.Qt, "Key", "Key_Backspace"): common.KEY_BACKSPACE,
+    _enum(QtCore.Qt, "Key", "Key_Delete"): common.KEY_DELETE,
+    _enum(QtCore.Qt, "Key", "Key_Insert"): common.KEY_INSERT,
+    _enum(QtCore.Qt, "Key", "Key_Home"): common.KEY_HOME,
+    _enum(QtCore.Qt, "Key", "Key_End"): common.KEY_END,
+    _enum(QtCore.Qt, "Key", "Key_PageUp"): common.KEY_PAGEUP,
+    _enum(QtCore.Qt, "Key", "Key_PageDown"): common.KEY_PAGEDOWN,
+    _enum(QtCore.Qt, "Key", "Key_Left"): common.KEY_LEFT,
+    _enum(QtCore.Qt, "Key", "Key_Up"): common.KEY_UP,
+    _enum(QtCore.Qt, "Key", "Key_Right"): common.KEY_RIGHT,
+    _enum(QtCore.Qt, "Key", "Key_Down"): common.KEY_DOWN,
     _enum(QtCore.Qt, "Key", "Key_Shift"): common.KEY_LSHIFT,
     _enum(QtCore.Qt, "Key", "Key_Alt"): common.KEY_LALT,
     _enum(QtCore.Qt, "Key", "Key_Control"): common.KEY_LCTRL,
 }
+for _ch in "ABCDEFGHIJKLMNOPQRSTUVWXYZ":
+    _QT_KEY_TO_SYMBOL[_enum(QtCore.Qt, "Key", f"Key_{_ch}")] = ord(
+        _ch.lower(),
+    )
+for _d in "0123456789":
+    _QT_KEY_TO_SYMBOL[_enum(QtCore.Qt, "Key", f"Key_{_d}")] = ord(_d)
+for _fn in range(1, 13):
+    _QT_KEY_TO_SYMBOL[_enum(QtCore.Qt, "Key", f"Key_F{_fn}")] = (
+        common.KEY_F1 + _fn - 1
+    )
 
 
 def configure_opengl(
@@ -1206,19 +1228,27 @@ class PyggyWidget(QtWidgets.QWidget):
         delta = event.angleDelta()
         self.ui.on_mouse_scroll(gx, gy, delta.x() / 120.0, delta.y() / 120.0)
 
+    def focusNextPrevChild(self, next_child: bool) -> bool:  # noqa: N802
+        if self.ui._focusables:
+            return False
+        return super().focusNextPrevChild(next_child)
+
     def keyPressEvent(self, event: Any) -> None:  # noqa: N802
         qt_k = event.key()
         mods = _qt_mods(event.modifiers())
-        if qt_k in _QT_KEY_TO_SYMBOL:
-            if self.ui.on_key_press(_QT_KEY_TO_SYMBOL[qt_k], mods):
-                return
-        if qt_k in _QT_KEY_TO_MOTION:
+        if qt_k == _QT_BACKTAB:
+            mods |= common.MOD_SHIFT
+        if qt_k in _QT_KEY_TO_MOTION and self.ui.focused_editor is not None:
             motion = _QT_KEY_TO_MOTION[qt_k]
             if mods & common.MOD_SHIFT:
                 self.ui.on_text_motion_select(motion)
             else:
                 self.ui.on_text_motion(motion)
             return
+        sym = _QT_KEY_TO_SYMBOL.get(qt_k)
+        if sym is not None:
+            if self.ui.on_key_press(sym, mods):
+                return
         txt = event.text()
         if (
             txt
