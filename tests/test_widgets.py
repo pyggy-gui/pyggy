@@ -943,6 +943,166 @@ class TestNavigationAndWidgets(unittest.TestCase):
         click_at(ctx, draw_ui, tx + 30.0, empty_y)
         self.assertIsNone(data['active'])
 
+    def test_table_data_driven_enum_column_static_and_per_row(self) -> None:
+        from pyggy import common
+
+        ctx, _ = make_headless_ui(480.0, 260.0)
+        data: dict[str, Any] = {
+            'active': 0,
+            'rows': [
+                {
+                    'shot': 'sh010',
+                    'status': 'queued',
+                    'version': 'v001',
+                    'versions': ['v001', 'v002'],
+                },
+                {
+                    'shot': 'sh020',
+                    'status': 'done',
+                    'version': 'v003',
+                    'versions': ['v001', 'v002', 'v003'],
+                },
+            ],
+        }
+
+        def draw_ui(layout: Any) -> None:
+            layout.table(
+                columns=[
+                    'shot',
+                    {'key': 'status', 'items': ['queued', 'done', 'error']},
+                    {'key': 'version', 'items': lambda r: r['versions']},
+                ],
+                rows=data['rows'],
+                data=data,
+                active_index_key='active',
+                editable=True,
+                height=160.0,
+            )
+
+        ctx.build(draw_ui)
+        tbl_id = next(
+            k for k in ctx.rects if isinstance(k, tuple) and 'table' in k
+        )
+        tx, ty, tw, _ = ctx.rects[tbl_id]
+        hdr_h = float(ctx.theme['panel_header_height'])
+        row_h = float(ctx.theme['row_height'])
+        pad = 2.0
+        item_w = tw - 2.0 * pad
+
+        # Click chevron on row 0 'status' (col 1) -> opens static dropdown
+        col1_chev_x = tx + pad + (item_w * 2.0 / 3.0) - 8.0
+        row0_y = ty + pad + hdr_h + row_h * 0.5
+        click_at(ctx, draw_ui, col1_chev_x, row0_y)
+        self.assertIsNotNone(ctx.open_menu)
+        self.assertEqual(
+            [v for v, _ in ctx.open_menu['items']],
+            ['queued', 'done', 'error'],
+        )
+        ctx.close_menu()
+        ctx.build(draw_ui)
+
+        # Move to row 1 col 2 ('version') via keys, Space opens row 1's list
+        ctx.on_key_press(common.KEY_DOWN, 0)
+        ctx.build(draw_ui)
+        ctx.on_key_press(common.KEY_RIGHT, 0)
+        ctx.build(draw_ui)
+        ctx.on_key_press(common.KEY_SPACE, 0)
+        ctx.build(draw_ui)
+        self.assertIsNotNone(ctx.open_menu)
+        self.assertEqual(
+            [v for v, _ in ctx.open_menu['items']],
+            ['v001', 'v002', 'v003'],
+        )
+
+        # Up/Down navigate inside open enum dropdown (do NOT change table row)
+        ctx.on_key_press(common.KEY_UP, 0)
+        ctx.build(draw_ui)
+        self.assertEqual(data['active'], 1)
+        ctx.on_key_press(common.KEY_ENTER, 0)
+        ctx.build(draw_ui)
+        self.assertIsNone(ctx.open_menu)
+        self.assertEqual(data['rows'][1]['version'], 'v002')
+        self.assertEqual(data['active'], 1)
+
+    def test_table_slider_and_button_columns(self) -> None:
+        from pyggy import common
+
+        ctx, _ = make_headless_ui(520.0, 240.0)
+        clicked_rows: list[str] = []
+        data: dict[str, Any] = {
+            'active': 0,
+            'rows': [
+                {'shot': 'sh010', 'exposure': 0.0},
+                {'shot': 'sh020', 'exposure': 1.0},
+            ],
+        }
+
+        def draw_ui(layout: Any) -> None:
+            layout.table(
+                columns=[
+                    'shot',
+                    {
+                        'key': 'exposure',
+                        'widget': 'slider',
+                        'min_val': -2.0,
+                        'max_val': 2.0,
+                    },
+                    {
+                        'key': 'action',
+                        'widget': 'button',
+                        'text': 'reset',
+                        'on_click': lambda r: (
+                            r.__setitem__('exposure', 0.0),
+                            clicked_rows.append(str(r['shot'])),
+                        ),
+                    },
+                ],
+                rows=data['rows'],
+                data=data,
+                active_index_key='active',
+                editable=True,
+                height=160.0,
+            )
+
+        ctx.build(draw_ui)
+        tbl_id = next(
+            k for k in ctx.rects if isinstance(k, tuple) and 'table' in k
+        )
+        tx, ty, tw, _ = ctx.rects[tbl_id]
+        hdr_h = float(ctx.theme['panel_header_height'])
+        row_h = float(ctx.theme['row_height'])
+        pad = 2.0
+        item_w = tw - 2.0 * pad
+        col_w = item_w / 3.0
+
+        # Drag slider in row 0 (col 1) toward right edge -> exposure > 1.0
+        row0_y = ty + pad + hdr_h + row_h * 0.5
+        gl_row0 = ctx.win_height - row0_y
+        sl_start = tx + pad + col_w + col_w * 0.5
+        sl_end = tx + pad + col_w + col_w * 0.9
+        ctx.on_mouse_press(sl_start, gl_row0, mouse.LEFT, 0)
+        ctx.build(draw_ui)
+        ctx.on_mouse_drag(sl_end, gl_row0, sl_end - sl_start, 0.0,
+                          mouse.LEFT, 0)
+        ctx.build(draw_ui)
+        ctx.on_mouse_release(sl_end, gl_row0, mouse.LEFT, 0)
+        ctx.build(draw_ui)
+        self.assertGreater(data['rows'][0]['exposure'], 1.0)
+
+        # Click 'reset' button in row 0 (col 2) -> invokes on_click(row)
+        btn_x = tx + pad + col_w * 2.5
+        click_at(ctx, draw_ui, btn_x, row0_y)
+        self.assertEqual(clicked_rows, ['sh010'])
+        self.assertEqual(data['rows'][0]['exposure'], 0.0)
+
+        # Move to row 1 button via Down key, Enter invokes on_click(row 1)
+        ctx.on_key_press(common.KEY_DOWN, 0)
+        ctx.build(draw_ui)
+        ctx.on_key_press(common.KEY_ENTER, 0)
+        ctx.build(draw_ui)
+        self.assertEqual(clicked_rows, ['sh010', 'sh020'])
+        self.assertEqual(data['rows'][1]['exposure'], 0.0)
+
 
 if __name__ == '__main__':
     unittest.main()

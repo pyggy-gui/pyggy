@@ -517,26 +517,38 @@ layout.tree_view(
 
 ### `table`
 
-Sortable, resizable, scrollable multi-column table bound directly to a list of dicts, objects, or tuples. Cells containing `bool` values render automatically as checkboxes (single-click or `Space`/`Enter`/`F2` to toggle when editable). Supports arrow-key cell navigation (`Up`/`Down`/`Left`/`Right`/`Home`/`End`, with auto-scroll), optional inline cell editing (`editable=True` or a list of editable column keys, triggered via double-click or `Enter`/`F2`), and deselection (`Ctrl+Click` on the active row or click empty area below rows sets `data[active_index_key] = None`; `Esc` clears focus). Sorting is visual only (it never mutates `rows`), and `data[active_index_key]` always stores the original index into `rows`:
+Data-driven, sortable, resizable, scrollable multi-column table bound directly to a list of dicts, objects, or tuples in a single call (zero loops, zero delegates):
+
+- `bool` values render automatically as checkboxes (single-click or `Space`/`Enter`/`F2` to toggle when editable).
+- `str`, `int`, and `float` cells edit inline on double-click or `Enter`/`F2` (preserving types).
+- Column dict specs also support rich cell widgets directly:
+  - **Enum dropdown**: `{'key': 'status', 'items': ['queued', 'done']}` or per-row `{'key': 'version', 'items': lambda row: row['versions']}` (click chevron, double-click, or `Space`/`Enter`/`F2`).
+  - **Slider**: `{'key': 'exposure', 'widget': 'slider', 'min_val': -2.0, 'max_val': 2.0}` (drag horizontally or double-click / `F2` to type).
+  - **Button**: `{'key': 'action', 'widget': 'button', 'text': 'reset', 'on_click': fn}` (`fn(row)` receives the clicked row; `text` may also be a callable `fn(row)`).
+- Supports arrow-key cell navigation (`Up`/`Down`/`Left`/`Right`/`Home`/`End` with auto-scroll), visual-only header sorting (never mutates `rows`), and deselection (`Ctrl+Click` on the active row or click empty area below rows sets `data[active_index_key] = None`; `Esc` clears focus).
 
 ```python
-app_data['selected_shot'] = 0
+app_data['selected'] = 0
 app_data['shots'] = [
-    {'shot': 'sh010', 'frames': 120, 'status': 'done'},
-    {'shot': 'sh020', 'frames': 85, 'status': 'rendering'},
+    {'ok': True, 'shot': 'sh010', 'version': 'v002', 'versions': ['v001', 'v002'], 'exposure': 0.0, 'status': 'done'},
+    {'ok': False, 'shot': 'sh020', 'version': 'v003', 'versions': ['v001', 'v002', 'v003'], 'exposure': 0.65, 'status': 'rendering'},
 ]
 
-# Columns accept 'key', ('key', 'label'), or ('key', 'label', 'left'|'center'|'right')
 layout.table(
-    columns=['shot', ('frames', 'frames', 'right'), 'status'],
+    columns=[
+        ('ok', 'ok', 'center'),
+        'shot',
+        {'key': 'version', 'items': lambda r: r['versions']},
+        {'key': 'exposure', 'widget': 'slider', 'min_val': -2.0, 'max_val': 2.0},
+        {'key': 'status', 'items': ['queued', 'rendering', 'done', 'error']},
+        {'key': 'action', 'widget': 'button', 'text': 'reset', 'on_click': reset_shot},
+    ],
     rows=app_data['shots'],
     data=app_data,
-    active_index_key='selected_shot',
-    weights=[1.2, 1.0, 1.5],
-    resizable=True,
-    sortable=True,
-    editable=True,  # or editable=['shot', 'frames']
-    height=180,
+    active_index_key='selected',
+    weights=[0.45, 0.9, 0.95, 1.45, 1.15, 0.85],
+    editable=True,
+    height=210,
 )
 ```
 

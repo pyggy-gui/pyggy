@@ -1216,7 +1216,7 @@ def interact_prop_enum(
         return ui.was_modified(widget_id)
     _, ctrl_rect = _split_ctrl_rect(rect, label, ui.theme)
 
-    if ui.focused_id == widget_id and not ui.disabled:
+    if ui.focused_id == widget_id and not ui.disabled and ui.open_menu is None:
         current = prop.get_prop(data, key)
         values = [val for val, _ in norm]
         cur_idx = values.index(current) if current in values else 0

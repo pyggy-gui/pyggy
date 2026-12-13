@@ -487,14 +487,44 @@ def render_tree_view(
 
 def _normalize_table_columns(
     columns: list[Any] | tuple[Any, ...],
-) -> list[tuple[Any, str, str]]:
-    """Normalize table column specs into (key, label, align) tuples."""
-    out: list[tuple[Any, str, str]] = []
+) -> list[dict[str, Any]]:
+    """Normalize table column specs into uniform dicts."""
+    out: list[dict[str, Any]] = []
     for col in columns:
-        if isinstance(col, (tuple, list)) and len(col) >= 2:
+        if isinstance(col, dict):
+            key = col['key']
+            raw_lbl = col.get('label')
+            label = (
+                str(raw_lbl)
+                if raw_lbl is not None
+                else (
+                    prop.default_label(key)
+                    if isinstance(key, str)
+                    else str(key)
+                )
+            )
+            widget = col.get('widget')
+            items_spec = col.get('items')
+            if widget is None and items_spec is not None:
+                widget = 'enum'
+            def_align = 'center' if widget == 'button' else 'left'
+            align = str(col.get('align', def_align))
+            min_val = col.get('min_val')
+            max_val = col.get('max_val')
+            precision = int(col.get('precision', 2))
+            text_spec = col.get('text')
+            on_click = col.get('on_click')
+        elif isinstance(col, (tuple, list)) and len(col) >= 2:
             key = col[0]
             label = str(col[1])
             align = str(col[2]) if len(col) >= 3 else 'left'
+            items_spec = col[3] if len(col) >= 4 else None
+            widget = 'enum' if items_spec is not None else None
+            min_val = None
+            max_val = None
+            precision = 2
+            text_spec = None
+            on_click = None
         else:
             key = col
             label = (
@@ -503,10 +533,66 @@ def _normalize_table_columns(
                 else str(col)
             )
             align = 'left'
+            widget = None
+            items_spec = None
+            min_val = None
+            max_val = None
+            precision = 2
+            text_spec = None
+            on_click = None
         if align not in ('left', 'center', 'right'):
             align = 'left'
-        out.append((key, label, align))
+        out.append({
+            'key': key,
+            'label': label,
+            'align': align,
+            'widget': widget,
+            'items': items_spec,
+            'min_val': min_val,
+            'max_val': max_val,
+            'precision': precision,
+            'text': text_spec,
+            'on_click': on_click,
+        })
     return out
+
+
+def _resolve_table_cell_items(
+    items_spec: Any, row: Any,
+) -> list[tuple[Any, str]]:
+    """Resolve optional per-column or per-row enum items into (val, lbl)."""
+    if items_spec is None:
+        return []
+    raw = items_spec(row) if callable(items_spec) else items_spec
+    if not raw:
+        return []
+    out: list[tuple[Any, str]] = []
+    for item in raw:
+        if isinstance(item, (tuple, list)) and len(item) >= 2:
+            out.append((item[0], str(item[1])))
+        else:
+            out.append((item, str(item)))
+    return out
+
+
+def _open_table_enum_menu(
+    ui: Any,
+    widget_id: Any,
+    cell_rect: Rect,
+    row: Any,
+    key: Any,
+    items: list[tuple[Any, str]],
+) -> None:
+    """Open the shared floating dropdown overlay anchored to a table cell."""
+    ui.open_menu = {
+        'id': widget_id,
+        'kind': 'dropdown',
+        'rect': cell_rect,
+        'data': row,
+        'key': key,
+        'items': items,
+    }
+    ui.request_redraw()
 
 
 def _read_table_cell(row: Any, key: Any) -> Any:
@@ -533,7 +619,7 @@ def _table_sort_key(value: Any) -> tuple[int, int, Any]:
 
 def _sorted_table_indices(
     rows: list[Any] | tuple[Any, ...],
-    cols: list[tuple[Any, str, str]],
+    cols: list[dict[str, Any]],
     sort_col: int | None,
     sort_desc: bool,
 ) -> list[int]:
@@ -541,7 +627,7 @@ def _sorted_table_indices(
     indices = list(range(len(rows)))
     if sort_col is None or not (0 <= sort_col < len(cols)):
         return indices
-    key = cols[sort_col][0]
+    key = cols[sort_col]['key']
     indices.sort(
         key=lambda i: _table_sort_key(_read_table_cell(rows[i], key)),
         reverse=sort_desc,
@@ -687,6 +773,23 @@ def _scroll_table_row_into_view(
     scroll_state[1] = max(0.0, min(max_s, scroll_state[1]))
 
 
+def _table_slider_value(
+    mouse_x: float,
+    sx: float,
+    sw: float,
+    min_v: float,
+    max_v: float,
+    is_int: bool,
+    precision: int,
+) -> int | float:
+    """Map horizontal pointer position inside a slider cell to a value."""
+    ratio = max(0.0, min(1.0, (mouse_x - sx) / max(1.0, sw)))
+    raw = min_v + ratio * (max_v - min_v)
+    if is_int:
+        return int(round(raw))
+    return round(float(raw), precision)
+
+
 def interact_table(
     ui: Any,
     widget_id: Any,
@@ -711,12 +814,36 @@ def interact_table(
     col_weights = _table_col_weights(ui, widget_id, len(cols), weights)
     spans = _table_col_spans(x + pad, item_w, col_weights)
     split_id = (widget_id, 't_cols')
+    slider_id = (widget_id, 't_slider')
     row_h = float(ui.theme['row_height'])
+
+    # Active inline slider drag
+    sdrag = ui.drag_state
+    if sdrag is not None and sdrag.get('id') == slider_id:
+        if ui.mouse_down:
+            new_v = _table_slider_value(
+                ui.mouse_x,
+                sdrag['x'],
+                sdrag['w'],
+                sdrag['min_val'],
+                sdrag['max_val'],
+                sdrag['is_int'],
+                sdrag['precision'],
+            )
+            old_v = _read_table_cell(sdrag['row'], sdrag['key'])
+            ui.set_cursor('size_ew')
+            if new_v != old_v:
+                _set_table_cell(sdrag['row'], sdrag['key'], new_v)
+                ui.mark_modified(widget_id)
+                return True
+            return ui.was_modified(widget_id)
+        ui.drag_state = None
 
     # Keyboard navigation & edit shortcut when table is focused
     if (
         ui.focused_id == widget_id
         and ui.focused_editor is None
+        and ui.open_menu is None
         and rows
     ):
         sort_col, sort_desc = ui.get_table_sort(widget_id)
@@ -755,23 +882,50 @@ def interact_table(
             ui.request_redraw()
             return ui.was_modified(widget_id)
 
-        if editable and (
+        if (
             ui.consume_key(graphics.KEY_ENTER)
             or ui.consume_key(graphics.KEY_F1 + 1)
             or ui.consume_key(graphics.KEY_SPACE)
         ):
             if current_idx is not None and 0 <= current_idx < len(rows):
-                c_key = cols[cur_col][0]
-                if _is_table_col_editable(editable, c_key):
+                col_spec = cols[cur_col]
+                c_key = col_spec['key']
+                c_widget = col_spec['widget']
+                if c_widget == 'button':
+                    cb = col_spec['on_click']
+                    if callable(cb):
+                        cb(rows[current_idx])
+                    ui.mark_modified(widget_id)
+                    return True
+                if editable and _is_table_col_editable(editable, c_key):
+                    norm_items = _resolve_table_cell_items(
+                        col_spec['items'], rows[current_idx],
+                    )
                     cell_val = _read_table_cell(rows[current_idx], c_key)
-                    if isinstance(cell_val, bool):
+                    if norm_items and has_sel:
+                        cx, cw = spans[cur_col]
+                        iy = y_body + cur_vis * row_h - ui.get_scroll(
+                            widget_id,
+                        )[1]
+                        _open_table_enum_menu(
+                            ui,
+                            widget_id,
+                            (cx, iy, cw, row_h),
+                            rows[current_idx],
+                            c_key,
+                            norm_items,
+                        )
+                    elif isinstance(cell_val, bool):
                         _set_table_cell(
                             rows[current_idx], c_key, not cell_val,
                         )
                         ui.mark_modified(widget_id)
                         return True
-                    ui.table_edit_pending = (widget_id, current_idx, cur_col)
-                    ui.request_redraw()
+                    else:
+                        ui.table_edit_pending = (
+                            widget_id, current_idx, cur_col,
+                        )
+                        ui.request_redraw()
 
     # Active column divider drag
     drag = ui.split_drag
@@ -852,13 +1006,80 @@ def interact_table(
             ui.set_table_col(widget_id, c_idx)
             break
 
-    if editable and not ui.ctrl_down and clicked_col is not None:
-        c_key, _, c_align = cols[clicked_col]
-        if _is_table_col_editable(editable, c_key):
+    if not ui.ctrl_down and clicked_col is not None:
+        col_spec = cols[clicked_col]
+        c_key = col_spec['key']
+        c_align = col_spec['align']
+        c_widget = col_spec['widget']
+        cx, cw = spans[clicked_col]
+        iy = y_body + vis_idx * row_h - scroll_y
+
+        if c_widget == 'button':
+            btn_rect = (
+                cx + 3.0, iy + 2.0, max(4.0, cw - 6.0), max(10.0, row_h - 4.0),
+            )
+            if ui.point_in_rect(btn_rect):
+                cb = col_spec['on_click']
+                if callable(cb):
+                    cb(rows[orig_idx])
+                ui.mark_modified(widget_id)
+                return True
+        elif editable and _is_table_col_editable(editable, c_key):
+            norm_items = _resolve_table_cell_items(
+                col_spec['items'], rows[orig_idx],
+            )
             cell_val = _read_table_cell(rows[orig_idx], c_key)
-            if isinstance(cell_val, bool):
-                cx, cw = spans[clicked_col]
-                iy = y_body + vis_idx * row_h - scroll_y
+            if c_widget == 'slider':
+                if ui.double_clicked:
+                    ui.table_edit_pending = (widget_id, orig_idx, clicked_col)
+                    ui.request_redraw()
+                else:
+                    sx = cx + 3.0
+                    sw = max(1.0, cw - 6.0)
+                    min_v = (
+                        0.0 if col_spec['min_val'] is None
+                        else float(col_spec['min_val'])
+                    )
+                    max_v = (
+                        1.0 if col_spec['max_val'] is None
+                        else float(col_spec['max_val'])
+                    )
+                    is_int = (
+                        isinstance(cell_val, int)
+                        and not isinstance(cell_val, bool)
+                    )
+                    prec = int(col_spec['precision'])
+                    new_v = _table_slider_value(
+                        ui.mouse_x, sx, sw, min_v, max_v, is_int, prec,
+                    )
+                    ui.drag_state = {
+                        'id': slider_id,
+                        'row': rows[orig_idx],
+                        'key': c_key,
+                        'x': sx,
+                        'w': sw,
+                        'min_val': min_v,
+                        'max_val': max_v,
+                        'is_int': is_int,
+                        'precision': prec,
+                    }
+                    ui.set_cursor('size_ew')
+                    if new_v != cell_val:
+                        _set_table_cell(rows[orig_idx], c_key, new_v)
+                        ui.mark_modified(widget_id)
+                        return True
+            elif norm_items:
+                chev_hit = (cx + cw - 18.0, iy, 18.0, row_h)
+                if ui.point_in_rect(chev_hit) or ui.double_clicked:
+                    _open_table_enum_menu(
+                        ui,
+                        widget_id,
+                        (cx, iy, cw, row_h),
+                        rows[orig_idx],
+                        c_key,
+                        norm_items,
+                    )
+            elif isinstance(cell_val, bool):
                 cbx, cby, cbs, _ = _table_checkbox_rect(
                     cx, iy, cw, row_h, c_align,
                     float(ui.theme['text_padding']),
@@ -975,7 +1196,9 @@ def render_table(
                 break
 
     hdr_gl_y = ui.win_height - y_hdr - hdr_h * 0.5
-    for idx, (_key, label, align) in enumerate(cols):
+    for idx, col_spec in enumerate(cols):
+        label = col_spec['label']
+        align = col_spec['align']
         cx, cw = spans[idx]
         cell_rect = (cx, y_hdr, cw, hdr_h)
         is_sorted = idx == sort_col
@@ -1149,7 +1372,11 @@ def render_table(
     )
 
     # Per-column clipped cell labels + subtle column guides
-    for col_idx, (key, _label, align) in enumerate(cols):
+    for col_idx, col_spec in enumerate(cols):
+        key = col_spec['key']
+        align = col_spec['align']
+        c_widget = col_spec['widget']
+        items_spec = col_spec['items']
         cx, cw = spans[col_idx]
         if col_idx < len(cols) - 1:
             ui.cache.rect(
@@ -1267,6 +1494,128 @@ def render_table(
                     radii=(item_r, item_r, item_r, item_r),
                 )
 
+            if c_widget == 'button':
+                btn_rect = (
+                    cx + 3.0,
+                    iy + 2.0,
+                    max(4.0, cw - 6.0),
+                    max(10.0, row_h - 4.0),
+                )
+                btn_r = min(3.0, float(theme['corner_radius']))
+                btn_hot = (
+                    in_body and not ui.disabled and ui.point_in_rect(btn_rect)
+                )
+                ui.cache.bordered_rect(
+                    (widget_id, 'tb_btn', col_idx, vis_idx),
+                    graphics.to_gl_rect(btn_rect, ui.win_height),
+                    theme['widget_hot'] if btn_hot else theme['widget_bg'],
+                    theme['border'],
+                    theme['border_width'],
+                    1,
+                    parent=cclip,
+                    radii=(btn_r, btn_r, btn_r, btn_r),
+                )
+                t_spec = col_spec['text']
+                if callable(t_spec):
+                    btn_lbl = str(t_spec(rows[orig_idx]))
+                elif t_spec is not None:
+                    btn_lbl = str(t_spec)
+                else:
+                    btn_lbl = str(col_spec['label'])
+                gl_y = ui.win_height - iy - row_h * 0.5
+                ui.cache.label(
+                    (widget_id, 'tb_blbl', col_idx, vis_idx),
+                    btn_lbl,
+                    btn_rect[0] + btn_rect[2] * 0.5,
+                    gl_y,
+                    theme['text'],
+                    theme['font_name'],
+                    theme['font_size'],
+                    'center',
+                    'center',
+                    2,
+                    parent=cclip,
+                )
+                continue
+
+            if c_widget == 'slider':
+                sl_rect = (
+                    cx + 3.0,
+                    iy + 2.0,
+                    max(4.0, cw - 6.0),
+                    max(10.0, row_h - 4.0),
+                )
+                sl_r = min(3.0, float(theme['corner_radius']))
+                min_v = (
+                    0.0 if col_spec['min_val'] is None
+                    else float(col_spec['min_val'])
+                )
+                max_v = (
+                    1.0 if col_spec['max_val'] is None
+                    else float(col_spec['max_val'])
+                )
+                num = float(val) if isinstance(val, (int, float)) else min_v
+                span_v = max(1e-6, max_v - min_v)
+                frac = max(0.0, min(1.0, (num - min_v) / span_v))
+                sl_hot = (
+                    in_body
+                    and not ui.disabled
+                    and _is_table_col_editable(editable, key)
+                    and ui.point_in_rect(sl_rect)
+                )
+                if sl_hot:
+                    ui.set_cursor('size_ew')
+                ui.cache.bordered_rect(
+                    (widget_id, 'tb_sl', col_idx, vis_idx),
+                    graphics.to_gl_rect(sl_rect, ui.win_height),
+                    theme['input_hot'] if sl_hot else theme['input_bg'],
+                    theme['border'],
+                    theme['border_width'],
+                    1,
+                    parent=cclip,
+                    radii=(sl_r, sl_r, sl_r, sl_r),
+                )
+                fill_w = max(0.0, (sl_rect[2] - 2.0) * frac)
+                if fill_w > 0.5:
+                    fill_rect = (
+                        sl_rect[0] + 1.0,
+                        sl_rect[1] + 1.0,
+                        fill_w,
+                        max(1.0, sl_rect[3] - 2.0),
+                    )
+                    ui.cache.rect(
+                        (widget_id, 'tb_slf', col_idx, vis_idx),
+                        graphics.to_gl_rect(fill_rect, ui.win_height),
+                        theme['slider_fill'],
+                        2,
+                        parent=cclip,
+                        radii=(
+                            max(0.0, sl_r - 1.0),
+                            max(0.0, sl_r - 1.0) if frac > 0.98 else 0.0,
+                            max(0.0, sl_r - 1.0) if frac > 0.98 else 0.0,
+                            max(0.0, sl_r - 1.0),
+                        ),
+                    )
+                is_int = isinstance(val, int) and not isinstance(val, bool)
+                sl_txt = prop.format_number(
+                    num, is_int, int(col_spec['precision']),
+                )
+                gl_y = ui.win_height - iy - row_h * 0.5
+                ui.cache.label(
+                    (widget_id, 'tb_sll', col_idx, vis_idx),
+                    sl_txt,
+                    sl_rect[0] + sl_rect[2] * 0.5,
+                    gl_y,
+                    theme['text_active'],
+                    theme['font_name'],
+                    theme['font_size'],
+                    'center',
+                    'center',
+                    3,
+                    parent=cclip,
+                )
+                continue
+
             if isinstance(val, bool):
                 cb_rect = _table_checkbox_rect(
                     cx, iy, cw, row_h, align, t_pad,
@@ -1321,12 +1670,23 @@ def render_table(
                     )
                 continue
 
-            text_val = '' if val is None else str(val)
+            norm_items = _resolve_table_cell_items(items_spec, rows[orig_idx])
+            if norm_items:
+                text_val = '' if val is None else str(val)
+                for it_val, it_lbl in norm_items:
+                    if it_val == val:
+                        text_val = it_lbl
+                        break
+            else:
+                text_val = '' if val is None else str(val)
+
+            has_dd = bool(norm_items) and _is_table_col_editable(editable, key)
             gl_y = ui.win_height - iy - row_h * 0.5
+            lbl_x = tx - 14.0 if (has_dd and align == 'right') else tx
             ui.cache.label(
                 (widget_id, 'tb_cell', col_idx, vis_idx),
                 text_val,
-                tx,
+                lbl_x,
                 gl_y,
                 fg,
                 theme['font_name'],
@@ -1336,6 +1696,21 @@ def render_table(
                 1,
                 parent=cclip,
             )
+            if has_dd:
+                row_sel = current_idx is not None and orig_idx == current_idx
+                dd_col = (
+                    theme['text_on_accent'] if row_sel else theme['text_muted']
+                )
+                ui.cache.chevron(
+                    (widget_id, 'tb_dd', col_idx, vis_idx),
+                    cx + cw - 9.0,
+                    gl_y,
+                    5.0,
+                    'down',
+                    dd_col,
+                    2,
+                    parent=cclip,
+                )
 
 
 def interact_tabs(
@@ -1693,6 +2068,53 @@ def draw_menu_overlay(ui: Any) -> None:
     current = (
         prop.get_prop(menu['data'], menu['key']) if is_dropdown else object()
     )
+    selectable = [
+        i for i, (v, lbl) in enumerate(items)
+        if not _is_separator_item(v, lbl)
+    ]
+    kb_idx: int | None = menu.get('kb_idx')
+    if kb_idx not in selectable and selectable:
+        if is_dropdown:
+            kb_idx = next(
+                (i for i in selectable if items[i][0] == current),
+                selectable[0],
+            )
+            menu['kb_idx'] = kb_idx
+        else:
+            kb_idx = None
+
+    if selectable:
+        if ui.consume_key(graphics.KEY_DOWN):
+            if kb_idx in selectable:
+                pos = (selectable.index(kb_idx) + 1) % len(selectable)
+                kb_idx = selectable[pos]
+            else:
+                kb_idx = selectable[0]
+            menu['kb_idx'] = kb_idx
+            ui.request_redraw()
+        elif ui.consume_key(graphics.KEY_UP):
+            if kb_idx in selectable:
+                pos = (selectable.index(kb_idx) - 1) % len(selectable)
+                kb_idx = selectable[pos]
+            else:
+                kb_idx = selectable[-1]
+            menu['kb_idx'] = kb_idx
+            ui.request_redraw()
+        elif (
+            ui.consume_key(graphics.KEY_ENTER)
+            or ui.consume_key(graphics.KEY_SPACE)
+        ):
+            if kb_idx in selectable:
+                chosen_val = items[kb_idx][0]
+                if is_dropdown:
+                    if current != chosen_val:
+                        prop.set_prop(menu['data'], menu['key'], chosen_val)
+                        ui.mark_modified(mid)
+                else:
+                    ui.menu_result = (mid, chosen_val)
+            ui.close_menu()
+            return
+
     item_r = max(0.0, r - 1.0)
     t_pad = theme['text_padding']
     cy = menu_y + 2.0
@@ -1716,10 +2138,14 @@ def draw_menu_overlay(ui: Any) -> None:
         item_rect = (menu_x + 2.0, cy, max(1.0, menu_w - 4.0), row_h)
         cy += row_h
         hovered = ui.point_in_rect(item_rect)
+        if hovered and (ui.mouse_dx != 0.0 or ui.mouse_dy != 0.0):
+            kb_idx = idx
+            menu['kb_idx'] = idx
+        highlighted = (idx == kb_idx) if kb_idx is not None else hovered
         selected = is_dropdown and item_val == current
 
-        if hovered or selected:
-            col = theme['overlay_hot'] if hovered else theme['widget_bg']
+        if highlighted or selected:
+            col = theme['overlay_hot'] if highlighted else theme['widget_bg']
             ui.cache.rect(
                 (mid, 'ov_item', idx),
                 graphics.to_gl_rect(item_rect, ui.win_height),
@@ -1729,7 +2155,7 @@ def draw_menu_overlay(ui: Any) -> None:
                 radii=(item_r, item_r, item_r, item_r),
             )
 
-        if hovered:
+        if highlighted:
             lbl_col = theme['text_on_accent']
         elif selected:
             lbl_col = theme['text_active']

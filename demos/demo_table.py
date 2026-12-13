@@ -1,4 +1,4 @@
-"""Table widget demo: sortable, resizable multi-column render queue."""
+"""Data-driven table demo: checkbox, text, slider, enum, and button."""
 
 import sys
 from pathlib import Path
@@ -12,210 +12,117 @@ import pyggy  # noqa: E402
 
 
 def make_default_data() -> dict[str, Any]:
-    """Return a 100% JSON-serializable shot render queue dataset."""
+    """Return a plain JSON-serializable shot table dataset."""
     return {
-        'selected_shot': 0,
-        'next_num': 90,
+        'selected': 0,
         'shots': [
             {
+                'ok': True,
                 'shot': 'sh010',
-                'seq': 'intro',
-                'frames': 120,
+                'version': 'v002',
+                'versions': ['v001', 'v002'],
+                'exposure': 0.0,
                 'status': 'done',
-                'artist': 'alice',
-                'samples': 128,
-                'ok': True,
             },
             {
+                'ok': False,
                 'shot': 'sh020',
-                'seq': 'intro',
-                'frames': 85,
+                'version': 'v003',
+                'versions': ['v001', 'v002', 'v003', 'v004'],
+                'exposure': 0.65,
                 'status': 'rendering',
-                'artist': 'bob',
-                'samples': 64,
-                'ok': False,
             },
             {
+                'ok': False,
                 'shot': 'sh030',
-                'seq': 'chase',
-                'frames': 240,
+                'version': 'v001',
+                'versions': ['v001', 'v002', 'v003'],
+                'exposure': -0.4,
                 'status': 'queued',
-                'artist': 'chloe',
-                'samples': 256,
-                'ok': False,
             },
             {
+                'ok': True,
                 'shot': 'sh040',
-                'seq': 'chase',
-                'frames': 64,
+                'version': 'v005',
+                'versions': ['v004', 'v005'],
+                'exposure': 1.2,
                 'status': 'error',
-                'artist': 'alice',
-                'samples': 64,
-                'ok': False,
             },
             {
+                'ok': True,
                 'shot': 'sh050',
-                'seq': 'chase',
-                'frames': 180,
+                'version': 'v001',
+                'versions': ['v001'],
+                'exposure': 0.25,
                 'status': 'done',
-                'artist': 'david',
-                'samples': 128,
-                'ok': True,
-            },
-            {
-                'shot': 'sh060',
-                'seq': 'outro',
-                'frames': 96,
-                'status': 'queued',
-                'artist': 'bob',
-                'samples': 96,
-                'ok': False,
-            },
-            {
-                'shot': 'sh070',
-                'seq': 'outro',
-                'frames': 150,
-                'status': 'done',
-                'artist': 'chloe',
-                'samples': 128,
-                'ok': True,
-            },
-            {
-                'shot': 'sh080',
-                'seq': 'outro',
-                'frames': 48,
-                'status': 'rendering',
-                'artist': 'david',
-                'samples': 64,
-                'ok': False,
             },
         ],
     }
 
 
 def main() -> None:
-    """Launch the interactive multi-column table demo."""
+    """Launch a concise data-driven table demo with zero manual loops."""
     app_data = make_default_data()
-    ui_state: dict[str, Any] = {
-        'status': (
-            'arrows: move cell | double-click/f2: edit | '
-            'ctrl+click: deselect | esc: unfocus'
-        ),
+    ui_state: dict[str, str] = {
+        'msg': 'drag sliders, click chevrons/checkboxes, or press arrows + f2',
     }
 
-    def draw_ui(layout: pyggy.Layout) -> None:
-        shots: list[dict[str, Any]] = app_data['shots']
+    def reset_shot(row: dict[str, Any]) -> None:
+        row['exposure'] = 0.0
+        row['version'] = row['versions'][-1]
+        row['status'] = 'queued'
+        ui_state['msg'] = f"reset {row['shot']} -> {row['version']}"
 
-        p = layout.panel('render queue')
-        p.table(
+    def draw_ui(layout: pyggy.Layout) -> None:
+        shots = app_data['shots']
+
+        layout.table(
             columns=[
                 ('ok', 'ok', 'center'),
-                ('shot', 'shot'),
-                ('seq', 'sequence'),
-                ('frames', 'frames', 'right'),
-                ('samples', 'samples', 'right'),
-                ('status', 'status'),
-                ('artist', 'artist'),
+                'shot',
+                {'key': 'version', 'items': lambda r: r['versions']},
+                {
+                    'key': 'exposure',
+                    'widget': 'slider',
+                    'min_val': -2.0,
+                    'max_val': 2.0,
+                },
+                {
+                    'key': 'status',
+                    'items': ['queued', 'rendering', 'done', 'error'],
+                },
+                {
+                    'key': 'action',
+                    'widget': 'button',
+                    'text': 'reset',
+                    'on_click': reset_shot,
+                },
             ],
             rows=shots,
             data=app_data,
-            active_index_key='selected_shot',
-            weights=[0.55, 1.1, 1.2, 1.0, 1.0, 1.3, 1.1],
-            resizable=True,
-            sortable=True,
+            active_index_key='selected',
+            weights=[0.45, 0.9, 0.95, 1.45, 1.15, 0.85],
             editable=True,
             height=210.0,
         )
-        p.tooltip('double-click or press enter to edit a cell inline')
-
-        action = p.context_menu(['duplicate shot', 'mark done', 'delete shot'])
-        raw_idx = app_data['selected_shot']
-        idx: int | None = (
-            max(0, min(int(raw_idx), len(shots) - 1))
-            if raw_idx is not None and shots
-            else None
-        )
-        app_data['selected_shot'] = idx
-        if action == 'duplicate shot' and idx is not None:
-            copy_row = dict(shots[idx])
-            copy_row['shot'] = f"sh{app_data['next_num']:03d}"
-            app_data['next_num'] += 10
-            shots.append(copy_row)
-            app_data['selected_shot'] = len(shots) - 1
-            ui_state['status'] = f"duplicated as {copy_row['shot']}"
-        elif action == 'mark done' and idx is not None:
-            shots[idx]['status'] = 'done'
-            ui_state['status'] = f"marked {shots[idx]['shot']} done"
-        elif action == 'delete shot' and idx is not None and len(shots) > 1:
-            removed = shots.pop(idx)
-            app_data['selected_shot'] = min(idx, len(shots) - 1)
-            ui_state['status'] = f"deleted {removed['shot']}"
-
-        bar = p.row(align=True)
-        if bar.button('+ add shot'):
-            num = int(app_data['next_num'])
-            app_data['next_num'] = num + 10
-            shots.append({
-                'shot': f'sh{num:03d}',
-                'seq': 'extra',
-                'frames': 100,
-                'status': 'queued',
-                'artist': 'alice',
-                'samples': 64,
-                'ok': False,
-            })
-            app_data['selected_shot'] = len(shots) - 1
-            ui_state['status'] = f'added sh{num:03d}'
-        can_remove = idx is not None and len(shots) > 1
-        if bar.button('remove', enabled=can_remove) and idx is not None:
-            removed = shots.pop(idx)
-            app_data['selected_shot'] = min(idx, len(shots) - 1)
-            ui_state['status'] = f"removed {removed['shot']}"
-        if bar.button('reset'):
-            app_data.clear()
-            app_data.update(make_default_data())
-            ui_state['status'] = 'reset queue'
-
-        raw_idx = app_data['selected_shot']
-        idx = (
-            max(0, min(int(raw_idx), len(shots) - 1))
-            if raw_idx is not None and shots
-            else None
-        )
-        app_data['selected_shot'] = idx
-
-        if p2 := layout.panel('selected shot'):
-            if idx is None:
-                p2.label(
-                    'no shot selected (click a row or press down)',
-                    muted=True,
-                )
-            else:
-                sel = shots[idx]
-                top = p2.row()
-                top.prop(sel, 'shot')
-                top.prop(sel, 'seq', label='sequence')
-                top.prop(sel, 'artist')
-                mid = p2.row()
-                mid.prop(sel, 'frames', min_val=1, max_val=2000, step=1)
-                mid.prop(sel, 'samples', min_val=1, max_val=4096, step=8)
-                mid.prop(sel, 'ok', label='approved', widget='checkbox')
-                p2.prop(
-                    sel,
-                    'status',
-                    widget='enum',
-                    items=['queued', 'rendering', 'done', 'error'],
-                    expand=True,
-                )
 
         layout.stretch()
-        layout.box().label(str(ui_state['status']), muted=True)
+        sel = app_data['selected']
+        sel_txt = (
+            f"selected: {shots[sel]['shot']} "
+            f"({shots[sel]['version']}, {shots[sel]['exposure']:.2f})"
+            if sel is not None and 0 <= sel < len(shots)
+            else 'selected: none (ctrl+click or empty space to clear)'
+        )
+        bar = layout.box().row()
+        bar.label(sel_txt, muted=True)
+        bar.label(ui_state['msg'], align='right', muted=True)
 
     pyggy.run(
         draw_ui,
         title='pyggy - table',
         width=720,
-        height=480,
+        height=290,
     )
 
 
