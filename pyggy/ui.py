@@ -2,6 +2,7 @@
 
 import shutil
 import subprocess
+import time
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -149,6 +150,9 @@ class UiContext:
         self.scroll_drag: dict[str, Any] | None = None
         self.split_states: dict[Any, list[float]] = {}
         self.split_drag: dict[str, Any] | None = None
+        self.table_sort_states: dict[Any, tuple[int | None, bool]] = {}
+        self.table_active_col: dict[Any, int] = {}
+        self.table_edit_pending: tuple[Any, int, int] | None = None
         self.canvas_states: dict[Any, dict[str, float]] = {}
         self.canvas_pan_id: Any = None
         self.canvas_left_id: Any = None
@@ -182,6 +186,9 @@ class UiContext:
         self.mouse_down = False
         self.mouse_pressed = False
         self.mouse_released = False
+        self.double_clicked = False
+        self._last_click_time = -1.0
+        self._last_click_pos = (-999.0, -999.0)
         self.middle_down = False
         self.middle_pressed = False
         self.middle_released = False
@@ -190,6 +197,7 @@ class UiContext:
         self.scroll_dy = 0.0
         self.shift_down = False
         self.alt_down = False
+        self.ctrl_down = False
 
     @property
     def open_dropdown(self) -> dict[str, Any] | None:
@@ -305,6 +313,37 @@ class UiContext:
             state = list(defaults)
             self.split_states[split_id] = state
         return state
+
+    def get_table_sort(self, table_id: Any) -> tuple[int | None, bool]:
+        """Return (column_index_or_None, descending) sort state for a table."""
+        return self.table_sort_states.get(table_id, (None, False))
+
+    def cycle_table_sort(
+        self, table_id: Any, col_idx: int,
+    ) -> tuple[int | None, bool]:
+        """Cycle table sort: unsorted -> asc -> desc -> unsorted."""
+        cur_col, cur_desc = self.table_sort_states.get(table_id, (None, False))
+        if cur_col != col_idx:
+            nxt: tuple[int | None, bool] = (col_idx, False)
+        elif not cur_desc:
+            nxt = (col_idx, True)
+        else:
+            nxt = (None, False)
+        self.table_sort_states[table_id] = nxt
+        self.request_redraw()
+        return nxt
+
+    def get_table_col(self, table_id: Any, col_count: int) -> int:
+        """Return clamped active column index for keyboard nav in a table."""
+        if col_count <= 0:
+            return 0
+        cur = self.table_active_col.get(table_id, 0)
+        return max(0, min(col_count - 1, cur))
+
+    def set_table_col(self, table_id: Any, col_idx: int) -> None:
+        """Set active column index for keyboard navigation in a table."""
+        self.table_active_col[table_id] = max(0, int(col_idx))
+        self.request_redraw()
 
     def mark_modified(self, widget_id: Any) -> None:
         """Record that widget_id mutated data on this frame."""
@@ -705,6 +744,7 @@ class UiContext:
         self.mouse_dy = 0.0
         self.mouse_pressed = False
         self.mouse_released = False
+        self.double_clicked = False
         self.middle_pressed = False
         self.middle_released = False
         self.right_pressed = False
@@ -792,6 +832,7 @@ class UiContext:
         self.mouse_y = self.win_height - float(y)
         self.shift_down = bool(modifiers & common.MOD_SHIFT)
         self.alt_down = bool(modifiers & common.MOD_ALT)
+        self.ctrl_down = bool(modifiers & common.MOD_ACCEL)
         self._cancel_tooltip()
 
         if button == common.MOUSE_MIDDLE:
@@ -816,6 +857,20 @@ class UiContext:
         elif self.focused_id is not None:
             self.focused_id = None
 
+        now = time.monotonic()
+        lx, ly = self._last_click_pos
+        if (
+            now - self._last_click_time <= 0.35
+            and abs(self.mouse_x - lx) <= 6.0
+            and abs(self.mouse_y - ly) <= 6.0
+        ):
+            self.double_clicked = True
+            self._last_click_time = -1.0
+        else:
+            self.double_clicked = False
+            self._last_click_time = now
+            self._last_click_pos = (self.mouse_x, self.mouse_y)
+
         self.mouse_down = True
         self.mouse_pressed = True
         self.request_redraw()
@@ -836,6 +891,7 @@ class UiContext:
         self.mouse_dy -= float(dy)
         self.shift_down = bool(modifiers & common.MOD_SHIFT)
         self.alt_down = bool(modifiers & common.MOD_ALT)
+        self.ctrl_down = bool(modifiers & common.MOD_ACCEL)
         if buttons & common.MOUSE_MIDDLE:
             self.request_redraw()
             return
@@ -860,6 +916,7 @@ class UiContext:
         self.mouse_y = self.win_height - float(y)
         self.shift_down = bool(modifiers & common.MOD_SHIFT)
         self.alt_down = bool(modifiers & common.MOD_ALT)
+        self.ctrl_down = bool(modifiers & common.MOD_ACCEL)
         if button == common.MOUSE_MIDDLE:
             self.middle_down = False
             self.middle_released = True
@@ -901,6 +958,7 @@ class UiContext:
         """Handle shortcut keys, Tab cycling, focus exit, and clipboard."""
         self.shift_down = bool(modifiers & common.MOD_SHIFT)
         self.alt_down = bool(modifiers & common.MOD_ALT)
+        self.ctrl_down = bool(modifiers & common.MOD_ACCEL)
         if symbol == common.KEY_ESCAPE:
             if self.open_menu is not None:
                 self.close_menu()
@@ -909,7 +967,14 @@ class UiContext:
                 self.close_popup()
                 return True
             if self.focused_id is not None:
+                prev_id = self.focused_id
                 self.clear_focus(commit=False)
+                if (
+                    isinstance(prev_id, tuple)
+                    and len(prev_id) == 4
+                    and prev_id[1] == 't_edit'
+                ):
+                    self.focused_id = prev_id[0]
                 return True
             self.pressed_keys.append(
                 (symbol, modifiers & common.MOD_SHORTCUT_MASK),
@@ -935,7 +1000,14 @@ class UiContext:
                 symbol in (common.KEY_RETURN, common.KEY_ENTER)
                 and not editor['multiline']
             ):
+                prev_id = self.focused_id
                 self.clear_focus(commit=True)
+                if (
+                    isinstance(prev_id, tuple)
+                    and len(prev_id) == 4
+                    and prev_id[1] == 't_edit'
+                ):
+                    self.focused_id = prev_id[0]
                 return True
 
             if ctrl:
@@ -989,6 +1061,7 @@ class UiContext:
         """Track modifier key release."""
         self.shift_down = bool(modifiers & common.MOD_SHIFT)
         self.alt_down = bool(modifiers & common.MOD_ALT)
+        self.ctrl_down = bool(modifiers & common.MOD_ACCEL)
 
     def on_text(self, text_value: str) -> bool:
         """Route typed text exclusively to the focused Caret."""

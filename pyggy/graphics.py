@@ -317,6 +317,10 @@ def _chevron_geometry(
         a = (-half, half * 0.45)
         b = (0.0, -half * 0.55)
         c = (half, half * 0.45)
+    elif direction == 'up':
+        a = (-half, -half * 0.45)
+        b = (0.0, half * 0.55)
+        c = (half, -half * 0.45)
     elif direction == 'check':
         a = (-half * 0.82, half * 0.02)
         b = (-half * 0.18, -half * 0.68)
@@ -954,8 +958,10 @@ class PrimitiveCache:
             entry['text'] = content
         pos = (x, y)
         if entry['pos'] != pos:
-            obj.x = x
-            obj.y = y
+            if entry['pos'][0] != x:
+                obj.x = x
+            if entry['pos'][1] != y:
+                obj.y = y
             entry['pos'] = pos
         if entry['color'] != color:
             obj.color = color

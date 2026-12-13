@@ -744,6 +744,205 @@ class TestNavigationAndWidgets(unittest.TestCase):
         ctx.build(draw_ui)
         self.assertTrue(data['checked'])
 
+    def test_table_selection_sorting_and_column_resize(self) -> None:
+        cursors: list[str] = []
+        ctx, _ = make_headless_ui(460.0, 280.0)
+        ctx._cursor_hook = cursors.append
+
+        data: dict[str, Any] = {
+            'active': 0,
+            'rows': [
+                {'shot': 'sh020', 'frames': 120, 'status': 'done'},
+                {'shot': 'sh010', 'frames': 40, 'status': 'queued'},
+                {'shot': 'sh030', 'frames': None, 'status': 'error'},
+            ],
+        }
+        changed_log: list[bool] = []
+
+        def draw_ui(layout: Any) -> None:
+            changed_log.append(
+                layout.table(
+                    columns=[
+                        'shot',
+                        ('frames', 'len', 'right'),
+                        'status',
+                    ],
+                    rows=data['rows'],
+                    data=data,
+                    active_index_key='active',
+                    weights=[1.0, 1.0, 1.0],
+                    height=180.0,
+                ),
+            )
+
+        ctx.build(draw_ui)
+        tbl_id = next(
+            k for k in ctx.rects if isinstance(k, tuple) and 'table' in k
+        )
+        tx, ty, tw, _ = ctx.rects[tbl_id]
+        hdr_h = float(ctx.theme['panel_header_height'])
+        row_h = float(ctx.theme['row_height'])
+        pad = 2.0
+
+        # Click second visual row (orig index 1 -> sh010)
+        click_at(ctx, draw_ui, tx + 30.0, ty + pad + hdr_h + row_h * 1.5)
+        self.assertEqual(data['active'], 1)
+        self.assertTrue(any(changed_log))
+
+        # Click 'frames' header (col 1) -> ascending sort (40, 120, None)
+        mid_x = tx + pad + (tw - 2.0 * pad) * 0.5
+        click_at(ctx, draw_ui, mid_x, ty + pad + hdr_h * 0.5)
+        self.assertEqual(ctx.get_table_sort(tbl_id), (1, False))
+        # Original rows list must never be mutated
+        self.assertEqual(data['rows'][0]['shot'], 'sh020')
+
+        # Click 'frames' header again -> descending sort (None, 120, 40)
+        click_at(ctx, draw_ui, mid_x, ty + pad + hdr_h * 0.5)
+        self.assertEqual(ctx.get_table_sort(tbl_id), (1, True))
+
+        # First visual row in desc sort is orig index 2 (None sorts last/first)
+        click_at(ctx, draw_ui, tx + 30.0, ty + pad + hdr_h + row_h * 0.5)
+        self.assertEqual(data['active'], 2)
+
+        # Third click resets sort to unsorted
+        click_at(ctx, draw_ui, mid_x, ty + pad + hdr_h * 0.5)
+        self.assertEqual(ctx.get_table_sort(tbl_id), (None, False))
+
+        # Drag divider between column 0 and column 1
+        item_w = tw - 2.0 * pad
+        div_x = tx + pad + item_w / 3.0
+        div_y = ty + pad + hdr_h * 0.5
+        gl_y = ctx.win_height - div_y
+        w_before = list(ctx.split_states[(tbl_id, 't_cols')])
+        ctx.on_mouse_press(div_x, gl_y, mouse.LEFT, 0)
+        ctx.build(draw_ui)
+        ctx.on_mouse_drag(div_x + 40.0, gl_y, 40.0, 0.0, mouse.LEFT, 0)
+        ctx.build(draw_ui)
+        ctx.on_mouse_release(div_x + 40.0, gl_y, mouse.LEFT, 0)
+        ctx.build(draw_ui)
+        w_after = ctx.split_states[(tbl_id, 't_cols')]
+        self.assertGreater(w_after[0], w_before[0])
+        self.assertLess(w_after[1], w_before[1])
+        self.assertIn('size_ew', cursors)
+        # Dragging a divider must not trigger column sorting
+        self.assertEqual(ctx.get_table_sort(tbl_id), (None, False))
+
+    def test_table_keyboard_navigation_and_inline_cell_editing(self) -> None:
+        from pyggy import common
+
+        ctx, _ = make_headless_ui(460.0, 260.0)
+        data: dict[str, Any] = {
+            'active': 0,
+            'rows': [
+                {'shot': 'sh010', 'frames': 120, 'approved': False},
+                {'shot': 'sh020', 'frames': 80, 'approved': True},
+                {'shot': 'sh030', 'frames': 200, 'approved': False},
+            ],
+        }
+
+        def draw_ui(layout: Any) -> None:
+            layout.table(
+                columns=['shot', 'frames', 'approved'],
+                rows=data['rows'],
+                data=data,
+                active_index_key='active',
+                editable=True,
+                height=160.0,
+            )
+
+        ctx.build(draw_ui)
+        tbl_id = next(
+            k for k in ctx.rects if isinstance(k, tuple) and 'table' in k
+        )
+        tx, ty, tw, _ = ctx.rects[tbl_id]
+        hdr_h = float(ctx.theme['panel_header_height'])
+        row_h = float(ctx.theme['row_height'])
+        pad = 2.0
+
+        # Click first row -> focuses table; Down/Up/End/Home navigate rows
+        row0_y = ty + pad + hdr_h + row_h * 0.5
+        click_at(ctx, draw_ui, tx + 30.0, row0_y)
+        self.assertEqual(ctx.focused_id, tbl_id)
+
+        ctx.on_key_press(common.KEY_DOWN, 0)
+        ctx.build(draw_ui)
+        self.assertEqual(data['active'], 1)
+
+        ctx.on_key_press(common.KEY_END, 0)
+        ctx.build(draw_ui)
+        self.assertEqual(data['active'], 2)
+
+        ctx.on_key_press(common.KEY_HOME, 0)
+        ctx.build(draw_ui)
+        self.assertEqual(data['active'], 0)
+
+        # Double-click 'frames' cell on row 0 -> edits int inline
+        item_w = tw - 2.0 * pad
+        col1_x = tx + pad + item_w * 0.5
+        click_at(ctx, draw_ui, col1_x, row0_y)
+        click_at(ctx, draw_ui, col1_x, row0_y)
+        self.assertIsNotNone(ctx.focused_editor)
+        ctx.on_text('256')
+        ctx.on_key_press(common.KEY_ENTER, 0)
+        ctx.build(draw_ui)
+        self.assertEqual(data['rows'][0]['frames'], 256)
+        self.assertIsInstance(data['rows'][0]['frames'], int)
+        # Focus returns to table after Enter so arrows keep working
+        self.assertEqual(ctx.focused_id, tbl_id)
+
+        # Enter opens active column ('shot' -> col 0); Escape cancels edit
+        ctx.on_key_press(common.KEY_LEFT, 0)
+        ctx.build(draw_ui)
+        self.assertEqual(ctx.get_table_col(tbl_id, 3), 0)
+        ctx.on_key_press(common.KEY_ENTER, 0)
+        ctx.build(draw_ui)
+        self.assertIsNotNone(ctx.focused_editor)
+        ctx.on_text('canceled_val')
+        ctx.on_key_press(common.KEY_ESCAPE, 0)
+        ctx.build(draw_ui)
+        self.assertEqual(data['rows'][0]['shot'], 'sh010')
+        self.assertEqual(ctx.focused_id, tbl_id)
+
+        # Right arrow moves active column to col 1 ('frames'); F2 edits it
+        ctx.on_key_press(common.KEY_RIGHT, 0)
+        ctx.build(draw_ui)
+        self.assertEqual(ctx.get_table_col(tbl_id, 3), 1)
+        ctx.on_key_press(common.KEY_F1 + 1, 0)
+        ctx.build(draw_ui)
+        self.assertIsNotNone(ctx.focused_editor)
+        ctx.on_text('300')
+        ctx.on_key_press(common.KEY_ENTER, 0)
+        ctx.build(draw_ui)
+        self.assertEqual(data['rows'][0]['frames'], 300)
+
+        # Single-click on bool checkbox ('approved') toggles immediately
+        cb_x = tx + pad + (item_w * 2.0 / 3.0) + 12.0
+        click_at(ctx, draw_ui, cb_x, row0_y)
+        self.assertTrue(data['rows'][0]['approved'])
+
+        # Space toggles active bool cell back to False
+        ctx.on_key_press(common.KEY_SPACE, 0)
+        ctx.build(draw_ui)
+        self.assertFalse(data['rows'][0]['approved'])
+
+        # Ctrl+Click on selected row deselects it (sets active to None)
+        gl_row0 = ctx.win_height - row0_y
+        ctx.on_mouse_press(tx + 30.0, gl_row0, mouse.LEFT, common.MOD_ACCEL)
+        ctx.build(draw_ui)
+        ctx.on_mouse_release(tx + 30.0, gl_row0, mouse.LEFT, common.MOD_ACCEL)
+        ctx.build(draw_ui)
+        self.assertIsNone(data['active'])
+
+        # Pressing Down when None selects first row (0)
+        ctx.on_key_press(common.KEY_DOWN, 0)
+        ctx.build(draw_ui)
+        self.assertEqual(data['active'], 0)
+
+        # Clicking empty space below rows also deselects (sets None)
+        empty_y = ty + pad + hdr_h + row_h * 4.5
+        click_at(ctx, draw_ui, tx + 30.0, empty_y)
+        self.assertIsNone(data['active'])
+
 
 if __name__ == '__main__':
     unittest.main()

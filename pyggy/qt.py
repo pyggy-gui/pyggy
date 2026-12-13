@@ -885,6 +885,12 @@ class QtPainterCache:
                 (cx + s * 0.24, cy),
                 (cx - s * 0.22, cy + s * 0.42),
             )
+        elif d == 'up':
+            pts = (
+                (cx - s * 0.42, cy + s * 0.22),
+                (cx, cy - s * 0.24),
+                (cx + s * 0.42, cy + s * 0.22),
+            )
         elif d == 'check':
             pts = (
                 (cx - s * 0.45, cy - s * 0.02),
@@ -1215,6 +1221,9 @@ class PyggyWidget(QtWidgets.QWidget):
         self.ui.on_mouse_press(
             gx, gy, _qt_button(event.button()), _qt_mods(event.modifiers()),
         )
+
+    def mouseDoubleClickEvent(self, event: Any) -> None:  # noqa: N802
+        self.mousePressEvent(event)
 
     def mouseReleaseEvent(self, event: Any) -> None:  # noqa: N802
         gx, gy = self._gl_pos(event)

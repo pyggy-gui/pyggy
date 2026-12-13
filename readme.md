@@ -131,6 +131,7 @@ qt_app.exec()
 - `shortcut('ctrl+s')` + automatic `Tab` / `Shift+Tab` keyboard focus navigation across text, numeric, `bool`, and `enum` fields
 - `image(source, height=150, fit='contain'|'cover'|'stretch')` (file path, `QPixmap`/`QImage`, or `pyglet.image`)
 - `list_view(items, data, active_index_key, height=140)`
+- `table(columns, rows, data, active_index_key, weights=None, resizable=True, sortable=True, editable=False, height=180)` (sortable, resizable, inline-editable multi-column table with `Up`/`Down` navigation)
 - `tree_view(nodes, data, active_id_key, height=180)` (collapsible hierarchy on nested dicts)
 - `popup(popup_id, width=240)` / `open_popup(popup_id)` / `close_popup()`
 - `context_menu(items)` (right-click menu attached to previous widget) & `tooltip(text)` (delayed hover bubble)
@@ -162,6 +163,7 @@ python3 demos/demo_canvas.py  # Interactive pan/zoom Canvas node graph
 python3 demos/demo_studio.py  # Studio layout: menu_bar, Outliner tree_view, tabs, disabled, image
 python3 demos/demo_multiview.py  # Single dict synced live across 4 different views & widgets
 python3 demos/demo_dialog.py  # Dialog layout with stretch() footer, weights, shortcuts, Tab navigation
+python3 demos/demo_table.py  # Sortable, resizable multi-column table bound to plain dicts
 python3 demos/demo_pyside6.py  # Pure QPainter PySide6 integration (pyggy.qt, zero OpenGL/pyglet)
 
 python3 -m unittest discover -s tests -v

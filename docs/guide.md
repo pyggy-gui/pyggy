@@ -515,6 +515,31 @@ layout.tree_view(
 )
 ```
 
+### `table`
+
+Sortable, resizable, scrollable multi-column table bound directly to a list of dicts, objects, or tuples. Cells containing `bool` values render automatically as checkboxes (single-click or `Space`/`Enter`/`F2` to toggle when editable). Supports arrow-key cell navigation (`Up`/`Down`/`Left`/`Right`/`Home`/`End`, with auto-scroll), optional inline cell editing (`editable=True` or a list of editable column keys, triggered via double-click or `Enter`/`F2`), and deselection (`Ctrl+Click` on the active row or click empty area below rows sets `data[active_index_key] = None`; `Esc` clears focus). Sorting is visual only (it never mutates `rows`), and `data[active_index_key]` always stores the original index into `rows`:
+
+```python
+app_data['selected_shot'] = 0
+app_data['shots'] = [
+    {'shot': 'sh010', 'frames': 120, 'status': 'done'},
+    {'shot': 'sh020', 'frames': 85, 'status': 'rendering'},
+]
+
+# Columns accept 'key', ('key', 'label'), or ('key', 'label', 'left'|'center'|'right')
+layout.table(
+    columns=['shot', ('frames', 'frames', 'right'), 'status'],
+    rows=app_data['shots'],
+    data=app_data,
+    active_index_key='selected_shot',
+    weights=[1.2, 1.0, 1.5],
+    resizable=True,
+    sortable=True,
+    editable=True,  # or editable=['shot', 'frames']
+    height=180,
+)
+```
+
 ---
 
 ## 7. Overlays (`tooltip`, `context_menu`, `popup`)
@@ -751,4 +776,4 @@ qt_app.exec()
 - **Keep `draw_ui` fast and deterministic**: `draw_ui` runs only on user events (0% idle CPU), and widget IDs are derived from the layout path plus `(id(data), key)`.
 - **Keep `app_data` separate from `ui_state`**: Put persistent domain data in `app_data` and ephemeral flags (drag state, status messages, cached textures) in `ui_state`.
 - **Prefer flat sub-layouts**: `col = p.column(align=True)` keeps code concise and easy to read; use `if p := layout.panel('...'):` when you want to skip computing data for a collapsed panel.
-- **Check the demos**: See [demo_core.py](../demos/demo_core.py), [demo_overlays.py](../demos/demo_overlays.py), [demo_canvas.py](../demos/demo_canvas.py), [demo_studio.py](../demos/demo_studio.py), [demo_dialog.py](../demos/demo_dialog.py), [demo_multiview.py](../demos/demo_multiview.py), and [demo_pyside6.py](../demos/demo_pyside6.py) for complete runnable examples.
+- **Check the demos**: See [demo_core.py](../demos/demo_core.py), [demo_overlays.py](../demos/demo_overlays.py), [demo_canvas.py](../demos/demo_canvas.py), [demo_studio.py](../demos/demo_studio.py), [demo_dialog.py](../demos/demo_dialog.py), [demo_table.py](../demos/demo_table.py), [demo_multiview.py](../demos/demo_multiview.py), and [demo_pyside6.py](../demos/demo_pyside6.py) for complete runnable examples.

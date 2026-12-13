@@ -120,7 +120,6 @@ def _update_split_drag(
             ):
                 weights[idx] = new_a
                 weights[idx + 1] = new_b
-                ui.request_redraw()
             ui.set_cursor('size_ew' if horizontal else 'size_ns')
         return drag_idx, hover_idx
 
@@ -1806,6 +1805,67 @@ class Layout:
                 data,
                 active_index_key,
                 label_fn=label_fn,
+                radii=rad,
+            ),
+            enabled=is_en,
+        )
+        return changed
+
+    def table(
+        self,
+        columns: list[Any] | tuple[Any, ...],
+        rows: list[Any] | tuple[Any, ...],
+        data: Any,
+        active_index_key: str,
+        weights: list[float] | tuple[float, ...] | None = None,
+        resizable: bool = True,
+        sortable: bool = True,
+        editable: bool | list[Any] | tuple[Any, ...] | set[Any] = False,
+        height: float = 180.0,
+        enabled: bool = True,
+    ) -> bool:
+        """Display a sortable, resizable, editable multi-column table."""
+        target = self._target()
+        if target._suppressed:
+            return False
+        wid = self._next_id(target, 'table', id(data), active_index_key)
+        is_en = self._is_enabled(target, enabled)
+        changed = (
+            self._run_in_target_context(
+                target,
+                lambda: overlays.interact_table(
+                    self.ui,
+                    wid,
+                    self.ui.rects.get(wid),
+                    columns,
+                    rows,
+                    data,
+                    active_index_key,
+                    weights=weights,
+                    resizable=resizable,
+                    sortable=sortable,
+                    editable=editable,
+                ),
+            )
+            if is_en
+            else False
+        )
+        self._add_leaf(
+            target,
+            wid,
+            float(height),
+            lambda rect, rad: overlays.render_table(
+                self.ui,
+                wid,
+                rect,
+                columns,
+                rows,
+                data,
+                active_index_key,
+                weights=weights,
+                resizable=resizable,
+                sortable=sortable,
+                editable=editable,
                 radii=rad,
             ),
             enabled=is_en,
