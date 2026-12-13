@@ -14,7 +14,7 @@ if str(ROOT) not in sys.path:
 
 import pyggy  # noqa: E402
 
-SAVE_PATH = Path(tempfile.gettempdir()) / "pyggy_studio_state.json"
+SAVE_PATH = Path(tempfile.gettempdir()) / 'pyggy_studio_state.json'
 
 
 def make_procedural_image(
@@ -42,90 +42,90 @@ def make_procedural_image(
             buf[idx + 2] = b
             buf[idx + 3] = 255
             idx += 4
-    return pyglet.image.ImageData(width, height, "RGBA", bytes(buf))
+    return pyglet.image.ImageData(width, height, 'RGBA', bytes(buf))
 
 
 def make_default_data() -> dict[str, Any]:
     """Return 100% JSON-serializable studio state."""
     return {
-        "active_tab": "Item",
-        "selected_id": "hero",
-        "image_fit": "contain",
-        "opacity": 255,
-        "tint": [0.9, 0.9, 0.9],
-        "notes": "Select nodes in the Outliner tree or switch tabs.",
-        "next_id": 10,
-        "tree": [
+        'active_tab': 'item',
+        'selected_id': 'hero',
+        'image_fit': 'contain',
+        'opacity': 255,
+        'tint': [0.9, 0.9, 0.9],
+        'notes': 'select nodes in the outliner tree or switch tabs.',
+        'next_id': 10,
+        'tree': [
             {
-                "id": "scene",
-                "name": "Scene Collection",
-                "visible": True,
-                "locked": True,
-                "pos": [0.0, 0.0, 0.0],
-                "children": [
+                'id': 'scene',
+                'name': 'scene collection',
+                'visible': True,
+                'locked': True,
+                'pos': [0.0, 0.0, 0.0],
+                'children': [
                     {
-                        "id": "cam",
-                        "name": "Main Camera",
-                        "visible": True,
-                        "locked": False,
-                        "pos": [0.0, -6.0, 2.5],
-                        "children": [],
+                        'id': 'cam',
+                        'name': 'main camera',
+                        'visible': True,
+                        'locked': False,
+                        'pos': [0.0, -6.0, 2.5],
+                        'children': [],
                     },
                     {
-                        "id": "lights",
-                        "name": "Lighting",
-                        "visible": True,
-                        "locked": False,
-                        "pos": [0.0, 0.0, 0.0],
-                        "children": [
+                        'id': 'lights',
+                        'name': 'lighting',
+                        'visible': True,
+                        'locked': False,
+                        'pos': [0.0, 0.0, 0.0],
+                        'children': [
                             {
-                                "id": "key",
-                                "name": "Key Light",
-                                "visible": True,
-                                "locked": False,
-                                "pos": [4.0, -2.0, 5.0],
-                                "children": [],
+                                'id': 'key',
+                                'name': 'key light',
+                                'visible': True,
+                                'locked': False,
+                                'pos': [4.0, -2.0, 5.0],
+                                'children': [],
                             },
                             {
-                                "id": "rim",
-                                "name": "Rim Light",
-                                "visible": True,
-                                "locked": False,
-                                "pos": [-3.5, 4.0, 3.0],
-                                "children": [],
+                                'id': 'rim',
+                                'name': 'rim light',
+                                'visible': True,
+                                'locked': False,
+                                'pos': [-3.5, 4.0, 3.0],
+                                'children': [],
                             },
                         ],
                     },
                     {
-                        "id": "assets",
-                        "name": "Assets",
-                        "visible": True,
-                        "locked": False,
-                        "pos": [0.0, 0.0, 0.0],
-                        "children": [
+                        'id': 'assets',
+                        'name': 'assets',
+                        'visible': True,
+                        'locked': False,
+                        'pos': [0.0, 0.0, 0.0],
+                        'children': [
                             {
-                                "id": "hero",
-                                "name": "Hero Mesh",
-                                "visible": True,
-                                "locked": False,
-                                "pos": [0.0, 0.0, 1.0],
-                                "children": [],
+                                'id': 'hero',
+                                'name': 'hero mesh',
+                                'visible': True,
+                                'locked': False,
+                                'pos': [0.0, 0.0, 1.0],
+                                'children': [],
                             },
                             {
-                                "id": "floor",
-                                "name": "Floor Plane",
-                                "visible": True,
-                                "locked": True,
-                                "pos": [0.0, 0.0, 0.0],
-                                "children": [],
+                                'id': 'floor',
+                                'name': 'floor plane',
+                                'visible': True,
+                                'locked': True,
+                                'pos': [0.0, 0.0, 0.0],
+                                'children': [],
                             },
                             {
-                                "id": "card",
-                                "name": "Texture Card",
-                                "visible": True,
-                                "locked": False,
-                                "pos": [2.0, 1.5, 0.5],
-                                "children": [],
+                                'id': 'card',
+                                'name': 'texture card',
+                                'visible': True,
+                                'locked': False,
+                                'pos': [2.0, 1.5, 0.5],
+                                'children': [],
                             },
                         ],
                     },
@@ -139,9 +139,9 @@ def _find_node(
     nodes: list[dict[str, Any]], target_id: str,
 ) -> dict[str, Any] | None:
     for node in nodes:
-        if node["id"] == target_id:
+        if node['id'] == target_id:
             return node
-        found = _find_node(node.get("children", []), target_id)
+        found = _find_node(node.get('children', []), target_id)
         if found is not None:
             return found
     return None
@@ -152,197 +152,195 @@ def main() -> None:
     app_data = make_default_data()
     theme = pyggy.make_theme()
     ui_state: dict[str, Any] = {
-        "status": "Use the top menu bar, Outliner tree, tabs, or canvas.",
-        "tex_tint": None,
-        "tex_img": None,
-        "reset_canvas": False,
+        'status': 'use the top menu bar, outliner tree, tabs, or canvas.',
+        'tex_tint': None,
+        'tex_img': None,
+        'reset_canvas': False,
     }
-    app_ref: dict[str, pyggy.App | None] = {"app": None}
+    app_ref: dict[str, pyggy.App | None] = {'app': None}
 
     def get_preview_image() -> pyglet.image.ImageData:
-        key = tuple(round(float(c), 2) for c in app_data["tint"])
-        if ui_state["tex_tint"] != key or ui_state["tex_img"] is None:
-            ui_state["tex_img"] = make_procedural_image(tint=app_data["tint"])
-            ui_state["tex_tint"] = key
-        return ui_state["tex_img"]
+        key = tuple(round(float(c), 2) for c in app_data['tint'])
+        if ui_state['tex_tint'] != key or ui_state['tex_img'] is None:
+            ui_state['tex_img'] = make_procedural_image(tint=app_data['tint'])
+            ui_state['tex_tint'] = key
+        return ui_state['tex_img']
 
     def add_child_to_selected() -> None:
-        parent = _find_node(app_data["tree"], str(app_data["selected_id"]))
+        parent = _find_node(app_data['tree'], str(app_data['selected_id']))
         if parent is None:
-            parent = app_data["tree"][0]
+            parent = app_data['tree'][0]
         nid = f"item_{app_data['next_id']}"
-        app_data["next_id"] += 1
-        parent.setdefault("children", []).append({
-            "id": nid,
-            "name": f"New Item {app_data['next_id'] - 1}",
-            "visible": True,
-            "locked": False,
-            "pos": [0.0, 0.0, 0.0],
-            "children": [],
+        app_data['next_id'] += 1
+        parent.setdefault('children', []).append({
+            'id': nid,
+            'name': f"new item {app_data['next_id'] - 1}",
+            'visible': True,
+            'locked': False,
+            'pos': [0.0, 0.0, 0.0],
+            'children': [],
         })
-        app_data["selected_id"] = nid
-        ui_state["status"] = f"Added {nid} under {parent['name']}."
+        app_data['selected_id'] = nid
+        ui_state['status'] = f"added {nid} under {parent['name']}."
 
     def draw_ui(layout: pyggy.Layout) -> None:
         # Top edge-to-edge menu bar
         mb = layout.menu_bar()
         file_act = mb.menu(
-            "File",
-            ["New Scene", "---", "Save JSON", "Load JSON", "---", "Quit"],
+            'file',
+            ['new scene', '---', 'save json', 'load json', '---', 'quit'],
         )
-        if file_act == "New Scene":
+        if file_act == 'new scene':
             app_data.clear()
             app_data.update(make_default_data())
-            if app_ref["app"] is not None:
-                app_ref["app"].invalidate()
-            ui_state["status"] = "Created fresh scene."
-        elif file_act == "Save JSON":
+            if app_ref['app'] is not None:
+                app_ref['app'].invalidate()
+            ui_state['status'] = 'created fresh scene.'
+        elif file_act == 'save json':
             SAVE_PATH.write_text(
-                json.dumps(app_data, indent=2) + "\n", encoding="utf-8",
+                json.dumps(app_data, indent=2) + '\n', encoding='utf-8',
             )
-            ui_state["status"] = f"Saved to {SAVE_PATH.name}."
-        elif file_act == "Load JSON" and SAVE_PATH.exists():
+            ui_state['status'] = f'saved to {SAVE_PATH.name}.'
+        elif file_act == 'load json' and SAVE_PATH.exists():
             app_data.clear()
-            app_data.update(json.loads(SAVE_PATH.read_text(encoding="utf-8")))
-            if app_ref["app"] is not None:
-                app_ref["app"].invalidate()
-            ui_state["status"] = f"Reloaded {SAVE_PATH.name}."
-        elif file_act == "Quit" and app_ref["app"] is not None:
-            app_ref["app"].close()
+            app_data.update(json.loads(SAVE_PATH.read_text(encoding='utf-8')))
+            if app_ref['app'] is not None:
+                app_ref['app'].invalidate()
+            ui_state['status'] = f'reloaded {SAVE_PATH.name}.'
+        elif file_act == 'quit' and app_ref['app'] is not None:
+            app_ref['app'].close()
 
-        edit_act = mb.menu("Edit", ["Add Child Item", "---", "Reset Tint"])
-        if edit_act == "Add Child Item":
+        edit_act = mb.menu('edit', ['add child item', '---', 'reset tint'])
+        if edit_act == 'add child item':
             add_child_to_selected()
-        elif edit_act == "Reset Tint":
-            app_data["tint"] = [0.9, 0.9, 0.9]
-            ui_state["status"] = "Reset image tint."
+        elif edit_act == 'reset tint':
+            app_data['tint'] = [0.9, 0.9, 0.9]
+            ui_state['status'] = 'reset image tint.'
 
         view_act = mb.menu(
-            "View",
+            'view',
             [
-                "Fit: Contain", "Fit: Cover", "Fit: Stretch",
-                "---", "Reset View",
+                'fit: contain', 'fit: cover', 'fit: stretch',
+                '---', 'reset view',
             ],
         )
-        if view_act == "Fit: Contain":
-            app_data["image_fit"] = "contain"
-        elif view_act == "Fit: Cover":
-            app_data["image_fit"] = "cover"
-        elif view_act == "Fit: Stretch":
-            app_data["image_fit"] = "stretch"
-        elif view_act == "Reset View":
-            ui_state["reset_canvas"] = True
+        if view_act == 'fit: contain':
+            app_data['image_fit'] = 'contain'
+        elif view_act == 'fit: cover':
+            app_data['image_fit'] = 'cover'
+        elif view_act == 'fit: stretch':
+            app_data['image_fit'] = 'stretch'
+        elif view_act == 'reset view':
+            ui_state['reset_canvas'] = True
 
         # Resizable two-pane workspace: Outliner/Inspector | Canvas
         workspace = layout.row(weights=[0.36, 0.64], resizable=True)
         left = workspace.frame(scrollable=True, border=True)
 
-        if p := left.panel("Outliner (tree_view)"):
+        if p := left.panel('outliner (tree_view)'):
             p.tree_view(
-                app_data["tree"], app_data, "selected_id", height=188,
+                app_data['tree'], app_data, 'selected_id', height=188,
             )
-            p.tooltip("Click chevron to fold, row to select, right-click menu")
-            if p.context_menu(["Add Child"]) == "Add Child":
+            p.tooltip('click chevron to fold, row to select, right-click menu')
+            if p.context_menu(['add child']) == 'add child':
                 add_child_to_selected()
-            if p.button("+ Add Child to Selected"):
+            if p.button('+ add child to selected'):
                 add_child_to_selected()
 
-        if p := left.panel("Inspector (tabs + image)"):
-            tab = p.tabs(app_data, "active_tab", ["Item", "Preview", "Notes"])
-            if tab == "Item":
-                sel_id = str(app_data["selected_id"])
-                sel = _find_node(app_data["tree"], sel_id)
+        if p := left.panel('inspector (tabs + image)'):
+            tab = p.tabs(app_data, 'active_tab', ['item', 'preview', 'notes'])
+            if tab == 'item':
+                sel_id = str(app_data['selected_id'])
+                sel = _find_node(app_data['tree'], sel_id)
                 if sel is not None:
-                    sel.setdefault("locked", False)
+                    sel.setdefault('locked', False)
                     p.prop(
-                        sel, "locked", label="Lock Item", widget="checkbox",
+                        sel, 'locked', label='lock item', widget='checkbox',
                     )
                     fields = p.column()
-                    fields.enabled = not sel["locked"]
-                    fields.prop(sel, "name", label="Name")
-                    fields.prop(sel, "pos", label="Position", step=0.1)
-                    fields.prop(
-                        sel, "visible", label="Visible", widget="checkbox",
-                    )
+                    fields.enabled = not sel['locked']
+                    fields.prop(sel, 'name')
+                    fields.prop(sel, 'pos', label='position', step=0.1)
+                    fields.prop(sel, 'visible', widget='checkbox')
                     can_reset = (
-                        not sel["locked"]
-                        and any(float(v) != 0.0 for v in sel["pos"])
+                        not sel['locked']
+                        and any(float(v) != 0.0 for v in sel['pos'])
                     )
-                    if p.button("Reset Position", enabled=can_reset):
-                        sel["pos"] = [0.0, 0.0, 0.0]
-                        ui_state["status"] = (
-                            f"Reset position of {sel['name']}."
+                    if p.button('reset position', enabled=can_reset):
+                        sel['pos'] = [0.0, 0.0, 0.0]
+                        ui_state['status'] = (
+                            f"reset position of {sel['name']}."
                         )
                     if not can_reset:
-                        p.tooltip("Unlock item or move it from (0, 0, 0)")
-            elif tab == "Preview":
+                        p.tooltip('unlock item or move it from (0, 0, 0)')
+            elif tab == 'preview':
                 p.image(
                     get_preview_image(),
                     height=140,
-                    fit=str(app_data["image_fit"]),
-                    opacity=int(app_data["opacity"]),
+                    fit=str(app_data['image_fit']),
+                    opacity=int(app_data['opacity']),
                 )
                 p.prop(
-                    app_data, "image_fit", label="Fit", widget="enum",
-                    items=["contain", "cover", "stretch"], expand=True,
+                    app_data, 'image_fit', label='fit', widget='enum',
+                    items=['contain', 'cover', 'stretch'], expand=True,
                 )
-                p.prop(app_data, "tint", label="Tint", widget="color")
+                p.prop(app_data, 'tint', widget='color')
                 p.prop(
-                    app_data, "opacity", label="Opacity",
-                    widget="slider", min_val=30, max_val=255, step=1,
+                    app_data, 'opacity',
+                    widget='slider', min_val=30, max_val=255, step=1,
                 )
-            elif tab == "Notes":
+            elif tab == 'notes':
                 p.prop(
-                    app_data, "notes", label="",
-                    widget="text_area", height=120,
+                    app_data, 'notes', label='',
+                    widget='text_area', height=120,
                 )
 
-        left.box().label(ui_state["status"], muted=True)
+        left.box().label(ui_state['status'], muted=True)
 
         # Right Canvas displaying the image texture with pan/zoom
         cv = workspace.canvas(pan_zoom=True)
-        if ui_state["reset_canvas"]:
+        if ui_state['reset_canvas']:
             cv.reset_view()
-            ui_state["reset_canvas"] = False
+            ui_state['reset_canvas'] = False
         cv.draw_grid(step=32.0, major_every=4)
         cv.draw_rect(
-            "img_card", 70.0, 70.0, 400.0, 268.0,
-            color=theme["panel_bg"], border_color=theme["border"],
+            'img_card', 70.0, 70.0, 400.0, 268.0,
+            color=theme['panel_bg'], border_color=theme['border'],
             border=1.0, radius=5.0, order=15,
         )
         cv.draw_text(
-            "img_title", "Canvas Image Viewer (pan & zoom)",
-            82.0, 84.0, color=theme["text_muted"], order=25,
+            'img_title', 'canvas image viewer (pan & zoom)',
+            82.0, 84.0, color=theme['text_muted'], order=25,
         )
         cv.draw_image(
-            "preview", get_preview_image(), 82.0, 100.0, 376.0, 226.0,
-            opacity=int(app_data["opacity"]), order=20,
+            'preview', get_preview_image(), 82.0, 100.0, 376.0, 226.0,
+            opacity=int(app_data['opacity']), order=20,
         )
         hud = (
-            f"Zoom: {int(round(cv.zoom * 100))}%  |  "
-            f"Fit: {app_data['image_fit']}"
+            f'zoom: {int(round(cv.zoom * 100))}%  |  '
+            f"fit: {app_data['image_fit']}"
         )
         cv.draw_rect(
-            "hud_bg", cv.width - 210.0, cv.height - 34.0, 200.0, 24.0,
-            color=(28, 28, 28, 215), border_color=theme["border"],
-            border=1.0, radius=4.0, order=45, space="local",
+            'hud_bg', cv.width - 210.0, cv.height - 34.0, 200.0, 24.0,
+            color=(28, 28, 28, 215), border_color=theme['border'],
+            border=1.0, radius=4.0, order=45, space='local',
         )
         cv.draw_text(
-            "hud_txt", hud, cv.width - 110.0, cv.height - 22.0,
-            color=theme["text_muted"], align="center", size=9.0,
-            order=46, space="local",
+            'hud_txt', hud, cv.width - 110.0, cv.height - 22.0,
+            color=theme['text_muted'], align='center', size=9.0,
+            order=46, space='local',
         )
 
     app = pyggy.App(
         draw_ui,
-        title="pyggy - Studio Demo (menu_bar, tree_view, tabs, image)",
+        title='pyggy - studio',
         width=960,
         height=600,
         theme=theme,
     )
-    app_ref["app"] = app
+    app_ref['app'] = app
     app.run()
 
 
-if __name__ == "__main__":
+if __name__ == '__main__':
     main()

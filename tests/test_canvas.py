@@ -7,7 +7,7 @@ from typing import Any
 
 import pyglet
 
-pyglet.options["shadow_window"] = False
+pyglet.options['shadow_window'] = False
 
 ROOT = Path(__file__).resolve().parent.parent
 if str(ROOT) not in sys.path:
@@ -27,17 +27,17 @@ class TestCanvas(unittest.TestCase):
 
         def draw_ui(layout: Any) -> None:
             with layout.canvas(x=100, y=50, width=500, height=400) as cv:
-                captured["cv"] = cv
+                captured['cv'] = cv
                 cv.draw_grid(step=40.0)
-                cv.draw_rect("box", 10.0, 20.0, 80.0, 40.0, (90, 90, 90, 255))
-                cv.draw_circle("dot", 50.0, 40.0, 6.0, (220, 220, 220, 255))
+                cv.draw_rect('box', 10.0, 20.0, 80.0, 40.0, (90, 90, 90, 255))
+                cv.draw_circle('dot', 50.0, 40.0, 6.0, (220, 220, 220, 255))
                 cv.draw_bezier(
-                    "curve", 0.0, 0.0, 120.0, 80.0, (200, 200, 200, 255),
+                    'curve', 0.0, 0.0, 120.0, 80.0, (200, 200, 200, 255),
                 )
-                cv.draw_text("lbl", "Node", 20.0, 30.0)
+                cv.draw_text('lbl', 'Node', 20.0, 30.0)
 
         ctx.build(draw_ui)
-        cv = captured["cv"]
+        cv = captured['cv']
         self.assertEqual(cv.rect, (100.0, 50.0, 500.0, 400.0))
         self.assertAlmostEqual(cv.zoom, 1.0)
         self.assertGreater(len(fake.scissors), 0)
@@ -55,7 +55,7 @@ class TestCanvas(unittest.TestCase):
         ctx.on_mouse_release(mx + 30.0, my_gl - 20.0, mouse.MIDDLE, 0)
         ctx.build(draw_ui)
 
-        cv = captured["cv"]
+        cv = captured['cv']
         self.assertAlmostEqual(cv.pan_x, 30.0)
         self.assertAlmostEqual(cv.pan_y, 20.0)
 
@@ -66,7 +66,7 @@ class TestCanvas(unittest.TestCase):
             100.0 + lx, ctx.win_height - (50.0 + ly), 0.0, 2.0,
         )
         ctx.build(draw_ui)
-        cv = captured["cv"]
+        cv = captured['cv']
         self.assertGreater(cv.zoom, 1.2)
         wx_after, wy_after = cv.local_to_world(lx, ly)
         self.assertAlmostEqual(wx_before, wx_after, places=4)
@@ -80,26 +80,26 @@ class TestCanvas(unittest.TestCase):
 
     def test_canvas_filtered_events_and_overlay_blocking(self) -> None:
         ctx, _ = make_headless_ui(600.0, 500.0)
-        node = {"x": 20.0, "y": 30.0, "dragging": False}
+        node = {'x': 20.0, 'y': 30.0, 'dragging': False}
         events: list[str] = []
 
         def draw_ui(layout: Any) -> None:
             cv = layout.canvas(x=100, y=50, width=400, height=300)
             if cv.left_pressed and cv.hit_world_rect(
-                node["x"], node["y"], 100.0, 60.0,
+                node['x'], node['y'], 100.0, 60.0,
             ):
-                node["dragging"] = True
-                events.append("press")
-            if cv.left_dragging and node["dragging"]:
+                node['dragging'] = True
+                events.append('press')
+            if cv.left_dragging and node['dragging']:
                 dx, dy = cv.delta_world
-                node["x"] += dx
-                node["y"] += dy
-            if cv.left_released and node["dragging"]:
-                node["dragging"] = False
-                events.append("release")
+                node['x'] += dx
+                node['y'] += dy
+            if cv.left_released and node['dragging']:
+                node['dragging'] = False
+                events.append('release')
             if cv.right_pressed:
-                events.append("right")
-            layout.context_menu(["Add"])
+                events.append('right')
+            layout.context_menu(['Add'])
 
         ctx.build(draw_ui)
         # Click outside canvas (x=20, y_tl=20) must NOT trigger press
@@ -118,9 +118,9 @@ class TestCanvas(unittest.TestCase):
         ctx.build(draw_ui)
         ctx.on_mouse_release(sx + 40.0, sy_gl - 15.0, mouse.LEFT, 0)
         ctx.build(draw_ui)
-        self.assertEqual(events, ["press", "release"])
-        self.assertAlmostEqual(node["x"], 60.0)
-        self.assertAlmostEqual(node["y"], 45.0)
+        self.assertEqual(events, ['press', 'release'])
+        self.assertAlmostEqual(node['x'], 60.0)
+        self.assertAlmostEqual(node['y'], 45.0)
 
         # Alt+Left drag pans without triggering node drag
         ctx.on_mouse_press(sx, sy_gl, mouse.LEFT, key.MOD_ALT)
@@ -131,14 +131,14 @@ class TestCanvas(unittest.TestCase):
         ctx.build(draw_ui)
         ctx.on_mouse_release(sx + 20.0, sy_gl, mouse.LEFT, key.MOD_ALT)
         ctx.build(draw_ui)
-        self.assertEqual(events, ["press", "release"])
+        self.assertEqual(events, ['press', 'release'])
 
         # Right-click opens context menu and blocks canvas hover while open
         ctx.on_mouse_press(200.0, ctx.win_height - 150.0, mouse.RIGHT, 0)
         ctx.build(draw_ui)
         self.assertIsNotNone(ctx.open_menu)
-        self.assertIn("right", events)
+        self.assertIn('right', events)
 
 
-if __name__ == "__main__":
+if __name__ == '__main__':
     unittest.main()

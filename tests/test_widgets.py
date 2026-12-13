@@ -9,7 +9,7 @@ from typing import Any
 
 import pyglet
 
-pyglet.options["shadow_window"] = False
+pyglet.options['shadow_window'] = False
 
 ROOT = Path(__file__).resolve().parent.parent
 if str(ROOT) not in sys.path:
@@ -37,19 +37,19 @@ class TestNavigationAndWidgets(unittest.TestCase):
 
         def draw_ui(layout: Any) -> None:
             mb = layout.menu_bar()
-            if act := mb.menu("File", ["New", "---", "Save"]):
-                actions.append(f"file:{act}")
-            if act := mb.menu("Edit", ["Undo", "Redo"]):
-                actions.append(f"edit:{act}")
+            if act := mb.menu('File', ['New', '---', 'Save']):
+                actions.append(f'file:{act}')
+            if act := mb.menu('Edit', ['Undo', 'Redo']):
+                actions.append(f'edit:{act}')
 
         ctx.build(draw_ui)
         file_rect = [
             r for k, r in ctx.rects.items()
-            if isinstance(k, tuple) and "File" in k
+            if isinstance(k, tuple) and 'File' in k
         ][0]
         edit_rect = [
             r for k, r in ctx.rects.items()
-            if isinstance(k, tuple) and "Edit" in k
+            if isinstance(k, tuple) and 'Edit' in k
         ][0]
 
         # Click File to open menu
@@ -62,15 +62,15 @@ class TestNavigationAndWidgets(unittest.TestCase):
         )
         ctx.build(draw_ui)
         self.assertIsNotNone(ctx.open_menu)
-        self.assertEqual(ctx.open_menu["kind"], "menu_bar")
-        self.assertIn("File", ctx.open_menu["id"])
+        self.assertEqual(ctx.open_menu['kind'], 'menu_bar')
+        self.assertIn('File', ctx.open_menu['id'])
 
         # Hover over Edit switches menu seamlessly without clicking
         ctx.on_mouse_motion(
             edit_rect[0] + 10.0, ctx.win_height - 12.0, 0.0, 0.0,
         )
         ctx.build(draw_ui)
-        self.assertIn("Edit", ctx.open_menu["id"])
+        self.assertIn('Edit', ctx.open_menu['id'])
 
         # Click second item ("Redo") in Edit menu: y_tl = 26 + 1 + 2 + 24 + 12
         ctx.on_mouse_press(
@@ -78,44 +78,44 @@ class TestNavigationAndWidgets(unittest.TestCase):
         )
         ctx.build(draw_ui)
         ctx.build(draw_ui)
-        self.assertEqual(actions, ["edit:Redo"])
+        self.assertEqual(actions, ['edit:Redo'])
         self.assertIsNone(ctx.open_menu)
 
     def test_tabs_switching(self) -> None:
         ctx, _ = make_headless_ui(400.0, 300.0)
-        data = {"tab": "General"}
+        data = {'tab': 'General'}
         active_seen: list[str] = []
 
         def draw_ui(layout: Any) -> None:
-            cur = layout.tabs(data, "tab", ["General", "Materials", "Export"])
+            cur = layout.tabs(data, 'tab', ['General', 'Materials', 'Export'])
             active_seen.append(cur)
 
         ctx.build(draw_ui)
-        self.assertEqual(active_seen[-1], "General")
+        self.assertEqual(active_seen[-1], 'General')
 
         # Click third tab ("Export"): right third of [8..392], y_tl=20
         click_at(ctx, draw_ui, 340.0, 20.0)
-        self.assertEqual(data["tab"], "Export")
-        self.assertEqual(active_seen[-1], "Export")
+        self.assertEqual(data['tab'], 'Export')
+        self.assertEqual(active_seen[-1], 'Export')
 
     def test_tree_view_collapse_and_selection(self) -> None:
         ctx, _ = make_headless_ui(400.0, 400.0)
         data: dict[str, Any] = {
-            "selected": "root",
-            "tree": [
+            'selected': 'root',
+            'tree': [
                 {
-                    "id": "root",
-                    "name": "Root",
-                    "children": [
-                        {"id": "c1", "name": "Child 1", "children": []},
-                        {"id": "c2", "name": "Child 2", "children": []},
+                    'id': 'root',
+                    'name': 'Root',
+                    'children': [
+                        {'id': 'c1', 'name': 'Child 1', 'children': []},
+                        {'id': 'c2', 'name': 'Child 2', 'children': []},
                     ],
                 },
             ],
         }
 
         def draw_ui(layout: Any) -> None:
-            layout.tree_view(data["tree"], data, "selected", height=160)
+            layout.tree_view(data['tree'], data, 'selected', height=160)
 
         ctx.build(draw_ui)
         # Click Child 1 (row 1: y_tl = 8 + 2 + 24 + 12 = 46, x = 80)
@@ -123,7 +123,7 @@ class TestNavigationAndWidgets(unittest.TestCase):
         ctx.build(draw_ui)
         ctx.on_mouse_release(80.0, ctx.win_height - 46.0, mouse.LEFT, 0)
         ctx.build(draw_ui)
-        self.assertEqual(data["selected"], "c1")
+        self.assertEqual(data['selected'], 'c1')
 
         # Click Root chevron (row 0: y_tl = 20, x = 18) -> collapses Root
         ctx.on_mouse_press(18.0, ctx.win_height - 20.0, mouse.LEFT, 0)
@@ -131,7 +131,7 @@ class TestNavigationAndWidgets(unittest.TestCase):
         ctx.on_mouse_release(18.0, ctx.win_height - 20.0, mouse.LEFT, 0)
         ctx.build(draw_ui)
         tree_id = next(iter(ctx.tree_states))
-        self.assertFalse(ctx.tree_states[tree_id]["root"])
+        self.assertFalse(ctx.tree_states[tree_id]['root'])
         # Ensure app_data stayed 100% JSON serializable (no UI flags injected)
         self.assertEqual(json.loads(json.dumps(data)), data)
 
@@ -140,113 +140,113 @@ class TestNavigationAndWidgets(unittest.TestCase):
         img = FakeImage(200, 100)
 
         def draw_ui(layout: Any) -> None:
-            layout.image(img, height=100, fit="contain")
+            layout.image(img, height=100, fit='contain')
             cv = layout.canvas(x=20, y=140, width=300, height=200)
-            cv.draw_image("spr", img, 10.0, 20.0, 100.0, 50.0)
+            cv.draw_image('spr', img, 10.0, 20.0, 100.0, 50.0)
 
         ctx.build(draw_ui)
         sprites = [
-            e for e in fake.entries.values() if e["kind"] == "sprite"
+            e for e in fake.entries.values() if e['kind'] == 'sprite'
         ]
         self.assertEqual(len(sprites), 2)
         # Contain fit of 200x100 inside ~580x96 => preserves 2:1 aspect ratio
-        w_rect = sprites[0]["state"]["rect"]
+        w_rect = sprites[0]['state']['rect']
         self.assertAlmostEqual(w_rect[2] / w_rect[3], 2.0, places=2)
 
     def test_rects_pruned_per_frame_and_bezier_single_polyline(self) -> None:
         ctx, fake = make_headless_ui(600.0, 400.0)
-        state = {"show": True}
+        state = {'show': True}
 
         def draw_ui(layout: Any) -> None:
-            if state["show"]:
-                layout.button("Transient")
+            if state['show']:
+                layout.button('Transient')
             cv = layout.canvas(x=10, y=50, width=300, height=200)
-            cv.draw_bezier("w1", 0.0, 0.0, 100.0, 50.0, (200, 200, 200, 255))
+            cv.draw_bezier('w1', 0.0, 0.0, 100.0, 50.0, (200, 200, 200, 255))
 
         ctx.build(draw_ui)
         self.assertTrue(
-            any("Transient" in k for k in ctx.rects if isinstance(k, tuple)),
+            any('Transient' in k for k in ctx.rects if isinstance(k, tuple)),
         )
         # Single batched polyline entry per Bezier curve (not 20 lines)
-        polys = [e for e in fake.entries.values() if e["kind"] == "polyline"]
+        polys = [e for e in fake.entries.values() if e['kind'] == 'polyline']
         self.assertEqual(len(polys), 1)
 
         # Hiding widget immediately removes its stale entry from ctx.rects
-        state["show"] = False
+        state['show'] = False
         ctx.build(draw_ui)
         self.assertFalse(
-            any("Transient" in k for k in ctx.rects if isinstance(k, tuple)),
+            any('Transient' in k for k in ctx.rects if isinstance(k, tuple)),
         )
 
     def test_disabled_container_widgets_and_tooltip(self) -> None:
         ctx, fake = make_headless_ui(600.0, 500.0)
         data: dict[str, Any] = {
-            "flag": False,
-            "val": 2.0,
-            "tab": "a",
-            "item_idx": 0,
-            "can_edit": False,
+            'flag': False,
+            'val': 2.0,
+            'tab': 'a',
+            'item_idx': 0,
+            'can_edit': False,
         }
         clicks: list[str] = []
         alphas: dict[str, float] = {}
         orig_upsert = fake._upsert
 
         def spy_upsert(kind: str, key_id: Any, state: dict[str, Any]) -> Any:
-            if isinstance(key_id, tuple) and kind == "bordered_rect":
-                alphas[str(key_id)] = getattr(fake, "alpha_scale", 1.0)
+            if isinstance(key_id, tuple) and kind == 'bordered_rect':
+                alphas[str(key_id)] = getattr(fake, 'alpha_scale', 1.0)
             return orig_upsert(kind, key_id, state)
 
         fake._upsert = spy_upsert  # type: ignore[method-assign]
 
         def draw_ui(layout: Any) -> None:
             col = layout.column()
-            col.enabled = data["can_edit"]
-            if col.button("Blocked"):
-                clicks.append("blocked")
-            col.tooltip("Enable editing first")
-            col.prop(data, "flag", widget="checkbox")
+            col.enabled = data['can_edit']
+            if col.button('Blocked'):
+                clicks.append('blocked')
+            col.tooltip('Enable editing first')
+            col.prop(data, 'flag', widget='checkbox')
             col.prop(
-                data, "val", widget="slider", min_val=0.0, max_val=10.0,
+                data, 'val', widget='slider', min_val=0.0, max_val=10.0,
             )
-            col.tabs(data, "tab", ["a", "b"])
-            col.list_view(["One", "Two"], data, "item_idx", height=60.0)
+            col.tabs(data, 'tab', ['a', 'b'])
+            col.list_view(['One', 'Two'], data, 'item_idx', height=60.0)
 
-            if layout.button("Locked", enabled=False):
-                clicks.append("locked")
-            if layout.button("Active"):
-                clicks.append("active")
+            if layout.button('Locked', enabled=False):
+                clicks.append('locked')
+            if layout.button('Active'):
+                clicks.append('active')
 
         ctx.build(draw_ui)
         blocked_id = next(
             k for k in ctx.rects
-            if isinstance(k, tuple) and "Blocked" in k
+            if isinstance(k, tuple) and 'Blocked' in k
         )
         locked_id = next(
             k for k in ctx.rects
-            if isinstance(k, tuple) and "Locked" in k
+            if isinstance(k, tuple) and 'Locked' in k
         )
         active_id = next(
             k for k in ctx.rects
-            if isinstance(k, tuple) and "Active" in k
+            if isinstance(k, tuple) and 'Active' in k
         )
         flag_id = next(
             k for k in ctx.rects
-            if isinstance(k, tuple) and "flag" in k
+            if isinstance(k, tuple) and 'flag' in k
         )
         tab_id = next(
             k for k in ctx.rects
-            if isinstance(k, tuple) and "tabs" in k
+            if isinstance(k, tuple) and 'tabs' in k
         )
 
         # Disabled alpha applied to blocked/locked and restored for active
-        expected_a = float(ctx.theme["disabled_alpha"])
+        expected_a = float(ctx.theme['disabled_alpha'])
         self.assertAlmostEqual(
-            alphas[str((blocked_id, "bg"))], expected_a, places=2,
+            alphas[str((blocked_id, 'bg'))], expected_a, places=2,
         )
         self.assertAlmostEqual(
-            alphas[str((locked_id, "bg"))], expected_a, places=2,
+            alphas[str((locked_id, 'bg'))], expected_a, places=2,
         )
-        self.assertAlmostEqual(alphas[str((active_id, "bg"))], 1.0, places=2)
+        self.assertAlmostEqual(alphas[str((active_id, 'bg'))], 1.0, places=2)
 
         # Clicks on disabled button, checkbox, and tabs are ignored
         bx, by, bw, bh = ctx.rects[blocked_id]
@@ -258,15 +258,15 @@ class TestNavigationAndWidgets(unittest.TestCase):
             bx + bw * 0.5, ctx.win_height - (by + bh * 0.5), 0.0, 0.0,
         )
         ctx.build(draw_ui)
-        self.assertEqual(ctx.tooltip_text, "Enable editing first")
+        self.assertEqual(ctx.tooltip_text, 'Enable editing first')
 
         fx, fy, fw, fh = ctx.rects[flag_id]
         click_at(ctx, draw_ui, fx + 10.0, fy + fh * 0.5)
-        self.assertFalse(data["flag"])
+        self.assertFalse(data['flag'])
 
         tx, ty, tw, th = ctx.rects[tab_id]
         click_at(ctx, draw_ui, tx + tw * 0.75, ty + th * 0.5)
-        self.assertEqual(data["tab"], "a")
+        self.assertEqual(data['tab'], 'a')
 
         lx, ly, lw, lh = ctx.rects[locked_id]
         click_at(ctx, draw_ui, lx + lw * 0.5, ly + lh * 0.5)
@@ -275,21 +275,21 @@ class TestNavigationAndWidgets(unittest.TestCase):
         # Enabled sibling still receives clicks normally
         ax, ay, aw, ah = ctx.rects[active_id]
         click_at(ctx, draw_ui, ax + aw * 0.5, ay + ah * 0.5)
-        self.assertEqual(clicks, ["active"])
+        self.assertEqual(clicks, ['active'])
 
     def test_disabling_focused_text_input_releases_focus(self) -> None:
         ctx, _ = make_headless_ui(500.0, 300.0)
-        data = {"name": "Alice", "editable": True}
+        data = {'name': 'Alice', 'editable': True}
 
         def draw_ui(layout: Any) -> None:
             layout.prop(
-                data, "name", label="Name", enabled=data["editable"],
+                data, 'name', label='Name', enabled=data['editable'],
             )
 
         ctx.build(draw_ui)
         str_id = next(
             k for k in ctx.rects
-            if isinstance(k, tuple) and "name" in k
+            if isinstance(k, tuple) and 'name' in k
         )
         sx, sy, sw, sh = ctx.rects[str_id]
         # Focus the text field while enabled
@@ -297,31 +297,31 @@ class TestNavigationAndWidgets(unittest.TestCase):
         self.assertEqual(ctx.focused_id, str_id)
 
         # Disabling the field releases focus immediately
-        data["editable"] = False
+        data['editable'] = False
         ctx.build(draw_ui)
         self.assertIsNone(ctx.focused_id)
-        ctx.on_text("Z")
-        self.assertEqual(data["name"], "Alice")
+        ctx.on_text('Z')
+        self.assertEqual(data['name'], 'Alice')
 
     def test_flow_frame_and_canvas_stretch_to_bottom(self) -> None:
         ctx, _ = make_headless_ui(800.0, 500.0)
 
         def draw_ui(layout: Any) -> None:
-            layout.label("Header 1")
-            layout.label("Header 2")
+            layout.label('Header 1')
+            layout.label('Header 2')
             sp = layout.split(factor=0.35)
             side = sp.frame(scrollable=True)
-            side.button("Inside")
+            side.button('Inside')
             sp.canvas()
 
         ctx.build(draw_ui)
         frame_id = next(
-            k for k in ctx.rects if isinstance(k, tuple) and "frame" in k
+            k for k in ctx.rects if isinstance(k, tuple) and 'frame' in k
         )
         canvas_id = next(
-            k for k in ctx.rects if isinstance(k, tuple) and "canvas" in k
+            k for k in ctx.rects if isinstance(k, tuple) and 'canvas' in k
         )
-        pad = float(ctx.theme["padding"])
+        pad = float(ctx.theme['padding'])
         fx, fy, fw, fh = ctx.rects[frame_id]
         cx, cy, cw, ch = ctx.rects[canvas_id]
         # Both start below the two header labels and stretch to window bottom
@@ -340,12 +340,12 @@ class TestNavigationAndWidgets(unittest.TestCase):
                 weights=[0.2, 0.55, 0.25], resizable=True,
             )
             f_tools = top_row.frame(scrollable=True)
-            f_tools.label("Tools")
+            f_tools.label('Tools')
             top_row.canvas()
             f_props = top_row.frame(scrollable=True)
-            f_props.label("Props")
+            f_props.label('Props')
             f_time = root_col.frame(scrollable=True)
-            f_time.label("Timeline")
+            f_time.label('Timeline')
 
         # First two frames initialize rects and verify initial weights
         ctx.build(draw_ui)
@@ -353,12 +353,12 @@ class TestNavigationAndWidgets(unittest.TestCase):
 
         frames = [
             (k, r) for k, r in ctx.rects.items()
-            if isinstance(k, tuple) and "frame" in k
+            if isinstance(k, tuple) and 'frame' in k
         ]
         self.assertEqual(len(frames), 3)
         canvas_rect = next(
             r for k, r in ctx.rects.items()
-            if isinstance(k, tuple) and "canvas" in k
+            if isinstance(k, tuple) and 'canvas' in k
         )
         tools_r = frames[0][1]
         props_r = frames[1][1]
@@ -371,7 +371,7 @@ class TestNavigationAndWidgets(unittest.TestCase):
         self.assertLessEqual(tools_r[1] + tools_r[3], time_r[1])
 
         # Drag first horizontal divider right by +80 px
-        gap = float(ctx.theme["spacing"])
+        gap = float(ctx.theme['spacing'])
         hx = tools_r[0] + tools_r[2] + gap * 0.5
         hy = tools_r[1] + tools_r[3] * 0.5
         gl_y = ctx.win_height - hy
@@ -407,12 +407,12 @@ class TestNavigationAndWidgets(unittest.TestCase):
         try:
             from PySide6 import QtGui
         except ImportError:
-            self.skipTest("PySide6 not installed")
+            self.skipTest('PySide6 not installed')
 
-        if not os.environ.get("DISPLAY") and not os.environ.get(
-            "WAYLAND_DISPLAY",
+        if not os.environ.get('DISPLAY') and not os.environ.get(
+            'WAYLAND_DISPLAY',
         ):
-            os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+            os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
         qt_app = QtGui.QGuiApplication.instance()
         if qt_app is None:
             qt_app = QtGui.QGuiApplication([])
@@ -430,35 +430,35 @@ class TestNavigationAndWidgets(unittest.TestCase):
             unschedule=lambda _fn: None,
         )
         data: dict[str, Any] = {
-            "name": "Alice",
-            "speed": 5.0,
-            "flag": True,
-            "mode": "B",
+            'name': 'Alice',
+            'speed': 5.0,
+            'flag': True,
+            'mode': 'B',
         }
 
         def draw_ui(layout: Any) -> None:
-            p = layout.panel("Qt")
-            p.prop(data, "name", label="Name")
+            p = layout.panel('Qt')
+            p.prop(data, 'name', label='Name')
             p.prop(
-                data, "speed", widget="slider", min_val=0.0, max_val=10.0,
+                data, 'speed', widget='slider', min_val=0.0, max_val=10.0,
             )
-            p.prop(data, "flag", widget="checkbox")
+            p.prop(data, 'flag', widget='checkbox')
             p.prop(
-                data, "mode", widget="enum", items=["A", "B"], expand=True,
+                data, 'mode', widget='enum', items=['A', 'B'], expand=True,
             )
 
         ctx.build(draw_ui)
         str_id = next(
-            k for k in ctx.rects if isinstance(k, tuple) and "name" in k
+            k for k in ctx.rects if isinstance(k, tuple) and 'name' in k
         )
         sx, sy, sw, sh = ctx.rects[str_id]
         click_at(ctx, draw_ui, sx + sw * 0.8, sy + sh * 0.5)
         self.assertEqual(ctx.focused_id, str_id)
-        ctx.on_text("!")
-        self.assertEqual(data["name"], "Alice!")
+        ctx.on_text('!')
+        self.assertEqual(data['name'], 'Alice!')
 
         # Paint into an offscreen QImage via QPainter (zero OpenGL)
-        fmt = qt_mod._enum(QtGui.QImage, "Format", "Format_ARGB32")
+        fmt = qt_mod._enum(QtGui.QImage, 'Format', 'Format_ARGB32')
         img = QtGui.QImage(400, 300, fmt)
         painter = QtGui.QPainter(img)
         try:
@@ -469,27 +469,27 @@ class TestNavigationAndWidgets(unittest.TestCase):
 
     def test_stretch_pins_dialog_footer_bottom_and_right(self) -> None:
         ctx, _ = make_headless_ui(420.0, 320.0)
-        data = {"path": "/tmp/out.exr", "fps": 24}
+        data = {'path': '/tmp/out.exr', 'fps': 24}
 
         def draw_ui(layout: Any) -> None:
-            p = layout.panel("Export")
-            p.prop(data, "path", label="Path")
-            p.prop(data, "fps", label="FPS")
+            p = layout.panel('Export')
+            p.prop(data, 'path', label='Path')
+            p.prop(data, 'fps', label='FPS')
             layout.stretch()
             bar = layout.row(align=True)
             bar.stretch()
-            bar.button("Cancel")
-            bar.button("OK")
+            bar.button('Cancel')
+            bar.button('OK')
 
         ctx.build(draw_ui)
-        pad = float(ctx.theme["padding"])
+        pad = float(ctx.theme['padding'])
         cancel_r = next(
             r for k, r in ctx.rects.items()
-            if isinstance(k, tuple) and "Cancel" in k
+            if isinstance(k, tuple) and 'Cancel' in k
         )
         ok_r = next(
             r for k, r in ctx.rects.items()
-            if isinstance(k, tuple) and "OK" in k
+            if isinstance(k, tuple) and 'OK' in k
         )
         # Footer buttons pinned cleanly to bottom edge and right edge
         self.assertAlmostEqual(
@@ -507,27 +507,27 @@ class TestNavigationAndWidgets(unittest.TestCase):
         changes: list[str] = []
         ctx, _ = make_headless_ui(600.0, 400.0)
         ctx._cursor_hook = changes.append
-        data = {"name": "Alice", "speed": 5.0}
+        data = {'name': 'Alice', 'speed': 5.0}
 
         def draw_ui(layout: Any) -> None:
             col = layout.column(weights=[0.6, 0.4], resizable=True)
             top = col.row(weights=[0.5, 0.5], resizable=True)
             f1 = top.frame(scrollable=True)
-            f1.prop(data, "name", label="Name")
-            f1.prop(data, "speed", widget="slider", min_val=0.0, max_val=10.0)
+            f1.prop(data, 'name', label='Name')
+            f1.prop(data, 'speed', widget='slider', min_val=0.0, max_val=10.0)
             f2 = top.frame(scrollable=True)
-            f2.button("Ok")
+            f2.button('Ok')
             bot = col.frame(scrollable=True)
-            bot.label("Bottom")
+            bot.label('Bottom')
 
         ctx.build(draw_ui)
         ctx.build(draw_ui)
-        self.assertEqual(ctx.cursor, "default")
+        self.assertEqual(ctx.cursor, 'default')
 
         # Hover text input -> "text"
         name_r = next(
             r for k, r in ctx.rects.items()
-            if isinstance(k, tuple) and "name" in k
+            if isinstance(k, tuple) and 'name' in k
         )
         ctx.on_mouse_motion(
             name_r[0] + name_r[2] * 0.8,
@@ -536,12 +536,12 @@ class TestNavigationAndWidgets(unittest.TestCase):
             0.0,
         )
         ctx.build(draw_ui)
-        self.assertEqual(ctx.cursor, "text")
+        self.assertEqual(ctx.cursor, 'text')
 
         # Hover slider -> "size_ew"
         spd_r = next(
             r for k, r in ctx.rects.items()
-            if isinstance(k, tuple) and "speed" in k
+            if isinstance(k, tuple) and 'speed' in k
         )
         ctx.on_mouse_motion(
             spd_r[0] + spd_r[2] * 0.5,
@@ -550,15 +550,15 @@ class TestNavigationAndWidgets(unittest.TestCase):
             0.0,
         )
         ctx.build(draw_ui)
-        self.assertEqual(ctx.cursor, "size_ew")
+        self.assertEqual(ctx.cursor, 'size_ew')
 
         # Hover vertical splitter divider -> "size_ns"
         frames = [
             r for k, r in ctx.rects.items()
-            if isinstance(k, tuple) and "frame" in k
+            if isinstance(k, tuple) and 'frame' in k
         ]
         bot_r = frames[2]
-        gap = float(ctx.theme["spacing"])
+        gap = float(ctx.theme['spacing'])
         ctx.on_mouse_motion(
             bot_r[0] + bot_r[2] * 0.5,
             ctx.win_height - (bot_r[1] - gap * 0.5),
@@ -566,94 +566,94 @@ class TestNavigationAndWidgets(unittest.TestCase):
             0.0,
         )
         ctx.build(draw_ui)
-        self.assertEqual(ctx.cursor, "size_ns")
+        self.assertEqual(ctx.cursor, 'size_ns')
 
         # Repeated frame at same position does not re-fire cursor_hook
         prev_len = len(changes)
         ctx.build(draw_ui)
         self.assertEqual(len(changes), prev_len)
-        self.assertEqual(changes, ["text", "size_ew", "size_ns"])
+        self.assertEqual(changes, ['text', 'size_ew', 'size_ns'])
 
     def test_placeholder_shown_only_when_empty(self) -> None:
         ctx, fake = make_headless_ui(400.0, 260.0)
-        data = {"query": "", "notes": ""}
+        data = {'query': '', 'notes': ''}
 
         def draw_ui(layout: Any) -> None:
-            layout.prop(data, "query", label="Search", placeholder="Filter...")
+            layout.prop(data, 'query', label='Search', placeholder='Filter...')
             layout.prop(
                 data,
-                "notes",
-                label="Notes",
-                widget="text_area",
+                'notes',
+                label='Notes',
+                widget='text_area',
                 height=80,
-                placeholder="Type notes...",
+                placeholder='Type notes...',
             )
 
         ctx.build(draw_ui)
         ph_entries = [
             e for k, e in fake.entries.items()
-            if isinstance(k, tuple) and len(k) == 2 and k[1] == "ph"
+            if isinstance(k, tuple) and len(k) == 2 and k[1] == 'ph'
         ]
         self.assertEqual(len(ph_entries), 2)
-        self.assertTrue(all(e["visible"] for e in ph_entries))
+        self.assertTrue(all(e['visible'] for e in ph_entries))
         self.assertEqual(
-            {e["state"]["text"] for e in ph_entries},
-            {"Filter...", "Type notes..."},
+            {e['state']['text'] for e in ph_entries},
+            {'Filter...', 'Type notes...'},
         )
 
         # Filling query hides its placeholder while notes keeps its own
-        data["query"] = "hero"
+        data['query'] = 'hero'
         ctx.build(draw_ui)
         vis_ph = [
-            e["state"]["text"]
+            e['state']['text']
             for k, e in fake.entries.items()
             if isinstance(k, tuple)
             and len(k) == 2
-            and k[1] == "ph"
-            and e["visible"]
+            and k[1] == 'ph'
+            and e['visible']
         ]
-        self.assertEqual(vis_ph, ["Type notes..."])
+        self.assertEqual(vis_ph, ['Type notes...'])
 
     def test_tab_focus_cycling_and_shortcuts(self) -> None:
         from pyggy import common
 
         ctx, _ = make_headless_ui(420.0, 300.0)
         data: dict[str, Any] = {
-            "first": "A",
-            "locked": "Skip",
-            "count": 10,
+            'first': 'A',
+            'locked': 'Skip',
+            'count': 10,
         }
         events: list[str] = []
 
         def draw_ui(layout: Any) -> None:
-            layout.prop(data, "first", label="First")
-            layout.prop(data, "locked", label="Locked", enabled=False)
-            layout.prop(data, "count", label="Count")
-            if layout.shortcut("ctrl+s"):
-                events.append("save")
-            if layout.shortcut("delete"):
-                events.append("delete")
+            layout.prop(data, 'first', label='First')
+            layout.prop(data, 'locked', label='Locked', enabled=False)
+            layout.prop(data, 'count', label='Count')
+            if layout.shortcut('ctrl+s'):
+                events.append('save')
+            if layout.shortcut('delete'):
+                events.append('delete')
             col = layout.column(enabled=False)
-            if col.shortcut("ctrl+d"):
-                events.append("disabled")
+            if col.shortcut('ctrl+d'):
+                events.append('disabled')
 
         ctx.build(draw_ui)
         first_id = next(
-            k for k in ctx.rects if isinstance(k, tuple) and "first" in k
+            k for k in ctx.rects if isinstance(k, tuple) and 'first' in k
         )
         count_id = next(
-            k for k in ctx.rects if isinstance(k, tuple) and "count" in k
+            k for k in ctx.rects if isinstance(k, tuple) and 'count' in k
         )
 
         # Plain Delete fires when not typing
         ctx.on_key_press(common.KEY_DELETE, 0)
         ctx.build(draw_ui)
-        self.assertEqual(events, ["delete"])
+        self.assertEqual(events, ['delete'])
 
         # Disabled container suppresses shortcuts
-        ctx.on_key_press(ord("d"), common.MOD_ACCEL)
+        ctx.on_key_press(ord('d'), common.MOD_ACCEL)
         ctx.build(draw_ui)
-        self.assertEqual(events, ["delete"])
+        self.assertEqual(events, ['delete'])
 
         # Tab focuses first enabled field, skips disabled field, hits count
         self.assertTrue(ctx.on_key_press(common.KEY_TAB, 0))
@@ -662,44 +662,44 @@ class TestNavigationAndWidgets(unittest.TestCase):
 
         # Plain Delete is ignored while typing, but Ctrl+S still fires
         ctx.on_key_press(common.KEY_DELETE, 0)
-        ctx.on_key_press(ord("s"), common.MOD_ACCEL)
+        ctx.on_key_press(ord('s'), common.MOD_ACCEL)
         ctx.build(draw_ui)
-        self.assertEqual(events, ["delete", "save"])
+        self.assertEqual(events, ['delete', 'save'])
 
         # Next Tab jumps over disabled 'locked' directly to numeric 'count'
         self.assertTrue(ctx.on_key_press(common.KEY_TAB, 0))
         ctx.build(draw_ui)
         self.assertEqual(ctx.focused_id, count_id)
-        ctx.on_text("42")
+        ctx.on_text('42')
         # Shift+Tab (including X11 ISO_Left_Tab 0xFE20) commits and goes back
         self.assertTrue(
             ctx.on_key_press(common.KEY_ISO_LEFT_TAB, common.MOD_SHIFT),
         )
         ctx.build(draw_ui)
-        self.assertEqual(data["count"], 42)
+        self.assertEqual(data['count'], 42)
         self.assertEqual(ctx.focused_id, first_id)
 
     def test_enum_tab_focus_arrows_and_dropdown_space(self) -> None:
         from pyggy import common
 
         ctx, _ = make_headless_ui(420.0, 260.0)
-        data = {"radio": "EXR", "drop": "A"}
+        data = {'radio': 'EXR', 'drop': 'A'}
 
         def draw_ui(layout: Any) -> None:
             layout.prop(
-                data, "radio", widget="enum",
-                items=["EXR", "PNG", "MP4"], expand=True,
+                data, 'radio', widget='enum',
+                items=['EXR', 'PNG', 'MP4'], expand=True,
             )
             layout.prop(
-                data, "drop", widget="enum", items=["A", "B", "C"],
+                data, 'drop', widget='enum', items=['A', 'B', 'C'],
             )
 
         ctx.build(draw_ui)
         radio_id = next(
-            k for k in ctx.rects if isinstance(k, tuple) and "radio" in k
+            k for k in ctx.rects if isinstance(k, tuple) and 'radio' in k
         )
         drop_id = next(
-            k for k in ctx.rects if isinstance(k, tuple) and "drop" in k
+            k for k in ctx.rects if isinstance(k, tuple) and 'drop' in k
         )
 
         # Tab focuses radio enum; Right arrow moves EXR -> PNG
@@ -708,7 +708,7 @@ class TestNavigationAndWidgets(unittest.TestCase):
         self.assertEqual(ctx.focused_id, radio_id)
         ctx.on_key_press(common.KEY_RIGHT, 0)
         ctx.build(draw_ui)
-        self.assertEqual(data["radio"], "PNG")
+        self.assertEqual(data['radio'], 'PNG')
 
         # Next Tab focuses dropdown enum; Left wraps A -> C, Space opens menu
         ctx.on_key_press(common.KEY_TAB, 0)
@@ -716,25 +716,25 @@ class TestNavigationAndWidgets(unittest.TestCase):
         self.assertEqual(ctx.focused_id, drop_id)
         ctx.on_key_press(common.KEY_LEFT, 0)
         ctx.build(draw_ui)
-        self.assertEqual(data["drop"], "C")
+        self.assertEqual(data['drop'], 'C')
 
         ctx.on_key_press(common.KEY_SPACE, 0)
         ctx.build(draw_ui)
         self.assertIsNotNone(ctx.open_menu)
-        self.assertEqual(ctx.open_menu["id"], drop_id)
+        self.assertEqual(ctx.open_menu['id'], drop_id)
 
     def test_checkbox_tab_focus_and_space_toggle(self) -> None:
         from pyggy import common
 
         ctx, _ = make_headless_ui(400.0, 200.0)
-        data = {"checked": False}
+        data = {'checked': False}
 
         def draw_ui(layout: Any) -> None:
-            layout.prop(data, "checked", label="Active", widget="checkbox")
+            layout.prop(data, 'checked', label='Active', widget='checkbox')
 
         ctx.build(draw_ui)
         cb_id = next(
-            k for k in ctx.rects if isinstance(k, tuple) and "checked" in k
+            k for k in ctx.rects if isinstance(k, tuple) and 'checked' in k
         )
         ctx.on_key_press(common.KEY_TAB, 0)
         ctx.build(draw_ui)
@@ -742,8 +742,8 @@ class TestNavigationAndWidgets(unittest.TestCase):
 
         ctx.on_key_press(common.KEY_SPACE, 0)
         ctx.build(draw_ui)
-        self.assertTrue(data["checked"])
+        self.assertTrue(data['checked'])
 
 
-if __name__ == "__main__":
+if __name__ == '__main__':
     unittest.main()

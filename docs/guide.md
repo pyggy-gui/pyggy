@@ -14,7 +14,7 @@ Complete reference of all containers, widgets, overlays, custom `Canvas` drawing
 6. [Display, Navigation & Data Views](#6-display-navigation--data-views)
 7. [Overlays (`tooltip`, `context_menu`, `popup`)](#7-overlays-tooltip-context_menu-popup)
 8. [Custom 2D `Canvas`](#8-custom-2d-canvas)
-9. [JSON Save / Load & `invalidate()`](#9-json-save--load--invalidate)
+9. [JSON Save / Load, `refresh()` & `invalidate()`](#9-json-save--load-refresh--invalidate)
 10. [Live Themes](#10-live-themes)
 11. [Embedding in Qt / PySide (`pyggy.qt`)](#11-embedding-in-qt--pyside-pyggyqt)
 12. [Best Practices](#12-best-practices)
@@ -23,55 +23,73 @@ Complete reference of all containers, widgets, overlays, custom `Canvas` drawing
 
 ## 1. Core Concepts
 
-`pyggy` separates your application into three independent layers:
+`pyggy` separates your application into three independent layers so the same `draw_ui(layout)` function runs identically in standalone windows (**Pyglet 2.x**) and embedded Qt panels (**PySide6 / PySide2** via pure `QPainter`):
 
-- **`prop` (Data)**: Widgets never own values. `layout.prop(data, "key")` reads and writes directly into plain Python `dict`s or objects (`getattr` / `setattr`). Keep business state (`app_data`) 100% JSON-serializable, and keep transient UI state (`ui_state`) separate.
-- **`layout` (Geometry)**: Pure Top-Left `(0, 0)` (Y downward) single-pass layout tree. Supports both flat Blender-style handles (`col = p.column()`) and optional `with` blocks (`with p.column():`).
-- **`ui` (Rendering & Events)**: Event-driven Pyglet 2.x renderer (0% idle CPU) with a single global `Batch`, dirty-checked primitive cache, and nested OpenGL `ScissorGroup` clipping.
+- **`prop` (Data)**: Widgets never own values. `layout.prop(data, 'key')` reads and writes directly into plain Python `dict`s or objects (`getattr` / `setattr`). Keep business state (`app_data`) 100% JSON-serializable, and keep transient UI state (`ui_state`) separate.
+- **`layout` (Geometry)**: Pure Top-Left `(0, 0)` (Y downward) single-pass layout tree. Supports both flat sub-layout handles (`col = p.column()`) and optional `with` blocks (`with p.column():`).
+- **`ui` & Backends (Rendering & Events)**: Event-driven rendering (0% idle CPU) with cached primitives, nested clipping, contextual mouse cursors, and keyboard focus management - backed either by **Pyglet 2.x** (`pyggy.App`) or pure-`QPainter` **PySide6 / PySide2** (`pyggy.qt.PyggyWidget`, zero OpenGL and zero `pyglet` required).
 
 ---
 
 ## 2. Launching an Application
 
-### Quick one-liner with `pyggy.run()`
+Write your UI once as a `draw_ui(layout: pyggy.Layout) -> None` function, then host it in either backend.
+
+### Standalone Window - `pyggy.run()` / `pyggy.App` (Pyglet)
 
 ```python
 import pyggy
 
-app_data = {"count": 0}
+app_data = {'count': 0}
 
 def draw_ui(layout: pyggy.Layout) -> None:
     layout.label(f"Count: {app_data['count']}")
-    if layout.button("Increment"):
-        app_data["count"] += 1
+    if layout.button('Increment'):
+        app_data['count'] += 1
 
 pyggy.run(
     draw_ui,
-    title="Counter",
+    title='Counter',
     width=400,
     height=200,
     resizable=True,
-    icon="assets/pyggy_icon.png",  # optional PNG/ICO path or Pyglet image
+    icon='assets/pyggy_icon.png',  # optional PNG/ICO path or image object
 )
 ```
 
-### Full control with `pyggy.App`
-
-Use `pyggy.App` when you need access to `app.invalidate()`, `app.set_theme(...)`, `app.set_icon(...)`, or `app.window`:
+Use `pyggy.App` when you need `app.refresh()`, `app.invalidate()`, `app.close()`, `app.set_theme(...)`, `app.set_icon(...)`, or `app.window`:
 
 ```python
-theme = pyggy.make_theme({"corner_radius": 4.0})
+theme = pyggy.make_theme({'corner_radius': 4.0})
 app = pyggy.App(
     draw_ui,
-    title="My Tool",
+    title='My Tool',
     width=960,
     height=600,
     resizable=True,
     theme=theme,
-    icon="assets/pyggy_icon.png",
+    icon='assets/pyggy_icon.png',
 )
 app.run()
 ```
+
+### Embedded in Qt / PySide6 / PySide2 - `pyggy.qt.PyggyWidget`
+
+Use the exact same `draw_ui` inside any `QMainWindow`, dock widget, or VFX DCC (Nuke, Maya, Houdini) with zero OpenGL and zero `pyglet` dependency:
+
+```python
+from PySide6 import QtWidgets
+from pyggy.qt import PyggyWidget
+
+qt_app = QtWidgets.QApplication([])
+win = QtWidgets.QMainWindow()
+view = PyggyWidget(draw_ui)
+win.setCentralWidget(view)
+win.show()
+qt_app.exec()
+```
+
+See [Section 11](#11-embedding-in-qt--pyside-pyggyqt) for bidirectional Qt integration, `view.refresh()`, `view.invalidate()`, and multi-view hosting.
 
 ---
 
@@ -82,13 +100,13 @@ Every container supports **flat style** (recommended for concise code) and **`wi
 ```python
 # Flat style (less indentation)
 col = layout.column(align=True)
-col.button("One")
-col.button("Two")
+col.button('One')
+col.button('Two')
 
 # Equivalent with-block style
 with layout.column(align=True):
-    layout.button("One")
-    layout.button("Two")
+    layout.button('One')
+    layout.button('Two')
 ```
 
 ### `column` and `row`
@@ -113,16 +131,16 @@ row = layout.row(
 ```python
 # Joined button bar
 bar = layout.row(align=True)
-bar.button("Cut")
-bar.button("Copy")
-bar.button("Paste")
+bar.button('Cut')
+bar.button('Copy')
+bar.button('Paste')
 
 # Proportional form row (75% input + 25% button)
 r = layout.row(weights=[3, 1])
-r.prop(app_data, "path", label="")
-r.button("Browse")
+r.prop(app_data, 'path', label='')
+r.button('Browse')
 
-# Blender-style resizable workspace: (Tools | Canvas | Props) over Timeline
+# Multi-pane resizable workspace: (Tools | Canvas | Props) over Timeline
 root = layout.column(weights=[0.72, 0.28], resizable=True)
 top = root.row(weights=[0.18, 0.57, 0.25], resizable=True)
 tools = top.frame(scrollable=True)
@@ -137,8 +155,8 @@ Two-column shortcut for `row(weights=[factor, 1.0 - factor], resizable=...)`:
 
 ```python
 sp = layout.split(factor=0.35, spacing=None, align=False, enabled=True, resizable=False)
-sp.label("Output", muted=True)
-sp.prop(app_data, "output_path", label="")
+sp.label('Output', muted=True)
+sp.prop(app_data, 'output_path', label='')
 ```
 
 ### `box`
@@ -147,7 +165,7 @@ Bordered rounded group container for visually grouping related controls:
 
 ```python
 b = layout.box(padding=None, enabled=True)
-b.label("Summary", muted=True)
+b.label('Summary', muted=True)
 b.progress_bar(0.75)
 ```
 
@@ -157,18 +175,18 @@ Collapsible section with clickable header and fold chevron. Its open/closed stat
 
 ```python
 # Simple flat style (children are automatically skipped when collapsed)
-p = layout.panel("Transform", default_open=True, enabled=True)
-p.prop(app_data, "pos", label="Position")
+p = layout.panel('Transform', default_open=True, enabled=True)
+p.prop(app_data, 'pos', label='Position')
 
 # Optional truthy check to skip expensive work when collapsed
-if p := layout.panel("Heavy Stats", default_open=False):
+if p := layout.panel('Heavy Stats', default_open=False):
     stats = compute_expensive_stats()
     p.label(stats)
 ```
 
 ### `frame` and `scroll_area`
 
-Clipped containers (`ScissorGroup`) with optional vertical scrollbar (mouse wheel + thumb drag):
+Clipped containers with optional vertical scrollbar (mouse wheel + thumb drag):
 
 ```python
 # Absolute-positioned side panel stretching to bottom of window (height=None)
@@ -186,7 +204,7 @@ side = layout.frame(
 # Flow-positioned scrollable region (no x/y)
 area = side.scroll_area(height=180)
 for i in range(30):
-    area.label(f"Row {i}")
+    area.label(f'Row {i}')
 ```
 
 - Pass `x` and/or `y` for absolute window placement. Leaving `width=None` or `height=None` auto-stretches to the window edge minus padding.
@@ -202,40 +220,40 @@ layout.separator()  # default height with thin line
 layout.separator(height=16, line=False)  # pure vertical spacer
 
 # Classic dialog: settings on top, Cancel / OK pinned to bottom-right
-p = layout.panel("Export Settings")
-p.prop(app_data, "path", label="Output")
+p = layout.panel('Export Settings')
+p.prop(app_data, 'path', label='Output')
 layout.stretch()
 
 bar = layout.row(align=True)
 bar.stretch()
-bar.button("Cancel")
-bar.button("OK")
+bar.button('Cancel')
+bar.button('OK')
 ```
 
 ---
 
 ## 4. Disabling Widgets & Containers (`enabled`)
 
-`enabled` is a plain Python boolean evaluated every frame — nothing is injected into `app_data`. You can derive it from business data, a computed condition, or transient UI state.
+`enabled` is a plain Python boolean evaluated every frame - nothing is injected into `app_data`. You can derive it from business data, a computed condition, or transient UI state.
 
-### Disable an entire container (Blender style)
+### Disable an entire container
 
 ```python
-p.prop(item, "locked", label="Lock Item", widget="checkbox")
+p.prop(item, 'locked', label='Lock Item', widget='checkbox')
 
 fields = p.column()
-fields.enabled = not item["locked"]
-fields.prop(item, "name", label="Name")
-fields.prop(item, "pos", label="Position")
-fields.prop(item, "visible", label="Visible", widget="checkbox")
+fields.enabled = not item['locked']
+fields.prop(item, 'name', label='Name')
+fields.prop(item, 'pos', label='Position')
+fields.prop(item, 'visible', label='Visible', widget='checkbox')
 ```
 
 You can also pass `enabled=` directly to any container (`column`, `row`, `split`, `box`, `panel`, `frame`, `scroll_area`, `menu_bar`):
 
 ```python
 row = p.row(align=True, enabled=can_edit)
-row.button("Apply")
-row.button("Reset")
+row.button('Apply')
+row.button('Reset')
 ```
 
 ### Disable a single widget
@@ -243,16 +261,16 @@ row.button("Reset")
 Every interactive widget (`button`, `prop`, `tabs`, `list_view`, `tree_view`, `menu`, `label`, `progress_bar`, `image`) accepts `enabled=`:
 
 ```python
-can_reset = not item["locked"] and any(v != 0.0 for v in item["pos"])
-if p.button("Reset Position", enabled=can_reset):
-    item["pos"] = [0.0, 0.0, 0.0]
+can_reset = not item['locked'] and any(v != 0.0 for v in item['pos'])
+if p.button('Reset Position', enabled=can_reset):
+    item['pos'] = [0.0, 0.0, 0.0]
 if not can_reset:
-    p.tooltip("Unlock item or move it away from (0, 0, 0)")
+    p.tooltip('Unlock item or move it away from (0, 0, 0)')
 ```
 
 ### Disabled behavior
 
-- Dimmed uniformly using `theme["disabled_alpha"]` (default `0.42`).
+- Dimmed uniformly using `theme['disabled_alpha']` (default `0.42`).
 - Blocks clicks, drags, hover highlights, wheel scrolling, and context menus.
 - Immediately releases focus if an active text or numeric field becomes disabled.
 - **`tooltip(...)` still triggers on hover** so you can explain why a control is disabled.
@@ -265,93 +283,93 @@ if not can_reset:
 changed = layout.prop(
     data,
     key,
-    label=None,  # defaults to Title Case of key; pass "" for no label
+    label=None,  # defaults to key with '_' as spaces; pass '' for no label
     widget=None,  # auto-detected from value type if None
     min_val=None,
     max_val=None,
     step=None,
     precision=2,
-    items=None,  # for widget="enum"
+    items=None,  # for widget='enum'
     expand=False,  # radio buttons for enum; inline sliders for color
     height=None,
     enabled=True,
-    placeholder="",  # hint shown when str or text_area is empty
+    placeholder='',  # hint shown when str or text_area is empty
 )
 ```
 
 `layout.prop(...)` returns `True` on the frame the user modifies the value.
 
-### `str` — Single-line text & multiline `text_area`
+### `str` - Single-line text & multiline `text_area`
 
 ```python
 # Single-line text input (auto-detected from str) with optional placeholder
-layout.prop(app_data, "title", label="Name", placeholder="Untitled...")
+layout.prop(app_data, 'title', label='Name', placeholder='Untitled...')
 
 # Multiline text editor with Caret, scrolling, and OS clipboard (Ctrl+A/C/X/V)
 layout.prop(
-    app_data, "notes", label="Notes", widget="text_area",
-    height=120, placeholder="Write notes here...",
+    app_data, 'notes', label='Notes', widget='text_area',
+    height=120, placeholder='Write notes here...',
 )
 ```
 
-### `bool` — Toggle button & checkbox
+### `bool` - Toggle button & checkbox
 
 ```python
 # Toggle button (default for bool)
-layout.prop(app_data, "wireframe", label="Wireframe")
+layout.prop(app_data, 'wireframe', label='Wireframe')
 
 # Checkbox with checkmark
-layout.prop(app_data, "active", label="Active", widget="checkbox")
+layout.prop(app_data, 'active', label='Active', widget='checkbox')
 ```
 
-### `int` & `float` — Draggable number & slider
+### `int` & `float` - Draggable number & slider
 
 - **Drag horizontally** to adjust value (hold `Shift` for fine precision).
 - **Single-click** to enter keyboard text-entry mode (`Enter` commits, `Esc` cancels).
 
 ```python
 # Draggable int / float (default)
-layout.prop(app_data, "samples", min_val=1, max_val=256, step=1)
-layout.prop(app_data, "scale", min_val=0.01, max_val=10.0, step=0.05, precision=3)
+layout.prop(app_data, 'samples', min_val=1, max_val=256, step=1)
+layout.prop(app_data, 'scale', min_val=0.01, max_val=10.0, step=0.05, precision=3)
 
 # Slider bar (requires min_val and max_val)
-layout.prop(app_data, "speed", widget="slider", min_val=0.0, max_val=10.0)
+layout.prop(app_data, 'speed', widget='slider', min_val=0.0, max_val=10.0)
 ```
 
-### `enum` — Dropdown & joined radio buttons
+### `enum` - Dropdown & joined radio buttons
 
 `items` accepts either plain strings or `(value, display_label)` tuples:
 
 ```python
-modes = ["LINEAR", "BEZIER", "STEP"]
-# or: modes = [("lin", "Linear"), ("bez", "Bezier"), ("stp", "Step")]
+modes = ['linear', 'bezier', 'step']
+# or: modes = [('lin', 'Linear'), ('bez', 'Bezier'), ('stp', 'Step')]
 
 # Dropdown menu (default)
-layout.prop(app_data, "mode", widget="enum", items=modes)
+layout.prop(app_data, 'mode', widget='enum', items=modes)
 
 # Joined radio buttons in a row
-layout.prop(app_data, "mode", widget="enum", items=modes, expand=True)
+layout.prop(app_data, 'mode', widget='enum', items=modes, expand=True)
 ```
 
-### `vec` — 2–4 element vectors
+### `vec` - 2-4 element vectors
 
 Auto-detected for `list` or `tuple` of 2 to 4 numbers (preserves `list` vs `tuple` on write):
 
 ```python
-app_data["pos"] = [1.0, 2.5, 0.0]
-layout.prop(app_data, "pos", label="Position", step=0.1, precision=2)
+app_data['pos'] = [1.0, 2.5, 0.0]
+layout.prop(app_data, 'pos', label='Position', step=0.1, precision=2)
 ```
 
-### `color` — RGB / RGBA float colors (`0.0` to `1.0`)
+### `color` - RGB / RGBA float colors (`0.0` to `1.0`)
 
 ```python
-app_data["tint"] = [0.9, 0.5, 0.6, 1.0]
+app_data['tint'] = [0.9, 0.5, 0.6, 1.0]
 
 # Compact color swatch that opens a floating RGBA slider popup on click
-layout.prop(app_data, "tint", label="Tint", widget="color")
+layout.prop(app_data, 'tint', label='Tint', widget='color')
 
 # Inline RGB/RGBA sliders directly inside the panel
-layout.prop(app_data, "tint", label="Tint", widget="color", expand=True)
+layout.prop(app_data, 'tint', label='Tint', widget='color', expand=True)
 ```
 
 ### Binding to plain Python objects
@@ -367,8 +385,8 @@ class Camera:
 cam = Camera()
 
 def draw_ui(layout: pyggy.Layout) -> None:
-    layout.prop(cam, "focal_length", widget="slider", min_val=12.0, max_val=200.0)
-    layout.prop(cam, "dof", label="Depth of Field", widget="checkbox")
+    layout.prop(cam, 'focal_length', widget='slider', min_val=12.0, max_val=200.0)
+    layout.prop(cam, 'dof', label='Depth of Field', widget='checkbox')
 ```
 
 ### Multi-view sync (same data, multiple widgets)
@@ -376,9 +394,9 @@ def draw_ui(layout: pyggy.Layout) -> None:
 Because widgets never duplicate state, binding the same key to multiple widgets keeps them in sync automatically with zero glue code:
 
 ```python
-layout.prop(app_data, "mode", widget="enum", items=modes)  # dropdown
-layout.prop(app_data, "mode", widget="enum", items=modes, expand=True)  # radio
-layout.tabs(app_data, "mode", modes)  # tabs
+layout.prop(app_data, 'mode', widget='enum', items=modes)  # dropdown
+layout.prop(app_data, 'mode', widget='enum', items=modes, expand=True)  # radio
+layout.tabs(app_data, 'mode', modes)  # tabs
 ```
 
 ---
@@ -388,30 +406,30 @@ layout.tabs(app_data, "mode", modes)  # tabs
 ### `label`, `button`, `progress_bar`
 
 ```python
-layout.label("Section Title", align="left")  # align: "left" | "center" | "right"
-layout.label("Helper caption", muted=True)
+layout.label('Section Title', align='left')  # align: 'left' | 'center' | 'right'
+layout.label('Helper caption', muted=True)
 
-if layout.button("Render") or layout.shortcut("ctrl+r"):
+if layout.button('Render') or layout.shortcut('ctrl+r'):
     start_render()
 
-if layout.shortcut("delete"):  # ignored automatically while typing
+if layout.shortcut('delete'):  # ignored automatically while typing
     delete_selected()
 
-layout.progress_bar(0.65)  # displays "65%"
-layout.progress_bar(0.65, text="13 / 20 frames")  # custom caption
+layout.progress_bar(0.65)  # displays '65%'
+layout.progress_bar(0.65, text='13 / 20 frames')  # custom caption
 ```
 
-`Tab` and `Shift+Tab` automatically cycle focus across all enabled text, numeric, `bool` (checkbox/toggle), and `enum` fields (use `Space`/`Enter` to toggle a checkbox or open a dropdown, `←`/`→` or `↑`/`↓` to switch enum values, and `Esc` to cancel; disabled widgets and collapsed panels are skipped). `layout.shortcut(combo, when_typing=None, enabled=True)` supports modifiers (`ctrl`/`cmd`, `shift`, `alt`) and keys (`a`–`z`, `0`–`9`, `f1`–`f12`, `space`, `enter`, `delete`, `backspace`, `escape`, `left`/`right`/`up`/`down`, `home`, `end`, `pageup`, `pagedown`) identically in Pyglet and `pyggy.qt`.
+`Tab` and `Shift+Tab` automatically cycle focus across all enabled text, numeric, `bool` (checkbox/toggle), and `enum` fields (use `Space`/`Enter` to toggle a checkbox or open a dropdown, `←`/`→` or `↑`/`↓` to switch enum values, and `Esc` to cancel; disabled widgets and collapsed panels are skipped). `layout.shortcut(combo, when_typing=None, enabled=True)` supports modifiers (`ctrl`/`cmd`, `shift`, `alt`) and keys (`a`-`z`, `0`-`9`, `f1`-`f12`, `space`, `enter`, `delete`, `backspace`, `escape`, `left`/`right`/`up`/`down`, `home`, `end`, `pageup`, `pagedown`) identically in Pyglet and `pyggy.qt`.
 
 ### `image`
 
-Displays a cached image from a file path or a `pyglet.image.AbstractImage` / `ImageData`:
+Displays a cached image from a file path, `QPixmap` / `QImage` (Qt backend), or `pyglet.image` object (Pyglet backend):
 
 ```python
 layout.image(
-    "assets/pyggy_icon.png",
+    'assets/pyggy_icon.png',
     height=140,
-    fit="contain",  # "contain" | "cover" | "stretch"
+    fit='contain',  # 'contain' | 'cover' | 'stretch'
     border=True,
     opacity=255,  # 0..255
 )
@@ -419,18 +437,18 @@ layout.image(
 
 ### `menu_bar` and `menu`
 
-Top horizontal menu bar with hover-switching between menus and `"---"` divider entries:
+Top horizontal menu bar with hover-switching between menus and `'---'` divider entries:
 
 ```python
 mb = layout.menu_bar()
 
-file_act = mb.menu("File", ["New", "---", "Save", "Load", "---", "Quit"])
-if file_act == "Save":
+file_act = mb.menu('File', ['New', '---', 'Save', 'Load', '---', 'Quit'])
+if file_act == 'Save':
     save_file()
-elif file_act == "Quit":
+elif file_act == 'Quit':
     app.close()
 
-edit_act = mb.menu("Edit", [("undo", "Undo"), ("redo", "Redo")])
+edit_act = mb.menu('Edit', [('undo', 'Undo'), ('redo', 'Redo')])
 ```
 
 ### `tabs`
@@ -438,13 +456,13 @@ edit_act = mb.menu("Edit", [("undo", "Undo"), ("redo", "Redo")])
 Horizontal tab strip bound to `data[key]`, returning the current active value:
 
 ```python
-tab = layout.tabs(app_data, "active_tab", ["General", "Render", "Notes"])
-if tab == "General":
-    layout.prop(app_data, "title")
-elif tab == "Render":
-    layout.prop(app_data, "samples")
-elif tab == "Notes":
-    layout.prop(app_data, "notes", widget="text_area", height=120)
+tab = layout.tabs(app_data, 'active_tab', ['General', 'Render', 'Notes'])
+if tab == 'General':
+    layout.prop(app_data, 'title')
+elif tab == 'Render':
+    layout.prop(app_data, 'samples')
+elif tab == 'Notes':
+    layout.prop(app_data, 'notes', widget='text_area', height=120)
 ```
 
 ### `list_view`
@@ -452,17 +470,17 @@ elif tab == "Notes":
 Scrollable selectable list bound to an integer active index:
 
 ```python
-items = ["Cube", "Sphere", "Camera", "Key Light"]
-app_data["selected_idx"] = 0
+items = ['Cube', 'Sphere', 'Camera', 'Key Light']
+app_data['selected_idx'] = 0
 
-if layout.list_view(items, app_data, "selected_idx", height=140):
-    print("Selected:", items[app_data["selected_idx"]])
+if layout.list_view(items, app_data, 'selected_idx', height=140):
+    print('Selected:', items[app_data['selected_idx']])
 
 # Custom label formatter for dicts/objects:
 layout.list_view(
     objects,
     app_data,
-    "selected_idx",
+    'selected_idx',
     height=140,
     label_fn=lambda obj: f"{obj['name']} ({obj['type']})",
 )
@@ -473,26 +491,26 @@ layout.list_view(
 Collapsible Outliner bound to nested dicts/objects. Fold state lives in UI state (never mutates your tree data):
 
 ```python
-app_data["selected_id"] = "hero"
-app_data["tree"] = [
+app_data['selected_id'] = 'hero'
+app_data['tree'] = [
     {
-        "id": "scene",
-        "name": "Scene",
-        "children": [
-            {"id": "cam", "name": "Camera", "children": []},
-            {"id": "hero", "name": "Hero Mesh", "children": []},
+        'id': 'scene',
+        'name': 'Scene',
+        'children': [
+            {'id': 'cam', 'name': 'Camera', 'children': []},
+            {'id': 'hero', 'name': 'Hero Mesh', 'children': []},
         ],
     }
 ]
 
 layout.tree_view(
-    app_data["tree"],
+    app_data['tree'],
     app_data,
-    "selected_id",
+    'selected_id',
     height=180,
-    id_key="id",
-    label_key="name",
-    children_key="children",
+    id_key='id',
+    label_key='name',
+    children_key='children',
     default_open=True,
 )
 ```
@@ -506,8 +524,8 @@ layout.tree_view(
 Attaches a delayed hover bubble to the **immediately preceding widget** (works on disabled widgets too):
 
 ```python
-layout.button("Bake")
-layout.tooltip("Recompute lighting cache")
+layout.button('Bake')
+layout.tooltip('Recompute lighting cache')
 ```
 
 ### `context_menu`
@@ -515,11 +533,11 @@ layout.tooltip("Recompute lighting cache")
 Attaches a right-click menu to the **immediately preceding widget**:
 
 ```python
-layout.list_view(items, app_data, "selected_idx", height=140)
-action = layout.context_menu(["Duplicate", "---", "Delete"])
-if action == "Duplicate":
+layout.list_view(items, app_data, 'selected_idx', height=140)
+action = layout.context_menu(['Duplicate', '---', 'Delete'])
+if action == 'Duplicate':
     duplicate_selected()
-elif action == "Delete":
+elif action == 'Delete':
     delete_selected()
 ```
 
@@ -528,17 +546,17 @@ elif action == "Delete":
 Floating modal-like panel rendered above the main UI (blocks background clicks; closes on outside click or `Esc`):
 
 ```python
-if layout.button("Export Options..."):
-    layout.open_popup("export_dlg")
+if layout.button('Export Options...'):
+    layout.open_popup('export_dlg')
 
-if pop := layout.popup("export_dlg", width=260):
-    pop.label("Export Settings")
-    pop.prop(app_data, "format", widget="enum", items=["PNG", "EXR"])
+if pop := layout.popup('export_dlg', width=260):
+    pop.label('Export Settings')
+    pop.prop(app_data, 'format', widget='enum', items=['PNG', 'EXR'])
     row = pop.row(align=True)
-    if row.button("Export"):
+    if row.button('Export'):
         run_export()
         layout.close_popup()
-    if row.button("Cancel"):
+    if row.button('Cancel'):
         layout.close_popup()
 ```
 
@@ -546,7 +564,7 @@ if pop := layout.popup("export_dlg", width=260):
 
 ## 8. Custom 2D `Canvas`
 
-`layout.canvas(...)` creates a `ScissorGroup`-clipped 2D viewport for node editors, timelines, curves, or image viewers.
+`layout.canvas(...)` creates a clipped 2D viewport for node editors, timelines, curves, or image viewers. All `draw_*` helpers and pointer events work identically on both the Pyglet and `pyggy.qt` backends.
 
 ### Creating a canvas
 
@@ -561,7 +579,7 @@ cv = layout.canvas(
     min_zoom=0.2,
     max_zoom=5.0,
     border=True,
-    bg_color=None,  # defaults to theme["canvas_bg"]
+    bg_color=None,  # defaults to theme['canvas_bg']
 )
 
 # Or flow-positioned inside a column/panel:
@@ -570,33 +588,33 @@ cv = p.canvas(height=200, pan_zoom=False)
 
 ### Drawing helpers
 
-Every drawing method takes a stable `key` (for dirty-checked caching) and `space="world"` (affected by pan/zoom) or `space="local"` (fixed HUD overlay in Top-Left canvas pixels):
+Every drawing method takes a stable `key` (to cache and reuse shapes across redraws) and `space='world'` (affected by pan/zoom) or `space='local'` (fixed HUD overlay in Top-Left canvas pixels):
 
 ```python
 cv.draw_grid(step=40.0, major_every=4)
 
 cv.draw_rect(
-    "node_1", 40, 60, 160, 80,
+    'node_1', 40, 60, 160, 80,
     color=(52, 52, 52, 255),
     border_color=(90, 90, 90, 255),
     border=1.0,
     radius=5.0,
     order=20,
-    space="world",
+    space='world',
 )
 
-cv.draw_circle("port_out", 200, 100, 6.0, color=(220, 220, 220, 255), order=25)
-cv.draw_line("axis", 0, 0, 200, 0, color=(140, 140, 140, 255), thickness=1.5)
-cv.draw_bezier("wire_1", 200, 100, 360, 180, color=(200, 200, 200, 255), thickness=2.0)
-cv.draw_image("thumb", "assets/pyggy_icon.png", 60, 80, w=64, h=64)
-cv.draw_text("title", "Node A", 52, 74, align="left", size=10.0)
+cv.draw_circle('port_out', 200, 100, 6.0, color=(220, 220, 220, 255), order=25)
+cv.draw_line('axis', 0, 0, 200, 0, color=(140, 140, 140, 255), thickness=1.5)
+cv.draw_bezier('wire_1', 200, 100, 360, 180, color=(200, 200, 200, 255), thickness=2.0)
+cv.draw_image('thumb', 'assets/pyggy_icon.png', 60, 80, w=64, h=64)
+cv.draw_text('title', 'Node A', 52, 74, align='left', size=10.0)
 
 # Fixed HUD badge in local pixel coordinates
 cv.draw_text(
-    "hud", f"Zoom: {int(cv.zoom * 100)}%",
+    'hud', f'Zoom: {int(cv.zoom * 100)}%',
     12, cv.height - 16,
     color=(160, 160, 160, 255),
-    space="local",
+    space='local',
     order=50,
 )
 ```
@@ -611,18 +629,18 @@ Canvas pointer properties automatically respect clipping, active overlays, and p
 - Coordinate conversion: `cv.world_to_local`, `cv.local_to_world`, `cv.local_to_gl`, `cv.world_to_gl`, `cv.local_rect_to_gl`, `cv.world_rect_to_gl`
 
 ```python
-if cv.left_pressed and cv.hit_world_rect(node["x"], node["y"], 160, 80):
-    ui_state["dragging"] = node["id"]
-if cv.left_dragging and ui_state["dragging"] == node["id"]:
-    node["x"] += cv.delta_world[0]
-    node["y"] += cv.delta_world[1]
+if cv.left_pressed and cv.hit_world_rect(node['x'], node['y'], 160, 80):
+    ui_state['dragging'] = node['id']
+if cv.left_dragging and ui_state['dragging'] == node['id']:
+    node['x'] += cv.delta_world[0]
+    node['y'] += cv.delta_world[1]
 if cv.left_released:
-    ui_state["dragging"] = None
+    ui_state['dragging'] = None
 ```
 
-### Direct Pyglet 2.x escape hatch
+### Direct Pyglet 2.x escape hatch (Pyglet backend only)
 
-For custom shaders, `pyglet.shapes`, or vertex lists clipped to the canvas:
+When running on the Pyglet backend, you can attach custom shaders, `pyglet.shapes`, or vertex lists directly to the clipped canvas layer:
 
 ```python
 batch = cv.batch  # global Pyglet Batch
@@ -631,44 +649,46 @@ group = cv.layer(order=25)  # Pyglet Group clipped to cv.group (ScissorGroup)
 
 ---
 
-## 9. JSON Save / Load & `invalidate()`
+## 9. JSON Save / Load, `refresh()` & `invalidate()`
 
-Because `app_data` stays completely free of Pyglet objects and UI state, persistence is just standard `json`:
+Because `app_data` stays completely free of backend objects and UI state, persistence is just standard `json`:
 
 ```python
 import json
 from pathlib import Path
 
-SAVE_PATH = Path("project.json")
+SAVE_PATH = Path('project.json')
 
 # Save
-SAVE_PATH.write_text(json.dumps(app_data, indent=2), encoding="utf-8")
+SAVE_PATH.write_text(json.dumps(app_data, indent=2), encoding='utf-8')
 
-# Load & resynchronize active widgets (including focused text_area / Caret)
+# Load & resynchronize active widgets (including focused text editors)
 app_data.clear()
-app_data.update(json.loads(SAVE_PATH.read_text(encoding="utf-8")))
+app_data.update(json.loads(SAVE_PATH.read_text(encoding='utf-8')))
 app.invalidate()
 ```
 
-Always call `app.invalidate()` (or `ui.invalidate()`) after replacing `app_data` externally so any focused text editor releases focus and immediately reflects the reloaded values.
+- Call `app.refresh()` (or `view.refresh()` in `pyggy.qt`) after mutating `app_data` from outside `draw_ui` (threads, timers, Qt callbacks).
+- Call `app.invalidate()` (or `view.invalidate()`) after replacing or reloading `app_data` so any focused text editor releases focus and immediately reflects the reloaded values.
+- Call `app.close()` to close a standalone window safely (including from inside `draw_ui`).
 
 ---
 
 ## 10. Live Themes
 
-Themes are plain JSON-serializable dicts bound in place — mutating keys updates the UI immediately:
+Themes are plain JSON-serializable dicts bound in place - mutating keys updates the UI immediately:
 
 ```python
 # Create from defaults with overrides
 theme = pyggy.make_theme({
-    "corner_radius": 4.0,
-    "accent": (234, 158, 176, 255),
-    "disabled_alpha": 0.42,
+    'corner_radius': 4.0,
+    'accent': (234, 158, 176, 255),
+    'disabled_alpha': 0.42,
 })
 
 # Save / load external JSON themes
-pyggy.save_theme("theme.json", theme)
-theme = pyggy.load_theme("theme.json")
+pyggy.save_theme('theme.json', theme)
+theme = pyggy.load_theme('theme.json')
 
 # Bind to an App (or replace at runtime)
 app = pyggy.App(draw_ui, theme=theme)
@@ -678,8 +698,8 @@ app = pyggy.App(draw_ui, theme=theme)
 Because `theme` is a plain `dict`, you can even expose live theme sliders right inside your app:
 
 ```python
-layout.prop(theme, "corner_radius", widget="slider", min_val=0.0, max_val=10.0)
-layout.prop(theme, "disabled_alpha", widget="slider", min_val=0.15, max_val=0.85)
+layout.prop(theme, 'corner_radius', widget='slider', min_val=0.0, max_val=10.0)
+layout.prop(theme, 'disabled_alpha', widget='slider', min_val=0.15, max_val=0.85)
 ```
 
 ### Common theme keys
@@ -705,12 +725,12 @@ from pyggy.qt import PyggyWidget
 
 qt_app = QtWidgets.QApplication([])
 
-app_data = {"speed": 2.5, "active": True}
+app_data = {'speed': 2.5, 'active': True}
 
 def draw_ui(layout: pyggy.Layout) -> None:
-    p = layout.panel("Controls")
-    p.prop(app_data, "speed", widget="slider", min_val=0.0, max_val=10.0)
-    p.prop(app_data, "active", widget="checkbox")
+    p = layout.panel('Controls')
+    p.prop(app_data, 'speed', widget='slider', min_val=0.0, max_val=10.0)
+    p.prop(app_data, 'active', widget='checkbox')
 
 win = QtWidgets.QMainWindow()
 view = PyggyWidget(draw_ui)
@@ -730,5 +750,5 @@ qt_app.exec()
 
 - **Keep `draw_ui` fast and deterministic**: `draw_ui` runs only on user events (0% idle CPU), and widget IDs are derived from the layout path plus `(id(data), key)`.
 - **Keep `app_data` separate from `ui_state`**: Put persistent domain data in `app_data` and ephemeral flags (drag state, status messages, cached textures) in `ui_state`.
-- **Prefer flat sub-layouts**: `col = p.column(align=True)` keeps code concise and easy to read; use `if p := layout.panel("..."):` when you want to skip computing data for a collapsed panel.
+- **Prefer flat sub-layouts**: `col = p.column(align=True)` keeps code concise and easy to read; use `if p := layout.panel('...'):` when you want to skip computing data for a collapsed panel.
 - **Check the demos**: See [demo_core.py](../demos/demo_core.py), [demo_overlays.py](../demos/demo_overlays.py), [demo_canvas.py](../demos/demo_canvas.py), [demo_studio.py](../demos/demo_studio.py), [demo_dialog.py](../demos/demo_dialog.py), [demo_multiview.py](../demos/demo_multiview.py), and [demo_pyside6.py](../demos/demo_pyside6.py) for complete runnable examples.

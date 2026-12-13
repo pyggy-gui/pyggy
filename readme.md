@@ -2,116 +2,150 @@
 
 ![pyggy icon](assets/pyggy_icon.svg)
 
-Lightweight, 100% Python immediate-mode UI library built on **Pyglet 2.x**.
-Zero compilation, zero Qt/Tkinter/HTML — single dependency: `pyglet`.
+Lightweight, 100% Python immediate-mode UI library - zero compilation, no signals/slots, no widget-owned state.
+
+Run the exact same `draw_ui(layout)` code in two first-class backends:
+
+- **Standalone desktop windows** via **Pyglet 2.x** (`pyggy.run` / `pyggy.App`)
+- **Embedded Qt widgets** via pure-`QPainter` **PySide6 / PySide2** (`pyggy.qt.PyggyWidget`) - zero OpenGL and zero `pyglet` required (ideal for Nuke, Maya, Houdini, and existing Qt apps)
 
 ## Philosophy
 
-`pyggy` combines Blender's data-centric `prop` / `layout` / `ui` model with immediate-mode simplicity — no `register_class`, no signals/slots, no widget-owned state:
+`pyggy` keeps your application logic plain Python by separating data, layout, and rendering:
 
-- **Data-centric (`prop`)**: Widgets never own data. `layout.prop(data, "key", ...)` reads and mutates plain `dict`s or Python objects directly. Keep `app_data` 100% JSON-serializable, and call `app.invalidate()` after `json.load()`.
-- **Flat layout (`layout`)**: Pure Top-Left `(0, 0)` single-pass layout supporting flat sub-layouts (`col = p.column(align=True)`) and optional `with` blocks. Aligned containers automatically flatten touching corners and share 1 px borders.
-- **Event-driven rendering (`ui`)**: Single global Pyglet `Batch`, dirty-checked primitive cache, nested `ScissorGroup` clipping, and **0% idle CPU** (`pyglet.app.run(interval=None)`).
+- **Data-driven (`prop`)**: Widgets never store values. `layout.prop(data, 'key', ...)` reads and mutates plain `dict`s or Python objects directly. Keep `app_data` 100% JSON-serializable, call `refresh()` after external edits, and `invalidate()` after reloading from disk.
+- **Single-pass layout (`layout`)**: Top-Left `(0, 0)` coordinates supporting flat sub-layouts (`col = p.column(align=True)`) and optional `with` blocks, weighted and resizable multi-pane `row` / `column` splits, flexible `stretch()` spacers, and joined borders/corners.
+- **Event-driven & fast (`ui` / `qt`)**: **0% idle CPU**, on-demand cached redraws, nested clipping, contextual mouse cursors, `Tab` / `Shift+Tab` focus navigation, and `layout.shortcut(...)`.
 
 ## Installation
 
-Requires Python 3.10+ (installs `pyglet >= 2.0` automatically):
+Requires Python 3.10+:
 
 ```bash
 pip install pyggy-gui
 ```
 
+To embed inside a DCC (Nuke, Maya, Houdini) that already ships PySide6 or PySide2 without installing `pyglet`:
+
+```bash
+pip install --no-deps pyggy-gui
+```
+
 ## Quick Start
+
+### Standalone Window (Pyglet)
 
 ```python
 import pyggy
 
 app_data = {
-    "title": "My Project",
-    "speed": 1.5,
-    "enabled": True,
-    "mode": "LINEAR",
-    "notes": "Multi-line notes...",
+    'title': 'My Project',
+    'speed': 1.5,
+    'enabled': True,
+    'mode': 'linear',
+    'notes': '',
 }
 
 def draw_ui(layout: pyggy.Layout) -> None:
-    side = layout.frame(x=12, y=12, width=320, height=None, scrollable=True)
-
-    p = side.panel("Settings")
-    p.prop(app_data, "title", label="Name")
+    p = layout.panel('Settings')
+    p.prop(app_data, 'title', label='Name', placeholder='Untitled...')
 
     col = p.column(align=True)
-    col.prop(app_data, "speed", widget="slider", min_val=0.0, max_val=10.0)
-    col.prop(app_data, "enabled", label="Active", widget="checkbox")
+    col.prop(app_data, 'speed', widget='slider', min_val=0.0, max_val=10.0)
+    col.prop(app_data, 'enabled', label='Active', widget='checkbox')
 
     p.prop(
         app_data,
-        "mode",
-        widget="enum",
-        items=["LINEAR", "BEZIER", "STEP"],
+        'mode',
+        widget='enum',
+        items=['linear', 'bezier', 'step'],
         expand=True,
     )
+    p.prop(
+        app_data,
+        'notes',
+        label='Notes',
+        widget='text_area',
+        height=100,
+        placeholder='Write notes here...',
+    )
 
-    bar = p.row(align=True)
-    if bar.button("Apply"):
+    layout.stretch()
+    bar = layout.row(align=True)
+    bar.stretch()
+    if bar.button('Reset'):
+        app_data['speed'] = 1.0
+    if bar.button('Apply') or layout.shortcut('ctrl+s'):
         print(app_data)
-    if bar.button("Reset"):
-        app_data["speed"] = 1.0
-
-    side.prop(app_data, "notes", label="Notes", widget="text_area", height=120)
 
 pyggy.run(
     draw_ui,
-    title="pyggy",
-    width=800,
-    height=520,
-    icon="assets/pyggy_icon.png",
+    title='pyggy',
+    width=460,
+    height=420,
+    icon='assets/pyggy_icon.png',
 )
 ```
 
-## Widgets
+### Embedded in Qt / PySide6 / PySide2 (`pyggy.qt`)
+
+Use the exact same `draw_ui(layout)` inside any `QMainWindow`, dock, or DCC panel with pure `QPainter` rendering (zero OpenGL, zero `pyglet`):
+
+```python
+from PySide6 import QtWidgets
+from pyggy.qt import PyggyWidget
+
+qt_app = QtWidgets.QApplication([])
+win = QtWidgets.QMainWindow()
+view = PyggyWidget(draw_ui)
+win.setCentralWidget(view)
+win.show()
+qt_app.exec()
+```
+
+## Widgets & Features
 
 ### Containers & Layout
 
-- `column(spacing=None, align=False, weights=None, resizable=False, enabled=True)` / `row(spacing=None, columns=None, align=False, weights=None, resizable=False, enabled=True)`
+- `column(spacing=None, align=False, weights=None, resizable=False, height=None, enabled=True)`
+- `row(spacing=None, columns=None, align=False, weights=None, resizable=False, enabled=True)`
 - `split(factor=0.4, spacing=None, align=False, resizable=False, enabled=True)` (two-column shortcut to `row`)
-- `box(padding=None, enabled=True)`
-- `panel(title, default_open=True, enabled=True)` (`p = layout.panel("...")`; also truthy when open so `if p := layout.panel("..."):` can skip expensive work)
+- `box(padding=None, enabled=True)` & collapsible `panel(title, default_open=True, enabled=True)`
 - `frame(x, y, width, height, scrollable=False, border=True, enabled=True)` & `scroll_area(...)`
-- `menu_bar(enabled=True)` + `.menu(title, items, enabled=True)` (hover-switching, `"---"` separators)
+- `menu_bar(enabled=True)` + `.menu(title, items, enabled=True)` (hover-switching, `'---'` separators)
 - `tabs(data, key, items, enabled=True)`
-- `separator(height=None, line=True)` & `stretch(weight=1.0)` (flexible spacer to pin bars to bottom/right)
-- **Disabling**: set `col.enabled = False` on any container (Blender style) or pass `enabled=False` to any widget; hover tooltips still work on disabled widgets.
+- `separator(height=None, line=True)` & `stretch(weight=1.0)` (flexible vertical or horizontal spacer)
+- **Disabling**: set `col.enabled = False` on any container or pass `enabled=False` to any widget; hover tooltips still trigger on disabled widgets.
 
 ### Data-Bound Properties (`layout.prop(data, key, ...)`)
 
-- `str`: single-line text input (default) | `widget="text_area"` (multi-line with `Caret`, nested clipping & OS clipboard `Ctrl+A/C/X/V`)
-- `bool`: toggle button (default) | `widget="checkbox"`
-- `int` / `float`: horizontal draggable field + click-to-type (default) | `widget="slider"`
-- `enum`: `widget="enum", items=[...]` dropdown (default) | joined radio buttons (`expand=True`)
-- `list` / `tuple` (2–4 numbers): `widget="vec"` (default) | `widget="color"` (swatch + RGBA popup, or inline sliders with `expand=True`)
+- `str`: single-line text input (default) | `widget='text_area'` (multi-line editor with clipboard `Ctrl+A/C/X/V`), both supporting `placeholder='...'`
+- `bool`: toggle button (default) | `widget='checkbox'`
+- `int` / `float`: horizontal draggable field + click-to-type (default) | `widget='slider'`
+- `enum`: `widget='enum', items=[...]` dropdown (default) | joined radio buttons (`expand=True`)
+- `list` / `tuple` (2-4 numbers): `widget='vec'` (default) | `widget='color'` (swatch + RGBA popup, or inline sliders with `expand=True`)
 
-### Display, Lists, Overlays & Canvas
+### Display, Navigation, Overlays & Canvas
 
-- `label(text, align="left", muted=False)`, `button(text)`, `progress_bar(value)`, `shortcut("ctrl+s")` (plus automatic `Tab` / `Shift+Tab` field navigation)
-- `image(source, height=150, fit="contain"|"cover"|"stretch")` (file path or `pyglet.image` texture)
+- `label(text, align='left', muted=False)`, `button(text)`, `progress_bar(value)`
+- `shortcut('ctrl+s')` + automatic `Tab` / `Shift+Tab` keyboard focus navigation across text, numeric, `bool`, and `enum` fields
+- `image(source, height=150, fit='contain'|'cover'|'stretch')` (file path, `QPixmap`/`QImage`, or `pyglet.image`)
 - `list_view(items, data, active_index_key, height=140)`
-- `tree_view(nodes, data, active_id_key, height=180)` (collapsible Outliner on nested dicts)
+- `tree_view(nodes, data, active_id_key, height=180)` (collapsible hierarchy on nested dicts)
 - `popup(popup_id, width=240)` / `open_popup(popup_id)` / `close_popup()`
-- `context_menu(items)` (right-click attached to previous widget)
-- `tooltip(text)` (delayed hover bubble)
-- `canvas(x, y, width, height, pan_zoom=True)` — clipped 2D area with local `(0, 0)` & world pan/zoom coords, filtered mouse events, direct `Batch`/`ScissorGroup` access, and cached `draw_grid`, `draw_rect`, `draw_circle`, `draw_line`, `draw_bezier`, `draw_image`, `draw_text`
+- `context_menu(items)` (right-click menu attached to previous widget) & `tooltip(text)` (delayed hover bubble)
+- `canvas(x, y, width, height, pan_zoom=True)` - clipped 2D viewport with local & world pan/zoom coords, filtered mouse events, and cached `draw_grid`, `draw_rect`, `draw_circle`, `draw_line`, `draw_bezier`, `draw_image`, `draw_text` (identical across Pyglet and `pyggy.qt`)
 
-## External Live Themes
+## Live JSON Themes
 
 Themes are plain JSON-serializable dicts bound in place:
 
 ```python
-theme = pyggy.make_theme({"corner_radius": 4.0})
-# pyggy.save_theme("theme.json", theme)
-# theme = pyggy.load_theme("theme.json")
+theme = pyggy.make_theme({'corner_radius': 4.0})
+# pyggy.save_theme('theme.json', theme)
+# theme = pyggy.load_theme('theme.json')
 
-app = pyggy.App(draw_ui, theme=theme, icon="assets/pyggy_icon.png")
+app = pyggy.App(draw_ui, theme=theme, icon='assets/pyggy_icon.png')
 app.run()
 ```
 
@@ -127,7 +161,7 @@ python3 demos/demo_overlays.py  # Scrollable frames, text_area, overlays, list_v
 python3 demos/demo_canvas.py  # Interactive pan/zoom Canvas node graph
 python3 demos/demo_studio.py  # Studio layout: menu_bar, Outliner tree_view, tabs, disabled, image
 python3 demos/demo_multiview.py  # Single dict synced live across 4 different views & widgets
-python3 demos/demo_dialog.py  # Dialog layout with stretch() footer, weights, and disabled state
+python3 demos/demo_dialog.py  # Dialog layout with stretch() footer, weights, shortcuts, Tab navigation
 python3 demos/demo_pyside6.py  # Pure QPainter PySide6 integration (pyggy.qt, zero OpenGL/pyglet)
 
 python3 -m unittest discover -s tests -v

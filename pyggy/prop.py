@@ -23,8 +23,8 @@ def set_prop(data: Any, key: str, value: Any) -> None:
 
 
 def default_label(key: str) -> str:
-    """Convert a snake_case key into a readable title label."""
-    return key.replace("_", " ").strip().capitalize()
+    """Convert a snake_case key into a readable label without altering case."""
+    return key.replace('_', ' ').strip()
 
 
 def resolve_widget(value: Any, widget: str | None = None) -> str:
@@ -32,19 +32,19 @@ def resolve_widget(value: Any, widget: str | None = None) -> str:
     if widget is not None:
         return widget
     if isinstance(value, bool):
-        return "toggle"
+        return 'toggle'
     if isinstance(value, int):
-        return "int"
+        return 'int'
     if isinstance(value, float):
-        return "float"
+        return 'float'
     if isinstance(value, str):
-        return "str"
+        return 'str'
     if isinstance(value, (list, tuple)) and 2 <= len(value) <= 4:
         if all(isinstance(v, (int, float)) and not isinstance(v, bool)
                for v in value):
-            return "vec"
+            return 'vec'
     raise TypeError(
-        f"Unsupported property type {type(value).__name__!r}; "
+        f'Unsupported property type {type(value).__name__!r}; '
         "pass widget='...' explicitly."
     )
 
@@ -87,7 +87,7 @@ def format_number(
     is_int: bool,
     precision: int = 2,
 ) -> str:
-    """Format an int or float for compact Blender-style display."""
+    """Format an int or float for compact numeric field display."""
     if is_int:
         return str(int(round(value)))
-    return f"{float(value):.{precision}f}"
+    return f'{float(value):.{precision}f}'

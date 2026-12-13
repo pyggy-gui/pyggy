@@ -313,11 +313,11 @@ def _chevron_geometry(
     pos = (x0, y0, x1, y0, x1, y1, x0, y1)
     loc = (-pad, -pad, pad, -pad, pad, pad, -pad, pad)
     half = size * 0.5
-    if direction == "down":
+    if direction == 'down':
         a = (-half, half * 0.45)
         b = (0.0, -half * 0.55)
         c = (half, half * 0.45)
-    elif direction == "check":
+    elif direction == 'check':
         a = (-half * 0.82, half * 0.02)
         b = (-half * 0.18, -half * 0.68)
         c = (half * 0.88, half * 0.68)
@@ -361,10 +361,10 @@ def _polyline_quads(
 
 def _delete_entry(entry: dict[str, Any]) -> None:
     """Release Pyglet GPU resources held by a single cache entry."""
-    obj = entry["obj"]
-    if entry["kind"] == "text_input":
-        obj["caret"].delete()
-        obj["layout"].delete()
+    obj = entry['obj']
+    if entry['kind'] == 'text_input':
+        obj['caret'].delete()
+        obj['layout'].delete()
     else:
         obj.delete()
 
@@ -391,24 +391,24 @@ class PrimitiveCache:
     def _get_box_program(self) -> shader.ShaderProgram:
         if self._box_program is None:
             self._box_program = shader.ShaderProgram(
-                shader.Shader(_BOX_VERT, "vertex"),
-                shader.Shader(_BOX_FRAG, "fragment"),
+                shader.Shader(_BOX_VERT, 'vertex'),
+                shader.Shader(_BOX_FRAG, 'fragment'),
             )
         return self._box_program
 
     def _get_chevron_program(self) -> shader.ShaderProgram:
         if self._chevron_program is None:
             self._chevron_program = shader.ShaderProgram(
-                shader.Shader(_CHEVRON_VERT, "vertex"),
-                shader.Shader(_CHEVRON_FRAG, "fragment"),
+                shader.Shader(_CHEVRON_VERT, 'vertex'),
+                shader.Shader(_CHEVRON_FRAG, 'fragment'),
             )
         return self._chevron_program
 
     def _get_poly_program(self) -> shader.ShaderProgram:
         if self._poly_program is None:
             self._poly_program = shader.ShaderProgram(
-                shader.Shader(_POLY_VERT, "vertex"),
-                shader.Shader(_POLY_FRAG, "fragment"),
+                shader.Shader(_POLY_VERT, 'vertex'),
+                shader.Shader(_POLY_FRAG, 'fragment'),
             )
         return self._poly_program
 
@@ -449,9 +449,9 @@ class PrimitiveCache:
         key = (kind, order, parent)
         group = self._shader_groups.get(key)
         if group is None:
-            if kind == "box":
+            if kind == 'box':
                 prog = self._get_box_program()
-            elif kind == "poly":
+            elif kind == 'poly':
                 prog = self._get_poly_program()
             else:
                 prog = self._get_chevron_program()
@@ -468,24 +468,24 @@ class PrimitiveCache:
         to_delete: list[Any] = []
         for key, entry in self.entries.items():
             if key in self.used_keys:
-                entry["stale"] = 0
+                entry['stale'] = 0
                 continue
-            if entry["visible"]:
-                entry["visible"] = False
-                entry["stale"] = 1
-                kind = entry["kind"]
-                obj = entry["obj"]
-                if kind == "text_input":
-                    obj["vis_group"].visible = False
-                    obj["layout"].visible = False
-                    obj["caret"].visible = False
-                elif kind in ("rounded_box", "chevron", "polyline"):
+            if entry['visible']:
+                entry['visible'] = False
+                entry['stale'] = 1
+                kind = entry['kind']
+                obj = entry['obj']
+                if kind == 'text_input':
+                    obj['vis_group'].visible = False
+                    obj['layout'].visible = False
+                    obj['caret'].visible = False
+                elif kind in ('rounded_box', 'chevron', 'polyline'):
                     obj.position[:] = (0.0,) * len(obj.position)
                 else:
                     obj.visible = False
             else:
-                stale = entry.get("stale", 0) + 1
-                entry["stale"] = stale
+                stale = entry.get('stale', 0) + 1
+                entry['stale'] = stale
                 if stale >= _STALE_FRAME_LIMIT:
                     to_delete.append(key)
         for key in to_delete:
@@ -494,7 +494,7 @@ class PrimitiveCache:
     def prune_hidden(self) -> None:
         """Immediately free all currently hidden cache entries."""
         to_delete = [
-            key for key, entry in self.entries.items() if not entry["visible"]
+            key for key, entry in self.entries.items() if not entry['visible']
         ]
         for key in to_delete:
             _delete_entry(self.entries.pop(key))
@@ -565,12 +565,12 @@ class PrimitiveCache:
         self.used_keys.add(key)
         color = _scale_color(color, self.alpha_scale)
         border_color = _scale_color(border_color, self.alpha_scale)
-        group = self._get_shader_group("box", order, parent)
+        group = self._get_shader_group('box', order, parent)
         entry = self.entries.get(key)
         _, _, w, h = gl_rect
 
-        if entry is not None and entry["group"] is not group:
-            entry["obj"].delete()
+        if entry is not None and entry['group'] is not group:
+            entry['obj'].delete()
             entry = None
 
         if entry is None:
@@ -582,52 +582,52 @@ class PrimitiveCache:
                 (0, 1, 2, 0, 2, 3),
                 self.batch,
                 group,
-                position=("f", pos),
-                local_pos=("f", loc),
-                half_size=("f", hs),
-                radii=("f", rad),
-                fill_color=("Bn", color * 4),
-                border_color=("Bn", border_color * 4),
-                border_width=("f", (border,) * 4),
+                position=('f', pos),
+                local_pos=('f', loc),
+                half_size=('f', hs),
+                radii=('f', rad),
+                fill_color=('Bn', color * 4),
+                border_color=('Bn', border_color * 4),
+                border_width=('f', (border,) * 4),
             )
             self.entries[key] = {
-                "kind": "rounded_box",
-                "obj": vlist,
-                "visible": True,
-                "rect": gl_rect,
-                "color": color,
-                "border_color": border_color,
-                "border": border,
-                "radii": radii,
-                "group": group,
+                'kind': 'rounded_box',
+                'obj': vlist,
+                'visible': True,
+                'rect': gl_rect,
+                'color': color,
+                'border_color': border_color,
+                'border': border,
+                'radii': radii,
+                'group': group,
             }
             return vlist
 
-        vlist = entry["obj"]
+        vlist = entry['obj']
 
-        was_hidden = not entry["visible"]
+        was_hidden = not entry['visible']
         if was_hidden:
-            entry["visible"] = True
-        if was_hidden or entry["rect"] != gl_rect:
+            entry['visible'] = True
+        if was_hidden or entry['rect'] != gl_rect:
             pos, loc, hs = _quad_positions(gl_rect)
             vlist.position[:] = pos
             vlist.local_pos[:] = loc
             vlist.half_size[:] = hs
-            if entry["rect"][2:] != gl_rect[2:]:
+            if entry['rect'][2:] != gl_rect[2:]:
                 vlist.radii[:] = _pack_radii(radii, w, h)
-            entry["rect"] = gl_rect
-        if entry["radii"] != radii:
+            entry['rect'] = gl_rect
+        if entry['radii'] != radii:
             vlist.radii[:] = _pack_radii(radii, w, h)
-            entry["radii"] = radii
-        if entry["color"] != color:
+            entry['radii'] = radii
+        if entry['color'] != color:
             vlist.fill_color[:] = color * 4
-            entry["color"] = color
-        if entry["border_color"] != border_color:
+            entry['color'] = color
+        if entry['border_color'] != border_color:
             vlist.border_color[:] = border_color * 4
-            entry["border_color"] = border_color
-        if entry["border"] != border:
+            entry['border_color'] = border_color
+        if entry['border'] != border:
             vlist.border_width[:] = (border,) * 4
-            entry["border"] = border
+            entry['border'] = border
         return vlist
 
     def chevron(
@@ -645,12 +645,12 @@ class PrimitiveCache:
         """Create or dirty-update a crisp anti-aliased SDF chevron."""
         self.used_keys.add(key)
         color = _scale_color(color, self.alpha_scale)
-        group = self._get_shader_group("chevron", order, parent)
+        group = self._get_shader_group('chevron', order, parent)
         geom_key = (cx, cy, size, direction, thickness)
         entry = self.entries.get(key)
 
-        if entry is not None and entry["group"] is not group:
-            entry["obj"].delete()
+        if entry is not None and entry['group'] is not group:
+            entry['obj'].delete()
             entry = None
 
         if entry is None:
@@ -661,30 +661,30 @@ class PrimitiveCache:
                 (0, 1, 2, 0, 2, 3),
                 self.batch,
                 group,
-                position=("f", pos),
-                local_pos=("f", loc),
-                color=("Bn", color * 4),
-                seg_a=("f", sa),
-                seg_b=("f", sb),
-                seg_c=("f", sc),
-                thickness=("f", (thickness,) * 4),
+                position=('f', pos),
+                local_pos=('f', loc),
+                color=('Bn', color * 4),
+                seg_a=('f', sa),
+                seg_b=('f', sb),
+                seg_c=('f', sc),
+                thickness=('f', (thickness,) * 4),
             )
             self.entries[key] = {
-                "kind": "chevron",
-                "obj": vlist,
-                "visible": True,
-                "geom": geom_key,
-                "color": color,
-                "group": group,
+                'kind': 'chevron',
+                'obj': vlist,
+                'visible': True,
+                'geom': geom_key,
+                'color': color,
+                'group': group,
             }
             return vlist
 
-        vlist = entry["obj"]
+        vlist = entry['obj']
 
-        was_hidden = not entry["visible"]
+        was_hidden = not entry['visible']
         if was_hidden:
-            entry["visible"] = True
-        if was_hidden or entry["geom"] != geom_key:
+            entry['visible'] = True
+        if was_hidden or entry['geom'] != geom_key:
             pos, loc, sa, sb, sc = _chevron_geometry(cx, cy, size, direction)
             vlist.position[:] = pos
             vlist.local_pos[:] = loc
@@ -692,10 +692,10 @@ class PrimitiveCache:
             vlist.seg_b[:] = sb
             vlist.seg_c[:] = sc
             vlist.thickness[:] = (thickness,) * 4
-            entry["geom"] = geom_key
-        if entry["color"] != color:
+            entry['geom'] = geom_key
+        if entry['color'] != color:
             vlist.color[:] = color * 4
-            entry["color"] = color
+            entry['color'] = color
         return vlist
 
     def line(
@@ -728,33 +728,33 @@ class PrimitiveCache:
                 group=group,
             )
             self.entries[key] = {
-                "kind": "line",
-                "obj": obj,
-                "visible": True,
-                "geom": geom,
-                "color": color,
-                "group": group,
+                'kind': 'line',
+                'obj': obj,
+                'visible': True,
+                'geom': geom,
+                'color': color,
+                'group': group,
             }
             return obj
 
-        obj = entry["obj"]
-        if not entry["visible"]:
+        obj = entry['obj']
+        if not entry['visible']:
             obj.visible = True
-            entry["visible"] = True
-        if entry["geom"] != geom:
+            entry['visible'] = True
+        if entry['geom'] != geom:
             obj.x = x1
             obj.y = y1
             obj.x2 = x2
             obj.y2 = y2
-            if entry["geom"][4] != thickness:
+            if entry['geom'][4] != thickness:
                 obj.thickness = thickness
-            entry["geom"] = geom
-        if entry["color"] != color:
+            entry['geom'] = geom
+        if entry['color'] != color:
             obj.color = color
-            entry["color"] = color
-        if entry["group"] is not group:
+            entry['color'] = color
+        if entry['group'] is not group:
             obj.group = group
-            entry["group"] = group
+            entry['group'] = group
         return obj
 
     def polyline(
@@ -771,15 +771,15 @@ class PrimitiveCache:
             return None
         self.used_keys.add(key)
         color = _scale_color(color, self.alpha_scale)
-        group = self._get_shader_group("poly", order, parent)
+        group = self._get_shader_group('poly', order, parent)
         pts_key = (tuple(points), thickness)
         vert_count = (len(points) - 1) * 4
         entry = self.entries.get(key)
 
         if entry is not None and (
-            entry["group"] is not group or entry["count"] != vert_count
+            entry['group'] is not group or entry['count'] != vert_count
         ):
-            entry["obj"].delete()
+            entry['obj'].delete()
             entry = None
 
         if entry is None:
@@ -790,31 +790,31 @@ class PrimitiveCache:
                 indices,
                 self.batch,
                 group,
-                position=("f", verts),
-                color=("Bn", color * vert_count),
+                position=('f', verts),
+                color=('Bn', color * vert_count),
             )
             self.entries[key] = {
-                "kind": "polyline",
-                "obj": vlist,
-                "visible": True,
-                "count": vert_count,
-                "pts": pts_key,
-                "color": color,
-                "group": group,
+                'kind': 'polyline',
+                'obj': vlist,
+                'visible': True,
+                'count': vert_count,
+                'pts': pts_key,
+                'color': color,
+                'group': group,
             }
             return vlist
 
-        vlist = entry["obj"]
-        was_hidden = not entry["visible"]
+        vlist = entry['obj']
+        was_hidden = not entry['visible']
         if was_hidden:
-            entry["visible"] = True
-        if was_hidden or entry["pts"] != pts_key:
+            entry['visible'] = True
+        if was_hidden or entry['pts'] != pts_key:
             verts, _ = _polyline_quads(points, thickness)
             vlist.position[:] = verts
-            entry["pts"] = pts_key
-        if entry["color"] != color:
+            entry['pts'] = pts_key
+        if entry['color'] != color:
             vlist.color[:] = color * vert_count
-            entry["color"] = color
+            entry['color'] = color
         return vlist
 
     def resolve_image(self, source: Any) -> Any | None:
@@ -869,35 +869,35 @@ class PrimitiveCache:
             obj.scale_y = sy
             obj.opacity = opacity
             self.entries[key] = {
-                "kind": "sprite",
-                "obj": obj,
-                "visible": True,
-                "img": img,
-                "geom": geom,
-                "opacity": opacity,
-                "group": group,
+                'kind': 'sprite',
+                'obj': obj,
+                'visible': True,
+                'img': img,
+                'geom': geom,
+                'opacity': opacity,
+                'group': group,
             }
             return obj
 
-        obj = entry["obj"]
-        if not entry["visible"]:
+        obj = entry['obj']
+        if not entry['visible']:
             obj.visible = True
-            entry["visible"] = True
-        if entry["img"] is not img:
+            entry['visible'] = True
+        if entry['img'] is not img:
             obj.image = img
-            entry["img"] = img
-        if entry["geom"] != geom:
+            entry['img'] = img
+        if entry['geom'] != geom:
             obj.x = gx
             obj.y = gy
             obj.scale_x = sx
             obj.scale_y = sy
-            entry["geom"] = geom
-        if entry["opacity"] != opacity:
+            entry['geom'] = geom
+        if entry['opacity'] != opacity:
             obj.opacity = opacity
-            entry["opacity"] = opacity
-        if entry["group"] is not group:
+            entry['opacity'] = opacity
+        if entry['group'] is not group:
             obj.group = group
-            entry["group"] = group
+            entry['group'] = group
         return obj
 
     def label(
@@ -933,46 +933,46 @@ class PrimitiveCache:
                 group=group,
             )
             self.entries[key] = {
-                "kind": "label",
-                "obj": obj,
-                "visible": True,
-                "text": content,
-                "pos": (x, y),
-                "color": color,
-                "font": (font_name, font_size),
-                "anchor": (anchor_x, anchor_y),
-                "group": group,
+                'kind': 'label',
+                'obj': obj,
+                'visible': True,
+                'text': content,
+                'pos': (x, y),
+                'color': color,
+                'font': (font_name, font_size),
+                'anchor': (anchor_x, anchor_y),
+                'group': group,
             }
             return obj
 
-        obj = entry["obj"]
-        if not entry["visible"]:
+        obj = entry['obj']
+        if not entry['visible']:
             obj.visible = True
-            entry["visible"] = True
-        if entry["text"] != content:
+            entry['visible'] = True
+        if entry['text'] != content:
             obj.text = content
-            entry["text"] = content
+            entry['text'] = content
         pos = (x, y)
-        if entry["pos"] != pos:
+        if entry['pos'] != pos:
             obj.x = x
             obj.y = y
-            entry["pos"] = pos
-        if entry["color"] != color:
+            entry['pos'] = pos
+        if entry['color'] != color:
             obj.color = color
-            entry["color"] = color
+            entry['color'] = color
         font_key = (font_name, font_size)
-        if entry["font"] != font_key:
+        if entry['font'] != font_key:
             obj.font_name = font_name
             obj.font_size = font_size
-            entry["font"] = font_key
+            entry['font'] = font_key
         anchor = (anchor_x, anchor_y)
-        if entry["anchor"] != anchor:
+        if entry['anchor'] != anchor:
             obj.anchor_x = anchor_x
             obj.anchor_y = anchor_y
-            entry["anchor"] = anchor
-        if entry["group"] is not group:
+            entry['anchor'] = anchor
+        if entry['group'] is not group:
             obj.group = group
-            entry["group"] = group
+            entry['group'] = group
         return obj
 
     def text_input(
@@ -990,24 +990,24 @@ class PrimitiveCache:
         int_w = max(1, int(w))
         int_h = max(1, int(h))
         geom = (gx, gy, int_w, int_h)
-        text_col = _scale_color(theme["text"], self.alpha_scale)
+        text_col = _scale_color(theme['text'], self.alpha_scale)
         style_key = (
-            theme["font_name"],
-            theme["font_size"],
+            theme['font_name'],
+            theme['font_size'],
             text_col,
-            theme["selection_bg"],
-            theme["selection_text"],
-            theme["caret"],
+            theme['selection_bg'],
+            theme['selection_text'],
+            theme['caret'],
         )
         entry = self.entries.get(key)
 
         if entry is None:
             vis_group = _VisibilityGroup(order=order, parent=parent)
-            doc = pyglet.text.document.UnformattedDocument("")
+            doc = pyglet.text.document.UnformattedDocument('')
             doc.set_style(0, 0, {
-                "font_name": theme["font_name"],
-                "font_size": theme["font_size"],
-                "color": text_col,
+                'font_name': theme['font_name'],
+                'font_size': theme['font_size'],
+                'color': text_col,
             })
             txt_layout = pyglet.text.layout.IncrementalTextLayout(
                 doc,
@@ -1020,75 +1020,75 @@ class PrimitiveCache:
                 group=vis_group,
                 wrap_lines=multiline,
             )
-            txt_layout.content_valign = "top" if multiline else "center"
-            txt_layout.selection_background_color = theme["selection_bg"]
-            txt_layout.selection_color = theme["selection_text"]
+            txt_layout.content_valign = 'top' if multiline else 'center'
+            txt_layout.selection_background_color = theme['selection_bg']
+            txt_layout.selection_color = theme['selection_text']
             caret = pyglet.text.caret.Caret(
                 txt_layout,
                 batch=self.batch,
-                color=theme["caret"],
+                color=theme['caret'],
                 window=None,
             )
             caret.visible = False
             bundle = {
-                "doc": doc,
-                "layout": txt_layout,
-                "caret": caret,
-                "vis_group": vis_group,
-                "multiline": multiline,
+                'doc': doc,
+                'layout': txt_layout,
+                'caret': caret,
+                'vis_group': vis_group,
+                'multiline': multiline,
             }
             self.entries[key] = {
-                "kind": "text_input",
-                "obj": bundle,
-                "visible": True,
-                "geom": geom,
-                "style": style_key,
-                "parent": parent,
-                "order": order,
+                'kind': 'text_input',
+                'obj': bundle,
+                'visible': True,
+                'geom': geom,
+                'style': style_key,
+                'parent': parent,
+                'order': order,
             }
             return bundle
 
-        bundle = entry["obj"]
-        txt_layout = bundle["layout"]
-        if not entry["visible"]:
-            bundle["vis_group"].visible = True
+        bundle = entry['obj']
+        txt_layout = bundle['layout']
+        if not entry['visible']:
+            bundle['vis_group'].visible = True
             txt_layout.visible = True
-            entry["visible"] = True
-        if entry["geom"] != geom:
+            entry['visible'] = True
+        if entry['geom'] != geom:
             txt_layout.begin_update()
             txt_layout.x = gx
             txt_layout.y = gy
             txt_layout.width = int_w
             txt_layout.height = int_h
             txt_layout.end_update()
-            entry["geom"] = geom
-        if entry["style"] != style_key:
-            bundle["doc"].set_style(0, len(bundle["doc"].text), {
-                "font_name": theme["font_name"],
-                "font_size": theme["font_size"],
-                "color": text_col,
+            entry['geom'] = geom
+        if entry['style'] != style_key:
+            bundle['doc'].set_style(0, len(bundle['doc'].text), {
+                'font_name': theme['font_name'],
+                'font_size': theme['font_size'],
+                'color': text_col,
             })
-            txt_layout.selection_background_color = theme["selection_bg"]
-            txt_layout.selection_color = theme["selection_text"]
-            bundle["caret"].color = theme["caret"]
-            entry["style"] = style_key
-        if entry["parent"] is not parent or entry["order"] != order:
+            txt_layout.selection_background_color = theme['selection_bg']
+            txt_layout.selection_color = theme['selection_text']
+            bundle['caret'].color = theme['caret']
+            entry['style'] = style_key
+        if entry['parent'] is not parent or entry['order'] != order:
             new_group = _VisibilityGroup(order=order, parent=parent)
-            old_caret = bundle["caret"]
+            old_caret = bundle['caret']
             was_vis = old_caret.visible
             old_pos = old_caret.position
             old_caret.delete()
-            bundle["vis_group"] = new_group
+            bundle['vis_group'] = new_group
             txt_layout.group = new_group
             new_caret = pyglet.text.caret.Caret(
                 txt_layout,
                 batch=self.batch,
-                color=theme["caret"],
+                color=theme['caret'],
                 window=None,
             )
             new_caret.visible = was_vis
-            new_caret.position = min(old_pos, len(bundle["doc"].text))
-            bundle["caret"] = new_caret
-            entry["parent"] = parent
-            entry["order"] = order
+            new_caret.position = min(old_pos, len(bundle['doc'].text))
+            bundle['caret'] = new_caret
+            entry['parent'] = parent
+            entry['order'] = order
         return bundle

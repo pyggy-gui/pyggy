@@ -1,9 +1,9 @@
-"""pyggy: lightweight 100% Python immediate-mode UI library on Pyglet 2.x."""
+"""pyggy: lightweight 100% Python immediate-mode UI library."""
 
 from importlib import import_module
 from typing import TYPE_CHECKING, Any
 
-__version__ = "0.0.1"
+__version__ = '0.0.2'
 
 if TYPE_CHECKING:
     from pyggy.canvas import Canvas
@@ -20,22 +20,22 @@ if TYPE_CHECKING:
     from pyggy.ui import App, UiContext, run
 
 _EXPORTS: dict[str, tuple[str, str]] = {
-    "App": ("pyggy.ui", "App"),
-    "Canvas": ("pyggy.canvas", "Canvas"),
-    "DEFAULT_THEME": ("pyggy.theme", "DEFAULT_THEME"),
-    "Layout": ("pyggy.layout", "Layout"),
-    "ScissorGroup": ("pyggy.graphics", "ScissorGroup"),
-    "UiContext": ("pyggy.ui", "UiContext"),
-    "bind_theme": ("pyggy.theme", "bind_theme"),
-    "get_prop": ("pyggy.prop", "get_prop"),
-    "load_theme": ("pyggy.theme", "load_theme"),
-    "make_theme": ("pyggy.theme", "make_theme"),
-    "run": ("pyggy.ui", "run"),
-    "save_theme": ("pyggy.theme", "save_theme"),
-    "set_prop": ("pyggy.prop", "set_prop"),
+    'App': ('pyggy.ui', 'App'),
+    'Canvas': ('pyggy.canvas', 'Canvas'),
+    'DEFAULT_THEME': ('pyggy.theme', 'DEFAULT_THEME'),
+    'Layout': ('pyggy.layout', 'Layout'),
+    'ScissorGroup': ('pyggy.graphics', 'ScissorGroup'),
+    'UiContext': ('pyggy.ui', 'UiContext'),
+    'bind_theme': ('pyggy.theme', 'bind_theme'),
+    'get_prop': ('pyggy.prop', 'get_prop'),
+    'load_theme': ('pyggy.theme', 'load_theme'),
+    'make_theme': ('pyggy.theme', 'make_theme'),
+    'run': ('pyggy.ui', 'run'),
+    'save_theme': ('pyggy.theme', 'save_theme'),
+    'set_prop': ('pyggy.prop', 'set_prop'),
 }
 
-__all__ = sorted([*list(_EXPORTS.keys()), "__version__"])
+__all__ = sorted([*list(_EXPORTS.keys()), '__version__'])
 
 
 def __getattr__(name: str) -> Any:

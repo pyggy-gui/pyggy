@@ -4,8 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "pyggy-gui"
-version = "0.0.1"
-description = "Lightweight 100% Python immediate-mode UI library built on Pyglet 2.x"
+version = "0.0.2"
+description = "Lightweight 100% Python immediate-mode UI library (Pyglet & PySide6/PySide2)"
 readme = "readme.md"
 license = "GPL-3.0-or-later"
 license-files = ["license"]
@@ -13,7 +13,7 @@ requires-python = ">=3.10"
 authors = [
     { name = "Vincent Girès", email = "vincent.gires@gmail.com" },
 ]
-keywords = ["gui", "ui", "pyglet", "immediate-mode", "opengl", "blender"]
+keywords = ["gui", "ui", "immediate-mode", "pyglet", "pyside6", "pyside2", "qt", "qpainter"]
 classifiers = [
     "Development Status :: 2 - Pre-Alpha",
     "Intended Audience :: Developers",

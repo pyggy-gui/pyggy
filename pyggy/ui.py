@@ -11,7 +11,7 @@ from pyggy import common, layout as layout_mod, theme as theme_mod, widgets
 Rect = tuple[float, float, float, float]
 DrawFunc = Callable[[layout_mod.Layout], None]
 
-_CLIPBOARD_FALLBACK: list[str] = [""]
+_CLIPBOARD_FALLBACK: list[str] = ['']
 _CLIPBOARD_CACHE: dict[str, list[str] | None] = {}
 
 
@@ -34,11 +34,11 @@ def clipboard_set(value: str) -> bool:
     """Write text to the OS clipboard with silent fallback."""
     _CLIPBOARD_FALLBACK[0] = value
     cmd = _detect_clipboard_cmd(
-        "set",
+        'set',
         (
-            ["wl-copy"],
-            ["xclip", "-selection", "clipboard"],
-            ["xsel", "--clipboard", "--input"],
+            ['wl-copy'],
+            ['xclip', '-selection', 'clipboard'],
+            ['xsel', '--clipboard', '--input'],
         ),
     )
     if cmd is None:
@@ -46,7 +46,7 @@ def clipboard_set(value: str) -> bool:
     try:
         subprocess.run(
             cmd,
-            input=value.encode("utf-8"),
+            input=value.encode('utf-8'),
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
             timeout=1.0,
@@ -60,11 +60,11 @@ def clipboard_set(value: str) -> bool:
 def clipboard_get() -> str:
     """Read text from the OS clipboard with silent fallback."""
     cmd = _detect_clipboard_cmd(
-        "get",
+        'get',
         (
-            ["wl-paste", "--no-newline"],
-            ["xclip", "-selection", "clipboard", "-o"],
-            ["xsel", "--clipboard", "--output"],
+            ['wl-paste', '--no-newline'],
+            ['xclip', '-selection', 'clipboard', '-o'],
+            ['xsel', '--clipboard', '--output'],
         ),
     )
     if cmd is None:
@@ -77,7 +77,7 @@ def clipboard_get() -> str:
             timeout=1.0,
             check=True,
         )
-        return proc.stdout.decode("utf-8", errors="replace")
+        return proc.stdout.decode('utf-8', errors='replace')
     except (OSError, subprocess.SubprocessError):
         return _CLIPBOARD_FALLBACK[0]
 
@@ -123,8 +123,8 @@ class UiContext:
         self.layout = layout_mod.Layout(self)
         self._redraw_hook = redraw_hook
         self._cursor_hook = cursor_hook
-        self.cursor = "default"
-        self._applied_cursor = "default"
+        self.cursor = 'default'
+        self._applied_cursor = 'default'
 
         # Interaction state (never stored in app_data)
         self.hot_id: Any = None
@@ -194,17 +194,17 @@ class UiContext:
     @property
     def open_dropdown(self) -> dict[str, Any] | None:
         """Return active dropdown state if the open menu is a dropdown."""
-        if self.open_menu and self.open_menu["kind"] == "dropdown":
+        if self.open_menu and self.open_menu['kind'] == 'dropdown':
             return self.open_menu
         return None
 
     @open_dropdown.setter
     def open_dropdown(self, value: dict[str, Any] | None) -> None:
         if value is None:
-            if self.open_menu and self.open_menu["kind"] == "dropdown":
+            if self.open_menu and self.open_menu['kind'] == 'dropdown':
                 self.open_menu = None
         else:
-            value.setdefault("kind", "dropdown")
+            value.setdefault('kind', 'dropdown')
             self.open_menu = value
 
     def layer(self, base_order: int) -> int:
@@ -242,7 +242,7 @@ class UiContext:
         self.canvas_pan_id = None
         self.canvas_left_id = None
         self.force_sync = True
-        if hasattr(self.cache, "prune_hidden"):
+        if hasattr(self.cache, 'prune_hidden'):
             self.cache.prune_hidden()
         self.request_redraw()
 
@@ -257,7 +257,7 @@ class UiContext:
         """Return persistent pan/zoom state dict for a canvas."""
         state = self.canvas_states.get(canvas_id)
         if state is None:
-            state = {"pan_x": 0.0, "pan_y": 0.0, "zoom": 1.0}
+            state = {'pan_x': 0.0, 'pan_y': 0.0, 'zoom': 1.0}
             self.canvas_states[canvas_id] = state
         return state
 
@@ -339,16 +339,16 @@ class UiContext:
         if self.split_drag is not None:
             return False
         if self.open_menu is not None:
-            kind = self.open_menu["kind"]
+            kind = self.open_menu['kind']
             is_dd_btn = (
-                kind == "dropdown"
-                and rect == self.open_menu.get("rect")
+                kind == 'dropdown'
+                and rect == self.open_menu.get('rect')
             )
             is_bar_item = (
-                kind == "menu_bar"
+                kind == 'menu_bar'
                 and isinstance(widget_id, tuple)
                 and len(widget_id) >= 2
-                and widget_id[0] == self.open_menu.get("bar_id")
+                and widget_id[0] == self.open_menu.get('bar_id')
             )
             if not (is_dd_btn or is_bar_item):
                 return False
@@ -384,11 +384,11 @@ class UiContext:
         px, py = (self.mouse_x, self.mouse_y) if pos is None else pos
         self._cancel_tooltip()
         self.open_menu = {
-            "id": menu_id,
-            "kind": "context",
-            "rect": (px, py, 0.0, 0.0),
-            "pos": (px, py),
-            "items": items,
+            'id': menu_id,
+            'kind': 'context',
+            'rect': (px, py, 0.0, 0.0),
+            'pos': (px, py),
+            'items': items,
         }
         self.request_redraw()
 
@@ -420,10 +420,10 @@ class UiContext:
         self.close_menu()
         self._cancel_tooltip()
         self.open_popup = {
-            "id": popup_id,
-            "pos": (px, py),
-            "rect": None,
-            "just_opened": True,
+            'id': popup_id,
+            'pos': (px, py),
+            'rect': None,
+            'just_opened': True,
         }
         self.request_redraw()
 
@@ -431,7 +431,7 @@ class UiContext:
         """Return True if popup_id is currently open."""
         return (
             self.open_popup is not None
-            and self.open_popup["id"] == popup_id
+            and self.open_popup['id'] == popup_id
         )
 
     def close_popup(self) -> None:
@@ -495,7 +495,7 @@ class UiContext:
             self.tooltip_hover_id = wid
             self.tooltip_text = text
             self.tooltip_pos = (self.mouse_x, self.mouse_y)
-            delay = float(self.theme["tooltip_delay"])
+            delay = float(self.theme['tooltip_delay'])
             if delay <= 0.0:
                 self.tooltip_ready = True
             else:
@@ -594,12 +594,12 @@ class UiContext:
     ) -> None:
         """Refresh the metadata of the currently focused text editor."""
         self.focused_editor = {
-            "id": widget_id,
-            "bundle": bundle,
-            "rect": rect,
-            "on_change": on_change,
-            "on_commit": on_commit,
-            "multiline": multiline,
+            'id': widget_id,
+            'bundle': bundle,
+            'rect': rect,
+            'on_change': on_change,
+            'on_commit': on_commit,
+            'multiline': multiline,
         }
 
     def focus_text_editor(
@@ -621,7 +621,7 @@ class UiContext:
         self.register_focused_editor(
             widget_id, bundle, rect, on_change, on_commit, multiline,
         )
-        caret = bundle["caret"]
+        caret = bundle['caret']
         caret.visible = True
         if select_all:
             caret.select_all()
@@ -630,7 +630,7 @@ class UiContext:
             gl_y = self.win_height - click_pos[1]
             caret.move_to_point(gl_x, gl_y)
         else:
-            caret.position = len(bundle["doc"].text)
+            caret.position = len(bundle['doc'].text)
         self._start_caret_timer()
         self.request_redraw()
 
@@ -638,13 +638,13 @@ class UiContext:
         """Release keyboard focus and hide the active Caret."""
         editor = self.focused_editor
         if editor is not None:
-            bundle = editor["bundle"]
-            if commit and editor["on_commit"] is not None:
-                editor["on_commit"](bundle["doc"].text)
-                self.mark_modified(editor["id"])
-            caret = bundle["caret"]
+            bundle = editor['bundle']
+            if commit and editor['on_commit'] is not None:
+                editor['on_commit'](bundle['doc'].text)
+                self.mark_modified(editor['id'])
+            caret = bundle['caret']
             caret.mark = None
-            bundle["layout"].set_selection(0, 0)
+            bundle['layout'].set_selection(0, 0)
             caret.visible = False
         self.focused_id = None
         self.focused_editor = None
@@ -654,7 +654,7 @@ class UiContext:
     def build(self, draw_fn: DrawFunc) -> None:
         """Execute draw_fn, solve layout & overlays, and update cache."""
         self.hot_id = None
-        self.cursor = "default"
+        self.cursor = 'default'
         self.overlay_rect = None
         self.popup_nodes.clear()
         self._frame_tooltip = None
@@ -700,7 +700,7 @@ class UiContext:
         if self.middle_released:
             self.canvas_pan_id = None
         if self.open_popup is not None:
-            self.open_popup["just_opened"] = False
+            self.open_popup['just_opened'] = False
         self.mouse_dx = 0.0
         self.mouse_dy = 0.0
         self.mouse_pressed = False
@@ -723,9 +723,9 @@ class UiContext:
         try:
             for pnode in self.popup_nodes:
                 rect = layout_mod.solve_popup(pnode, self)
-                if self.open_popup and self.open_popup["id"] == pnode["id"]:
-                    self.open_popup["rect"] = rect
-                    just_opened = self.open_popup.get("just_opened", False)
+                if self.open_popup and self.open_popup['id'] == pnode['id']:
+                    self.open_popup['rect'] = rect
+                    just_opened = self.open_popup.get('just_opened', False)
                     if (
                         self.mouse_pressed
                         and not just_opened
@@ -741,29 +741,29 @@ class UiContext:
         editor = self.focused_editor
         if editor is None:
             return
-        if editor["on_change"] is not None:
-            editor["on_change"](editor["bundle"]["doc"].text)
-            self.mark_modified(editor["id"])
+        if editor['on_change'] is not None:
+            editor['on_change'](editor['bundle']['doc'].text)
+            self.mark_modified(editor['id'])
 
     def _get_selected_text(self, bundle: dict[str, Any]) -> str:
-        caret = bundle["caret"]
+        caret = bundle['caret']
         if caret.mark is None:
-            return ""
+            return ''
         start = min(caret.position, caret.mark)
         end = max(caret.position, caret.mark)
-        return bundle["doc"].text[start:end]
+        return bundle['doc'].text[start:end]
 
     def _delete_selection(self, bundle: dict[str, Any]) -> bool:
-        caret = bundle["caret"]
+        caret = bundle['caret']
         if caret.mark is None:
             return False
         start = min(caret.position, caret.mark)
         end = max(caret.position, caret.mark)
         if end > start:
-            bundle["doc"].delete_text(start, end)
+            bundle['doc'].delete_text(start, end)
             caret.position = start
         caret.mark = None
-        bundle["layout"].set_selection(0, 0)
+        bundle['layout'].set_selection(0, 0)
         return True
 
     def on_resize(self, width: int, height: int) -> None:
@@ -807,8 +807,8 @@ class UiContext:
             return
 
         if self.focused_editor is not None:
-            if self.point_in_rect(self.focused_editor["rect"]):
-                caret = self.focused_editor["bundle"]["caret"]
+            if self.point_in_rect(self.focused_editor['rect']):
+                caret = self.focused_editor['bundle']['caret']
                 caret.on_mouse_press(x, y, button, modifiers)
                 self.request_redraw()
                 return
@@ -846,7 +846,7 @@ class UiContext:
             and self.active_id is None
             and self.scroll_drag is None
         ):
-            caret = self.focused_editor["bundle"]["caret"]
+            caret = self.focused_editor['bundle']['caret']
             caret.on_mouse_drag(x, y, dx, dy, buttons, modifiers)
             self.request_redraw()
             return
@@ -882,12 +882,12 @@ class UiContext:
         editor = self.focused_editor
         if (
             editor is not None
-            and editor["multiline"]
-            and self.point_in_rect(editor["rect"])
+            and editor['multiline']
+            and self.point_in_rect(editor['rect'])
         ):
-            txt_layout = editor["bundle"]["layout"]
+            txt_layout = editor['bundle']['layout']
             if txt_layout.content_height > txt_layout.height:
-                editor["bundle"]["caret"].on_mouse_scroll(
+                editor['bundle']['caret'].on_mouse_scroll(
                     x, y, scroll_x, scroll_y,
                 )
                 self.request_redraw()
@@ -933,14 +933,14 @@ class UiContext:
         if editor is not None:
             if (
                 symbol in (common.KEY_RETURN, common.KEY_ENTER)
-                and not editor["multiline"]
+                and not editor['multiline']
             ):
                 self.clear_focus(commit=True)
                 return True
 
             if ctrl:
-                bundle = editor["bundle"]
-                caret = bundle["caret"]
+                bundle = editor['bundle']
+                caret = bundle['caret']
                 if symbol == common.KEY_A:
                     caret.select_all()
                     self.request_redraw()
@@ -960,12 +960,12 @@ class UiContext:
                     return True
                 if symbol == common.KEY_V:
                     pasted = self._clipboard_get()
-                    if not editor["multiline"]:
-                        pasted = pasted.replace("\r", " ").replace("\n", " ")
+                    if not editor['multiline']:
+                        pasted = pasted.replace('\r', ' ').replace('\n', ' ')
                     if pasted:
                         self._delete_selection(bundle)
                         pos = caret.position
-                        bundle["doc"].insert_text(pos, pasted)
+                        bundle['doc'].insert_text(pos, pasted)
                         caret.position = pos + len(pasted)
                         self._sync_editor_change()
                         self.request_redraw()
@@ -995,17 +995,17 @@ class UiContext:
         editor = self.focused_editor
         if editor is None:
             return False
-        if not editor["multiline"]:
+        if not editor['multiline']:
             text_value = (
-                text_value.replace("\r", "")
-                .replace("\n", "")
-                .replace("\t", "")
+                text_value.replace('\r', '')
+                .replace('\n', '')
+                .replace('\t', '')
             )
             if not text_value:
                 return True
-        elif text_value == "\t":
+        elif text_value == '\t':
             return True
-        editor["bundle"]["caret"].on_text(text_value)
+        editor['bundle']['caret'].on_text(text_value)
         self._sync_editor_change()
         self.request_redraw()
         return True
@@ -1017,7 +1017,7 @@ class UiContext:
             return False
         if motion in (common.MOTION_COPY, common.MOTION_PASTE):
             return True
-        editor["bundle"]["caret"].on_text_motion(motion)
+        editor['bundle']['caret'].on_text_motion(motion)
         self._sync_editor_change()
         self.request_redraw()
         return True
@@ -1027,7 +1027,7 @@ class UiContext:
         editor = self.focused_editor
         if editor is None:
             return False
-        editor["bundle"]["caret"].on_text_motion_select(motion)
+        editor['bundle']['caret'].on_text_motion_select(motion)
         self.request_redraw()
         return True
 
@@ -1044,7 +1044,7 @@ class App:
     def __init__(
         self,
         draw_fn: DrawFunc,
-        title: str = "pyggy",
+        title: str = 'pyggy',
         width: int = 800,
         height: int = 600,
         resizable: bool = True,
@@ -1057,7 +1057,7 @@ class App:
 
         # X11 maps Shift+Tab to XK_ISO_Left_Tab (0xFE20), which Pyglet's Xlib
         # backend mangles into user_key(keycode) unless present in _key_names.
-        pg_key._key_names.setdefault(common.KEY_ISO_LEFT_TAB, "ISO_LEFT_TAB")
+        pg_key._key_names.setdefault(common.KEY_ISO_LEFT_TAB, 'ISO_LEFT_TAB')
 
         self._pyglet = pyglet
         self._clock = clock
@@ -1075,7 +1075,7 @@ class App:
             resizable=resizable,
         )
         self._orig_window_close = self.window.close
-        setattr(self.window, "close", self._safe_window_close)
+        setattr(self.window, 'close', self._safe_window_close)
         if icon is not None:
             self.set_icon(icon)
         self.ui = UiContext(
@@ -1110,7 +1110,7 @@ class App:
             self._in_draw = True
             try:
                 self.ui.needs_redraw = False
-                r, g, b, a = self.ui.theme["window_bg"]
+                r, g, b, a = self.ui.theme['window_bg']
                 gl.glClearColor(r / 255.0, g / 255.0, b / 255.0, a / 255.0)
                 win.clear()
                 self.ui.build(self.draw_fn)
@@ -1176,7 +1176,7 @@ class App:
         @win.event
         def on_key_release(symbol: int, modifiers: int) -> None:
             if symbol in (common.KEY_TAB, common.KEY_ISO_LEFT_TAB):
-                pressed = getattr(win, "pressed_keys", None)
+                pressed = getattr(win, 'pressed_keys', None)
                 if isinstance(pressed, set):
                     pressed.discard(common.KEY_TAB)
                     pressed.discard(common.KEY_ISO_LEFT_TAB)
@@ -1236,18 +1236,18 @@ class App:
     def _apply_cursor(self, name: str) -> None:
         if self._closed or self.window.context is None:
             return
-        if name == "default":
+        if name == 'default':
             self.window.set_mouse_cursor(None)
             return
         cursor = self._cursors.get(name)
         if cursor is None:
             win_cls = self._pyglet.window.Window
             mapping = {
-                "text": win_cls.CURSOR_TEXT,
-                "size_ew": win_cls.CURSOR_SIZE_LEFT_RIGHT,
-                "size_ns": win_cls.CURSOR_SIZE_UP_DOWN,
-                "move": win_cls.CURSOR_SIZE,
-                "hand": win_cls.CURSOR_HAND,
+                'text': win_cls.CURSOR_TEXT,
+                'size_ew': win_cls.CURSOR_SIZE_LEFT_RIGHT,
+                'size_ns': win_cls.CURSOR_SIZE_UP_DOWN,
+                'move': win_cls.CURSOR_SIZE,
+                'hand': win_cls.CURSOR_HAND,
             }
             const = mapping.get(name)
             if const is None:
@@ -1301,7 +1301,7 @@ class App:
 
 def run(
     draw_fn: DrawFunc,
-    title: str = "pyggy",
+    title: str = 'pyggy',
     width: int = 800,
     height: int = 600,
     resizable: bool = True,

@@ -9,7 +9,7 @@ from typing import Any
 
 import pyglet
 
-pyglet.options["shadow_window"] = False
+pyglet.options['shadow_window'] = False
 
 ROOT = Path(__file__).resolve().parent.parent
 if str(ROOT) not in sys.path:
@@ -33,7 +33,7 @@ class TestOverlaysAndScroll(unittest.TestCase):
                 x=10, y=10, width=200, height=90, scrollable=True,
             )
             for idx in range(10):
-                if f.button(f"Btn {idx}"):
+                if f.button(f'Btn {idx}'):
                     clicked.append(idx)
 
         ctx.build(draw_ui)
@@ -51,11 +51,11 @@ class TestOverlaysAndScroll(unittest.TestCase):
 
     def test_text_area_multiline_and_json_invalidate(self) -> None:
         ctx, fake = make_headless_ui(400.0, 300.0)
-        data: dict[str, Any] = {"notes": "Line 1"}
+        data: dict[str, Any] = {'notes': 'Line 1'}
 
         def draw_ui(layout: Any) -> None:
             f = layout.scroll_area(x=10, y=10, width=300, height=200)
-            f.prop(data, "notes", label="", widget="text_area", height=120)
+            f.prop(data, 'notes', label='', widget='text_area', height=120)
 
         ctx.build(draw_ui)
         # Click inside text_area (x=50, y_tl=40 -> gl_y=260)
@@ -64,41 +64,41 @@ class TestOverlaysAndScroll(unittest.TestCase):
 
         # Pressing Enter in multiline text_area keeps focus and inserts \n
         self.assertFalse(ctx.on_key_press(key.RETURN, 0))
-        ctx.on_text("\nLine 2")
-        self.assertEqual(data["notes"], "Line 1\nLine 2")
+        ctx.on_text('\nLine 2')
+        self.assertEqual(data['notes'], 'Line 1\nLine 2')
         self.assertIsNotNone(ctx.focused_id)
 
         # Save to JSON, edit, reload, and call invalidate()
         with tempfile.TemporaryDirectory() as tmp:
-            path = Path(tmp) / "state.json"
-            path.write_text(json.dumps(data), encoding="utf-8")
-            data["notes"] = "Unsaved"
-            data.update(json.loads(path.read_text(encoding="utf-8")))
+            path = Path(tmp) / 'state.json'
+            path.write_text(json.dumps(data), encoding='utf-8')
+            data['notes'] = 'Unsaved'
+            data.update(json.loads(path.read_text(encoding='utf-8')))
             ctx.invalidate()
 
         self.assertIsNone(ctx.focused_id)
         ctx.build(draw_ui)
         docs = [
-            e["obj"]["doc"].text
+            e['obj']['doc'].text
             for e in fake.entries.values()
-            if e["kind"] == "text_input"
+            if e['kind'] == 'text_input'
         ]
-        self.assertIn("Line 1\nLine 2", docs)
+        self.assertIn('Line 1\nLine 2', docs)
 
     def test_vec_and_color_props(self) -> None:
         ctx, _ = make_headless_ui(400.0, 400.0)
         data: dict[str, Any] = {
-            "pos": [1.0, 2.0, 3.0],
-            "uv": (0.2, 0.8),
-            "tint": [0.5, 0.25, 0.75, 1.0],
+            'pos': [1.0, 2.0, 3.0],
+            'uv': (0.2, 0.8),
+            'tint': [0.5, 0.25, 0.75, 1.0],
         }
-        self.assertEqual(prop.resolve_widget(data["pos"]), "vec")
-        self.assertEqual(prop.resolve_widget(data["uv"]), "vec")
+        self.assertEqual(prop.resolve_widget(data['pos']), 'vec')
+        self.assertEqual(prop.resolve_widget(data['uv']), 'vec')
 
         def draw_ui(layout: Any) -> None:
-            layout.prop(data, "pos", label="")
-            layout.prop(data, "uv", label="")
-            layout.prop(data, "tint", label="", widget="color")
+            layout.prop(data, 'pos', label='')
+            layout.prop(data, 'uv', label='')
+            layout.prop(data, 'tint', label='', widget='color')
 
         ctx.build(draw_ui)
         # Drag first component of pos (row 0: y_tl=20, x in [8..136])
@@ -109,8 +109,8 @@ class TestOverlaysAndScroll(unittest.TestCase):
         ctx.build(draw_ui)
         ctx.on_mouse_release(90.0, gl_y, mouse.LEFT, 0)
         ctx.build(draw_ui)
-        self.assertGreater(data["pos"][0], 1.5)
-        self.assertIsInstance(data["pos"], list)
+        self.assertGreater(data['pos'][0], 1.5)
+        self.assertIsInstance(data['pos'], list)
 
         # Click color swatch (row 2: y_tl=80) to open color popup
         click_at(ctx, draw_ui, 50.0, 80.0)
@@ -122,14 +122,14 @@ class TestOverlaysAndScroll(unittest.TestCase):
     def test_list_view_selection_and_context_menu(self) -> None:
         ctx, _ = make_headless_ui(400.0, 400.0)
         data: dict[str, Any] = {
-            "active": 0,
-            "items": ["Alpha", "Beta", "Gamma"],
+            'active': 0,
+            'items': ['Alpha', 'Beta', 'Gamma'],
         }
         chosen: list[str] = []
 
         def draw_ui(layout: Any) -> None:
-            layout.list_view(data["items"], data, "active", height=120)
-            act = layout.context_menu(["Rename", "Delete"])
+            layout.list_view(data['items'], data, 'active', height=120)
+            act = layout.context_menu(['Rename', 'Delete'])
             if act is not None:
                 chosen.append(act)
 
@@ -139,56 +139,56 @@ class TestOverlaysAndScroll(unittest.TestCase):
         ctx.build(draw_ui)
         ctx.on_mouse_release(50.0, ctx.win_height - 46.0, mouse.LEFT, 0)
         ctx.build(draw_ui)
-        self.assertEqual(data["active"], 1)
+        self.assertEqual(data['active'], 1)
 
         # Right-click inside list_view opens context menu
         ctx.on_mouse_press(50.0, ctx.win_height - 46.0, mouse.RIGHT, 0)
         ctx.build(draw_ui)
         self.assertIsNotNone(ctx.open_menu)
-        self.assertEqual(ctx.open_menu["kind"], "context")
+        self.assertEqual(ctx.open_menu['kind'], 'context')
 
         # Click item 1 ("Delete"): menu_y=46, item 0 [48..72], item 1 [72..96]
         ctx.on_mouse_press(60.0, ctx.win_height - 84.0, mouse.LEFT, 0)
         ctx.build(draw_ui)
         ctx.build(draw_ui)
-        self.assertEqual(chosen, ["Delete"])
+        self.assertEqual(chosen, ['Delete'])
         self.assertIsNone(ctx.open_menu)
 
     def test_popup_blocks_background_and_tooltip_renders(self) -> None:
         ctx, fake = make_headless_ui(400.0, 400.0)
-        ctx.theme["tooltip_delay"] = 0.0
-        state = {"bg": 0, "pop": 0}
+        ctx.theme['tooltip_delay'] = 0.0
+        state = {'bg': 0, 'pop': 0}
 
         def draw_ui(layout: Any) -> None:
-            if layout.button("Open"):
-                layout.open_popup("p1", pos=(20.0, 60.0))
-            layout.tooltip("Opens popup")
-            if layout.button("Behind"):
-                state["bg"] += 1
-            if pop := layout.popup("p1", width=180.0):
-                if pop.button("Inside"):
-                    state["pop"] += 1
+            if layout.button('Open'):
+                layout.open_popup('p1', pos=(20.0, 60.0))
+            layout.tooltip('Opens popup')
+            if layout.button('Behind'):
+                state['bg'] += 1
+            if pop := layout.popup('p1', width=180.0):
+                if pop.button('Inside'):
+                    state['pop'] += 1
 
         ctx.build(draw_ui)
         # Hover over "Open" (y_tl=20) -> tooltip appears (delay=0.0)
         ctx.on_mouse_motion(40.0, ctx.win_height - 20.0, 0.0, 0.0)
         ctx.build(draw_ui)
         self.assertTrue(ctx.tooltip_ready)
-        self.assertIn(("tooltip", "bg"), fake.entries)
+        self.assertIn(('tooltip', 'bg'), fake.entries)
 
         # Click "Open" -> popup opens at (20, 60)
         click_at(ctx, draw_ui, 40.0, 20.0)
-        self.assertTrue(ctx.is_popup_open("p1"))
+        self.assertTrue(ctx.is_popup_open('p1'))
 
         # Click "Inside" (y_tl = 60 + 8 + 12 = 80) -> fires Inside, not Behind
         click_at(ctx, draw_ui, 60.0, 80.0)
-        self.assertEqual(state["pop"], 1)
-        self.assertEqual(state["bg"], 0)
+        self.assertEqual(state['pop'], 1)
+        self.assertEqual(state['bg'], 0)
 
         # Click outside popup (x=350, y_tl=350) -> closes popup
         click_at(ctx, draw_ui, 350.0, 350.0)
-        self.assertFalse(ctx.is_popup_open("p1"))
+        self.assertFalse(ctx.is_popup_open('p1'))
 
 
-if __name__ == "__main__":
+if __name__ == '__main__':
     unittest.main()

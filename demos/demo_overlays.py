@@ -12,35 +12,35 @@ if str(ROOT) not in sys.path:
 
 import pyggy  # noqa: E402
 
-SAVE_PATH = Path(tempfile.gettempdir()) / "pyggy_overlays_state.json"
+SAVE_PATH = Path(tempfile.gettempdir()) / 'pyggy_overlays_state.json'
 
 
 def make_default_data() -> dict[str, Any]:
     """Return 100% JSON-serializable application state."""
     return {
-        "title": "Scene Alpha",
-        "speed": 2.4,
-        "enabled": True,
-        "mode": "BEZIER",
-        "position": [1.25, -0.5, 3.0],
-        "scale": [1.0, 1.0],
-        "tint": [0.82, 0.82, 0.82, 0.9],
-        "ambient": [0.35, 0.42, 0.5],
-        "notes": (
-            "Multi-line notes inside a scrollable frame.\n"
-            "Try Enter for new lines, Ctrl+A/C/X/V clipboard,\n"
-            "or Save/Load JSON to test ui.invalidate()."
+        'title': 'scene alpha',
+        'speed': 2.4,
+        'enabled': True,
+        'mode': 'bezier',
+        'position': [1.25, -0.5, 3.0],
+        'scale': [1.0, 1.0],
+        'tint': [0.82, 0.82, 0.82, 0.9],
+        'ambient': [0.35, 0.42, 0.5],
+        'notes': (
+            'multi-line notes inside a scrollable frame.\n'
+            'try enter for new lines, ctrl+a/c/x/v clipboard,\n'
+            'or save/load json to test ui.invalidate().'
         ),
-        "active_object": 0,
-        "objects": [
-            {"name": "Camera", "visible": True, "roughness": 0.2},
-            {"name": "Key Light", "visible": True, "roughness": 0.1},
-            {"name": "Hero Mesh", "visible": True, "roughness": 0.45},
-            {"name": "Floor Plane", "visible": True, "roughness": 0.75},
-            {"name": "Backdrop", "visible": False, "roughness": 0.9},
-            {"name": "Fill Light", "visible": True, "roughness": 0.15},
-            {"name": "Rim Light", "visible": True, "roughness": 0.15},
-            {"name": "Prop Crate", "visible": True, "roughness": 0.65},
+        'active_object': 0,
+        'objects': [
+            {'name': 'camera', 'visible': True, 'roughness': 0.2},
+            {'name': 'key light', 'visible': True, 'roughness': 0.1},
+            {'name': 'hero mesh', 'visible': True, 'roughness': 0.45},
+            {'name': 'floor plane', 'visible': True, 'roughness': 0.75},
+            {'name': 'backdrop', 'visible': False, 'roughness': 0.9},
+            {'name': 'fill light', 'visible': True, 'roughness': 0.15},
+            {'name': 'rim light', 'visible': True, 'roughness': 0.15},
+            {'name': 'prop crate', 'visible': True, 'roughness': 0.65},
         ],
     }
 
@@ -49,25 +49,25 @@ def main() -> None:
     """Launch the overlays and scrolling interactive showcase."""
     app_data = make_default_data()
     theme = pyggy.make_theme()
-    status = {"message": f"JSON file: {SAVE_PATH}"}
-    app_ref: dict[str, pyggy.App | None] = {"app": None}
+    status = {'message': f'json file: {SAVE_PATH}'}
+    app_ref: dict[str, pyggy.App | None] = {'app': None}
 
     def save_json() -> None:
         SAVE_PATH.write_text(
-            json.dumps(app_data, indent=2) + "\n", encoding="utf-8",
+            json.dumps(app_data, indent=2) + '\n', encoding='utf-8',
         )
-        status["message"] = f"Saved app_data to {SAVE_PATH.name}."
+        status['message'] = f'saved app_data to {SAVE_PATH.name}.'
 
     def load_json() -> None:
         if not SAVE_PATH.exists():
-            status["message"] = "No saved JSON file yet; click Save first."
+            status['message'] = 'no saved json file yet; click save first.'
             return
-        loaded = json.loads(SAVE_PATH.read_text(encoding="utf-8"))
+        loaded = json.loads(SAVE_PATH.read_text(encoding='utf-8'))
         app_data.clear()
         app_data.update(loaded)
-        if app_ref["app"] is not None:
-            app_ref["app"].invalidate()
-        status["message"] = f"Reloaded {SAVE_PATH.name} + ui.invalidate()."
+        if app_ref['app'] is not None:
+            app_ref['app'].invalidate()
+        status['message'] = f'reloaded {SAVE_PATH.name} + ui.invalidate().'
 
     def draw_ui(layout: pyggy.Layout) -> None:
         # Left scrollable frame (clipped via ScissorGroup + vertical scrollbar)
@@ -76,161 +76,161 @@ def main() -> None:
         )
 
         bar = left.row(align=True)
-        if bar.button("Save JSON"):
+        if bar.button('save json'):
             save_json()
-        bar.tooltip("Write app_data directly to JSON (zero UI state)")
-        if bar.button("Load JSON"):
+        bar.tooltip('write app_data directly to json (no ui state)')
+        if bar.button('load json'):
             load_json()
-        bar.tooltip("Reload JSON and call ui.invalidate() to resync text")
-        if bar.button("Reset"):
+        bar.tooltip('reload json and call ui.invalidate() to resync text')
+        if bar.button('reset'):
             app_data.clear()
             app_data.update(make_default_data())
-            if app_ref["app"] is not None:
-                app_ref["app"].invalidate()
-            status["message"] = "Reset app_data and called ui.invalidate()."
+            if app_ref['app'] is not None:
+                app_ref['app'].invalidate()
+            status['message'] = 'reset app_data and called ui.invalidate().'
 
-        if p := left.panel("Transform & Material"):
-            p.prop(app_data, "title", label="Scene")
-            p.prop(app_data, "position", label="Position", step=0.1)
-            p.tooltip("Drag any axis horizontally or click to type")
-            p.prop(app_data, "scale", label="Scale", min_val=0.01, step=0.05)
-            p.prop(app_data, "tint", label="Tint (Popup)", widget="color")
-            p.tooltip("Click color swatch to open RGBA slider popup")
+        if p := left.panel('transform & material'):
+            p.prop(app_data, 'title', label='scene')
+            p.prop(app_data, 'position', step=0.1)
+            p.tooltip('drag any axis horizontally or click to type')
+            p.prop(app_data, 'scale', min_val=0.01, step=0.05)
+            p.prop(app_data, 'tint', label='tint (popup)', widget='color')
+            p.tooltip('click color swatch to open rgba slider popup')
             p.prop(
-                app_data, "mode", label="Curve", widget="enum",
-                items=["LINEAR", "BEZIER", "STEP"],
+                app_data, 'mode', label='curve', widget='enum',
+                items=['linear', 'bezier', 'step'],
             )
 
-        if p := left.panel("Notes (text_area)"):
+        if p := left.panel('notes (text_area)'):
             p.prop(
-                app_data, "notes", label="", widget="text_area", height=120,
+                app_data, 'notes', label='', widget='text_area', height=120,
             )
-            p.tooltip("Multi-line editor with nested scissor clip & clipboard")
+            p.tooltip('multi-line editor with nested clip & clipboard')
 
-        if p := left.panel("Inline Color (expand=True)"):
+        if p := left.panel('inline color (expand=True)'):
             p.prop(
-                app_data, "ambient", label="Ambient RGB",
-                widget="color", expand=True,
+                app_data, 'ambient', label='ambient rgb',
+                widget='color', expand=True,
             )
 
-        if p := left.panel("Scroll Test Section"):
+        if p := left.panel('scroll test section'):
             p.label(
-                "Scroll the left frame with wheel or thumb drag.",
+                'scroll the left frame with wheel or thumb drag.',
                 muted=True,
             )
             p.prop(
-                app_data, "speed", widget="slider", min_val=0.0, max_val=10.0,
+                app_data, 'speed', widget='slider', min_val=0.0, max_val=10.0,
             )
-            p.prop(app_data, "enabled", widget="checkbox")
+            p.prop(app_data, 'enabled', widget='checkbox')
 
         # Right scrollable frame: list_view, context_menu, popup, status
         right = layout.frame(
             x=404, y=12, width=None, height=None, scrollable=True, border=True,
         )
 
-        if p := right.panel("Scene Objects (list_view + Right-Click)"):
-            objs: list[dict[str, Any]] = app_data["objects"]
+        if p := right.panel('scene objects (list_view + right-click)'):
+            objs: list[dict[str, Any]] = app_data['objects']
             p.list_view(
                 objs,
                 app_data,
-                "active_object",
+                'active_object',
                 height=168,
                 label_fn=lambda o: (
-                    f"{o['name']}" if o["visible"] else f"{o['name']} (hidden)"
+                    f"{o['name']}" if o['visible'] else f"{o['name']} (hidden)"
                 ),
             )
-            p.tooltip("Click to select, scroll, or right-click for menu")
+            p.tooltip('click to select, scroll, or right-click for menu')
 
-            action = p.context_menu(["Duplicate", "Toggle Visible", "Delete"])
-            idx = int(app_data["active_object"])
-            if action == "Duplicate" and 0 <= idx < len(objs):
+            action = p.context_menu(['duplicate', 'toggle visible', 'delete'])
+            idx = int(app_data['active_object'])
+            if action == 'duplicate' and 0 <= idx < len(objs):
                 copy_item = dict(objs[idx])
-                copy_item["name"] = f"{copy_item['name']} Copy"
+                copy_item['name'] = f"{copy_item['name']} copy"
                 objs.insert(idx + 1, copy_item)
-                app_data["active_object"] = idx + 1
-                status["message"] = f"Duplicated {objs[idx]['name']}."
-            elif action == "Toggle Visible" and 0 <= idx < len(objs):
-                objs[idx]["visible"] = not objs[idx]["visible"]
-                status["message"] = f"Toggled {objs[idx]['name']} visibility."
-            elif action == "Delete" and len(objs) > 1 and 0 <= idx < len(objs):
+                app_data['active_object'] = idx + 1
+                status['message'] = f"duplicated {objs[idx]['name']}."
+            elif action == 'toggle visible' and 0 <= idx < len(objs):
+                objs[idx]['visible'] = not objs[idx]['visible']
+                status['message'] = f"toggled {objs[idx]['name']} visibility."
+            elif action == 'delete' and len(objs) > 1 and 0 <= idx < len(objs):
                 removed = objs.pop(idx)
-                app_data["active_object"] = min(idx, len(objs) - 1)
-                status["message"] = f"Deleted {removed['name']}."
+                app_data['active_object'] = min(idx, len(objs) - 1)
+                status['message'] = f"deleted {removed['name']}."
 
             act = p.row(align=True)
-            if act.button("Add Object"):
+            if act.button('add object'):
                 objs.append({
-                    "name": f"Object {len(objs) + 1}",
-                    "visible": True,
-                    "roughness": 0.5,
+                    'name': f'object {len(objs) + 1}',
+                    'visible': True,
+                    'roughness': 0.5,
                 })
-                app_data["active_object"] = len(objs) - 1
-                status["message"] = "Added new object."
-            if act.button("Remove") and len(objs) > 1:
-                idx = min(int(app_data["active_object"]), len(objs) - 1)
+                app_data['active_object'] = len(objs) - 1
+                status['message'] = 'added new object.'
+            if act.button('remove') and len(objs) > 1:
+                idx = min(int(app_data['active_object']), len(objs) - 1)
                 removed = objs.pop(idx)
-                app_data["active_object"] = max(0, idx - 1)
-                status["message"] = f"Removed {removed['name']}."
+                app_data['active_object'] = max(0, idx - 1)
+                status['message'] = f"removed {removed['name']}."
 
-            idx = max(0, min(int(app_data["active_object"]), len(objs) - 1))
-            app_data["active_object"] = idx
+            idx = max(0, min(int(app_data['active_object']), len(objs) - 1))
+            app_data['active_object'] = idx
             selected = objs[idx]
             p.separator()
-            p.prop(selected, "name", label="Name")
+            p.prop(selected, 'name')
             p.prop(
-                selected, "roughness", label="Roughness",
-                widget="slider", min_val=0.0, max_val=1.0,
+                selected, 'roughness',
+                widget='slider', min_val=0.0, max_val=1.0,
             )
-            p.prop(selected, "visible", label="Visible", widget="checkbox")
+            p.prop(selected, 'visible', widget='checkbox')
 
-        if p := right.panel("Overlays (Popup & Context Menu)"):
+        if p := right.panel('overlays (popup & context menu)'):
             row = p.row(align=True)
-            if row.button("Open Quick Popup"):
-                layout.open_popup("quick_popup")
-            row.tooltip("Opens a floating overlay panel above all frames")
-            row.button("Right-Click Me")
+            if row.button('open quick popup'):
+                layout.open_popup('quick_popup')
+            row.tooltip('opens a floating overlay panel above all frames')
+            row.button('right-click me')
             ctx_choice = row.context_menu(
-                ["Reset Speed", "Clear Notes", "Print JSON"],
+                ['reset speed', 'clear notes', 'print json'],
             )
-            if ctx_choice == "Reset Speed":
-                app_data["speed"] = 1.0
-                status["message"] = "Context menu: speed reset to 1.0."
-            elif ctx_choice == "Clear Notes":
-                app_data["notes"] = ""
-                if app_ref["app"] is not None:
-                    app_ref["app"].invalidate()
-                status["message"] = "Context menu: cleared notes."
-            elif ctx_choice == "Print JSON":
+            if ctx_choice == 'reset speed':
+                app_data['speed'] = 1.0
+                status['message'] = 'context menu: speed reset to 1.0.'
+            elif ctx_choice == 'clear notes':
+                app_data['notes'] = ''
+                if app_ref['app'] is not None:
+                    app_ref['app'].invalidate()
+                status['message'] = 'context menu: cleared notes.'
+            elif ctx_choice == 'print json':
                 print(json.dumps(app_data, indent=2))
-                status["message"] = "Printed JSON to stdout."
+                status['message'] = 'printed json to stdout.'
 
-        right.box().label(status["message"], muted=True)
+        right.box().label(status['message'], muted=True)
 
         # Floating popup panel rendered on overlay layer when open
-        if pop := layout.popup("quick_popup", width=250):
-            pop.label("Quick Overlay Popup", muted=True)
+        if pop := layout.popup('quick_popup', width=250):
+            pop.label('quick overlay popup', muted=True)
             pop.prop(
-                app_data, "speed", label="Speed",
-                widget="slider", min_val=0.0, max_val=10.0,
+                app_data, 'speed',
+                widget='slider', min_val=0.0, max_val=10.0,
             )
-            pop.prop(app_data, "enabled", label="Enabled", widget="checkbox")
+            pop.prop(app_data, 'enabled', widget='checkbox')
             pop.prop(
-                app_data, "mode", label="Mode", widget="enum",
-                items=["LINEAR", "BEZIER", "STEP"], expand=True,
+                app_data, 'mode', widget='enum',
+                items=['linear', 'bezier', 'step'], expand=True,
             )
-            if pop.button("Close Popup"):
+            if pop.button('close popup'):
                 layout.close_popup()
 
     app = pyggy.App(
         draw_ui,
-        title="pyggy - Overlays & Scroll Demo",
+        title='pyggy - overlays & scroll',
         width=860,
         height=600,
         theme=theme,
     )
-    app_ref["app"] = app
+    app_ref['app'] = app
     app.run()
 
 
-if __name__ == "__main__":
+if __name__ == '__main__':
     main()

@@ -44,7 +44,7 @@ class Canvas:
                 inner, ui.win_height, ui.pixel_ratio,
             )
             self.group = ui.cache.get_scissor(
-                (canvas_id, "clip"),
+                (canvas_id, 'clip'),
                 scissor_px,
                 order=ui.layer(graphics.LAYER_WIDGET),
                 parent=ui.current_clip,
@@ -64,7 +64,7 @@ class Canvas:
         self.scroll_y = 0.0
         self._update_events()
 
-    def __enter__(self) -> "Canvas":
+    def __enter__(self) -> 'Canvas':
         return self
 
     def __exit__(self, *_exc: object) -> None:
@@ -88,27 +88,27 @@ class Canvas:
 
     @property
     def pan_x(self) -> float:
-        return self._state["pan_x"]
+        return self._state['pan_x']
 
     @pan_x.setter
     def pan_x(self, value: float) -> None:
-        self._state["pan_x"] = float(value)
+        self._state['pan_x'] = float(value)
 
     @property
     def pan_y(self) -> float:
-        return self._state["pan_y"]
+        return self._state['pan_y']
 
     @pan_y.setter
     def pan_y(self, value: float) -> None:
-        self._state["pan_y"] = float(value)
+        self._state['pan_y'] = float(value)
 
     @property
     def zoom(self) -> float:
-        return self._state["zoom"]
+        return self._state['zoom']
 
     @zoom.setter
     def zoom(self, value: float) -> None:
-        self._state["zoom"] = max(
+        self._state['zoom'] = max(
             self.min_zoom, min(self.max_zoom, float(value)),
         )
 
@@ -119,8 +119,8 @@ class Canvas:
         zoom: float = 1.0,
     ) -> None:
         """Reset pan offset and zoom level."""
-        self._state["pan_x"] = float(pan_x)
-        self._state["pan_y"] = float(pan_y)
+        self._state['pan_x'] = float(pan_x)
+        self._state['pan_y'] = float(pan_y)
         self.zoom = zoom
         self.ui.request_redraw()
 
@@ -150,23 +150,23 @@ class Canvas:
             if ui.canvas_pan_id == self.id and (
                 ui.middle_down or (ui.mouse_down and ui.alt_down)
             ):
-                ui.set_cursor("move")
+                ui.set_cursor('move')
                 if ui.mouse_dx != 0.0 or ui.mouse_dy != 0.0:
-                    self._state["pan_x"] += ui.mouse_dx
-                    self._state["pan_y"] += ui.mouse_dy
+                    self._state['pan_x'] += ui.mouse_dx
+                    self._state['pan_y'] += ui.mouse_dy
                     ui.request_redraw()
 
             if self.hovered and ui.scroll_dy != 0.0:
-                old_zoom = self._state["zoom"]
-                wx_before = (lx - self._state["pan_x"]) / old_zoom
-                wy_before = (ly - self._state["pan_y"]) / old_zoom
+                old_zoom = self._state['zoom']
+                wx_before = (lx - self._state['pan_x']) / old_zoom
+                wy_before = (ly - self._state['pan_y']) / old_zoom
                 new_zoom = max(
                     self.min_zoom,
                     min(self.max_zoom, old_zoom * (1.12 ** ui.scroll_dy)),
                 )
-                self._state["zoom"] = new_zoom
-                self._state["pan_x"] = lx - wx_before * new_zoom
-                self._state["pan_y"] = ly - wy_before * new_zoom
+                self._state['zoom'] = new_zoom
+                self._state['pan_x'] = lx - wx_before * new_zoom
+                self._state['pan_y'] = ly - wy_before * new_zoom
                 ui.scroll_dy = 0.0
                 ui.request_redraw()
         elif self.hovered:
@@ -174,7 +174,7 @@ class Canvas:
             if ui.scroll_dy != 0.0:
                 ui.scroll_dy = 0.0
 
-        z = self._state["zoom"]
+        z = self._state['zoom']
         self.mouse_world = self.local_to_world(lx, ly)
         self.delta_local = (ui.mouse_dx, ui.mouse_dy)
         self.delta_world = (ui.mouse_dx / z, ui.mouse_dy / z)
@@ -196,15 +196,15 @@ class Canvas:
 
     def world_to_local(self, wx: float, wy: float) -> tuple[float, float]:
         """Convert pan/zoom world coords to Top-Left local canvas pixels."""
-        z = self._state["zoom"]
-        return (wx * z + self._state["pan_x"], wy * z + self._state["pan_y"])
+        z = self._state['zoom']
+        return (wx * z + self._state['pan_x'], wy * z + self._state['pan_y'])
 
     def local_to_world(self, lx: float, ly: float) -> tuple[float, float]:
         """Convert Top-Left local canvas pixels to pan/zoom world coords."""
-        z = self._state["zoom"]
+        z = self._state['zoom']
         return (
-            (lx - self._state["pan_x"]) / z,
-            (ly - self._state["pan_y"]) / z,
+            (lx - self._state['pan_x']) / z,
+            (ly - self._state['pan_y']) / z,
         )
 
     def local_to_gl(self, lx: float, ly: float) -> tuple[float, float]:
@@ -230,7 +230,7 @@ class Canvas:
     ) -> Rect:
         """Convert a world rect to an OpenGL Bottom-Left rect."""
         lx, ly = self.world_to_local(wx, wy)
-        z = self._state["zoom"]
+        z = self._state['zoom']
         return self.local_rect_to_gl(lx, ly, ww * z, wh * z)
 
     def layer(self, order: int = 0) -> Any:
@@ -279,12 +279,12 @@ class Canvas:
         border: float = 0.0,
         radius: float | tuple[float, float, float, float] = 0.0,
         order: int = 20,
-        space: str = "world",
+        space: str = 'world',
     ) -> None:
         """Draw a cached rounded rectangle inside the clipped canvas."""
         def op(clip: Any) -> None:
-            scale = self._state["zoom"] if space == "world" else 1.0
-            if space == "world":
+            scale = self._state['zoom'] if space == 'world' else 1.0
+            if space == 'world':
                 gl_rect = self.world_rect_to_gl(x, y, w, h)
             else:
                 gl_rect = self.local_rect_to_gl(x, y, w, h)
@@ -295,7 +295,7 @@ class Canvas:
                 rad = (rv, rv, rv, rv)
             bcol = color if border_color is None else border_color
             self.ui.cache.rounded_box(
-                (self.id, "rect", key),
+                (self.id, 'rect', key),
                 gl_rect,
                 color,
                 bcol,
@@ -317,20 +317,20 @@ class Canvas:
         border_color: Color | None = None,
         border: float = 0.0,
         order: int = 25,
-        space: str = "world",
+        space: str = 'world',
     ) -> None:
         """Draw a cached anti-aliased circle (4-vertex SDF) inside canvas."""
         def op(clip: Any) -> None:
-            if space == "world":
+            if space == 'world':
                 lx, ly = self.world_to_local(x, y)
-                r = max(1.0, radius * self._state["zoom"])
+                r = max(1.0, radius * self._state['zoom'])
             else:
                 lx, ly = x, y
                 r = max(1.0, radius)
             gl_rect = self.local_rect_to_gl(lx - r, ly - r, 2.0 * r, 2.0 * r)
             bcol = color if border_color is None else border_color
             self.ui.cache.rounded_box(
-                (self.id, "circ", key),
+                (self.id, 'circ', key),
                 gl_rect,
                 color,
                 bcol,
@@ -352,20 +352,20 @@ class Canvas:
         color: Color,
         thickness: float = 1.5,
         order: int = 15,
-        space: str = "world",
+        space: str = 'world',
     ) -> None:
         """Draw a cached Pyglet 2.x Line inside the clipped canvas."""
         def op(clip: Any) -> None:
-            if space == "world":
+            if space == 'world':
                 gx1, gy1 = self.world_to_gl(x1, y1)
                 gx2, gy2 = self.world_to_gl(x2, y2)
-                thick = max(1.0, thickness * self._state["zoom"])
+                thick = max(1.0, thickness * self._state['zoom'])
             else:
                 gx1, gy1 = self.local_to_gl(x1, y1)
                 gx2, gy2 = self.local_to_gl(x2, y2)
                 thick = max(1.0, thickness)
             self.ui.cache.line(
-                (self.id, "line", key),
+                (self.id, 'line', key),
                 gx1,
                 gy1,
                 gx2,
@@ -389,7 +389,7 @@ class Canvas:
         thickness: float = 2.0,
         segments: int = 20,
         order: int = 15,
-        space: str = "world",
+        space: str = 'world',
     ) -> None:
         """Draw a smooth horizontal-tangent cubic Bezier curve."""
         def op(clip: Any) -> None:
@@ -413,18 +413,18 @@ class Canvas:
                     + 3.0 * mt * t * t * cy2
                     + t * t * t * y2
                 )
-                if space == "world":
+                if space == 'world':
                     pts.append(self.world_to_gl(px, py))
                 else:
                     pts.append(self.local_to_gl(px, py))
 
             thick = (
-                max(1.0, thickness * self._state["zoom"])
-                if space == "world"
+                max(1.0, thickness * self._state['zoom'])
+                if space == 'world'
                 else max(1.0, thickness)
             )
             self.ui.cache.polyline(
-                (self.id, "bez", key),
+                (self.id, 'bez', key),
                 pts,
                 thick,
                 color,
@@ -444,7 +444,7 @@ class Canvas:
         h: float | None = None,
         opacity: int = 255,
         order: int = 18,
-        space: str = "world",
+        space: str = 'world',
     ) -> None:
         """Draw a cached image/texture sprite inside the clipped canvas."""
         def op(clip: Any) -> None:
@@ -453,12 +453,12 @@ class Canvas:
                 return
             iw = float(img.width) if w is None else float(w)
             ih = float(img.height) if h is None else float(h)
-            if space == "world":
+            if space == 'world':
                 gl_rect = self.world_rect_to_gl(x, y, iw, ih)
             else:
                 gl_rect = self.local_rect_to_gl(x, y, iw, ih)
             self.ui.cache.sprite(
-                (self.id, "img", key),
+                (self.id, 'img', key),
                 img,
                 gl_rect,
                 order,
@@ -475,29 +475,29 @@ class Canvas:
         x: float,
         y: float,
         color: Color | None = None,
-        align: str = "left",
-        anchor_y: str = "center",
+        align: str = 'left',
+        anchor_y: str = 'center',
         size: float | None = None,
         order: int = 30,
-        space: str = "world",
+        space: str = 'world',
     ) -> None:
         """Draw a cached Pyglet Label inside the clipped canvas."""
         def op(clip: Any) -> None:
             theme = self.ui.theme
-            base_size = float(theme["font_size"]) if size is None else size
-            if space == "world":
+            base_size = float(theme['font_size']) if size is None else size
+            if space == 'world':
                 gx, gy = self.world_to_gl(x, y)
-                fsize = max(6.0, round(base_size * self._state["zoom"]))
+                fsize = max(6.0, round(base_size * self._state['zoom']))
             else:
                 gx, gy = self.local_to_gl(x, y)
                 fsize = base_size
             self.ui.cache.label(
-                (self.id, "txt", key),
+                (self.id, 'txt', key),
                 content,
                 gx,
                 gy,
-                color or theme["text"],
-                theme["font_name"],
+                color or theme['text'],
+                theme['font_name'],
                 fsize,
                 align,
                 anchor_y,
@@ -519,12 +519,12 @@ class Canvas:
         """Draw an infinite pan/zoom reference grid clipped to the canvas."""
         def op(clip: Any) -> None:
             theme = self.ui.theme
-            c_minor = color or theme["canvas_grid"]
-            c_major = major_color or theme["canvas_grid_major"]
-            c_axis = axis_color or theme["canvas_axis"]
+            c_minor = color or theme['canvas_grid']
+            c_major = major_color or theme['canvas_grid_major']
+            c_axis = axis_color or theme['canvas_axis']
 
             eff_step = float(step)
-            z = self._state["zoom"]
+            z = self._state['zoom']
             while eff_step * z < 14.0:
                 eff_step *= float(major_every)
 
@@ -548,7 +548,7 @@ class Canvas:
                 else:
                     col = c_minor
                 self.ui.cache.line(
-                    (self.id, "gx", seq),
+                    (self.id, 'gx', seq),
                     gx,
                     gy_bot,
                     gx,
@@ -569,7 +569,7 @@ class Canvas:
                 else:
                     col = c_minor
                 self.ui.cache.line(
-                    (self.id, "gy", seq),
+                    (self.id, 'gy', seq),
                     gx_left,
                     gy,
                     gx_right,
@@ -594,14 +594,14 @@ class Canvas:
         theme = ui.theme
         ui.store_rect(self.id, rect)
 
-        bg = self.bg_color or theme["canvas_bg"]
+        bg = self.bg_color or theme['canvas_bg']
         widgets.draw_box_bg(
             ui,
             self.id,
             rect,
             depth=box_depth,
             bg_color=bg,
-            border=theme["border_width"] if self.border else 0.0,
+            border=theme['border_width'] if self.border else 0.0,
             radii=radii,
         )
 
@@ -611,7 +611,7 @@ class Canvas:
         )
         clip_order = ui.layer(graphics.LAYER_WIDGET + min(box_depth, 8))
         self.group = ui.cache.get_scissor(
-            (self.id, "clip"),
+            (self.id, 'clip'),
             scissor_px,
             order=clip_order,
             parent=ui.current_clip,
