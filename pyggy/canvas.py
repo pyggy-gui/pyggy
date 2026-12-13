@@ -589,8 +589,11 @@ class Canvas:
         box_depth: int,
     ) -> None:
         """Finalize canvas geometry, ScissorGroup, and execute draw ops."""
+        prev_rect = self.rect
         self.rect = rect
         ui = self.ui
+        if prev_rect != rect:
+            ui.request_redraw()
         theme = ui.theme
         ui.store_rect(self.id, rect)
 

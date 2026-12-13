@@ -165,6 +165,7 @@ python3 demos/demo_multiview.py  # Single dict synced live across 4 different vi
 python3 demos/demo_dialog.py  # Centered backdrop popups, cursor popover, stretch() footer, shortcuts
 python3 demos/demo_table.py  # Data-driven table: checkboxes, inline editing, sliders, enums, buttons
 python3 demos/demo_color.py  # Inline HSV color wheels with infinite HDR value bar + popup swatches
+python3 demos/demo_timeline.py  # Interactive 1D frame timeline with zoom, scrub, and colored strips
 python3 demos/demo_pyside6.py  # Pure QPainter PySide6 integration (pyggy.qt, zero OpenGL/pyglet)
 
 python3 -m unittest discover -s tests -v
