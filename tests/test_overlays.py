@@ -17,7 +17,7 @@ if str(ROOT) not in sys.path:
 
 from pyglet.window import key, mouse  # noqa: E402
 
-from pyggy import prop  # noqa: E402
+from pyggy import common, prop  # noqa: E402
 from tests.test_core import click_at, make_headless_ui  # noqa: E402
 
 
@@ -188,6 +188,57 @@ class TestOverlaysAndScroll(unittest.TestCase):
         # Click outside popup (x=350, y_tl=350) -> closes popup
         click_at(ctx, draw_ui, 350.0, 350.0)
         self.assertFalse(ctx.is_popup_open('p1'))
+
+    def test_popup_centered_backdrop_and_shortcuts(self) -> None:
+        ctx, fake = make_headless_ui(500.0, 400.0)
+        state = {'bg_sc': 0, 'pop_sc': 0}
+
+        def draw_ui(layout: Any) -> None:
+            if layout.button('Open'):
+                layout.open_popup('dlg')
+            if layout.shortcut('ctrl+s'):
+                state['bg_sc'] += 1
+            if pop := layout.popup(
+                'dlg',
+                width=300.0,
+                centered=True,
+                backdrop=True,
+            ):
+                pop.label('are you sure?')
+                if pop.shortcut('enter'):
+                    state['pop_sc'] += 1
+
+        ctx.build(draw_ui)
+        click_at(ctx, draw_ui, 40.0, 20.0)
+        self.assertTrue(ctx.is_popup_open('dlg'))
+        self.assertIn(('dlg', 'backdrop'), fake.entries)
+
+        # Popup is centered horizontally: x = (500 - 300) / 2 = 100
+        rect = ctx.open_popup['rect']
+        self.assertIsNotNone(rect)
+        self.assertAlmostEqual(rect[0], 100.0, delta=1.0)
+        self.assertAlmostEqual(
+            rect[1], (400.0 - rect[3]) * 0.5, delta=1.0,
+        )
+
+        # Backdrop defaults dismiss_on_outside=False: outside click stays open
+        click_at(ctx, draw_ui, 10.0, 10.0)
+        self.assertTrue(ctx.is_popup_open('dlg'))
+
+        # Background shortcuts are blocked while popup is open
+        ctx.on_key_press(key.S, common.MOD_ACCEL)
+        ctx.build(draw_ui)
+        self.assertEqual(state['bg_sc'], 0)
+
+        # Shortcuts inside the popup work
+        ctx.on_key_press(key.ENTER, 0)
+        ctx.build(draw_ui)
+        self.assertEqual(state['pop_sc'], 1)
+
+        # Escape closes the popup
+        ctx.on_key_press(key.ESCAPE, 0)
+        ctx.build(draw_ui)
+        self.assertFalse(ctx.is_popup_open('dlg'))
 
 
 if __name__ == '__main__':

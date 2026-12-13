@@ -133,7 +133,7 @@ qt_app.exec()
 - `list_view(items, data, active_index_key, height=140)`
 - `table(columns, rows, data, active_index_key, weights=None, resizable=True, sortable=True, editable=False, height=180)` (data-driven multi-column table with checkboxes, inline text/number editing, enum dropdowns, sliders, buttons, sorting, and arrow-key navigation)
 - `tree_view(nodes, data, active_id_key, height=180)` (collapsible hierarchy on nested dicts)
-- `popup(popup_id, width=240)` / `open_popup(popup_id)` / `close_popup()`
+- `popup(popup_id, width=240, height=None, centered=False, backdrop=False, dismiss_on_outside=None)` / `open_popup(popup_id)` / `close_popup()`
 - `context_menu(items)` (right-click menu attached to previous widget) & `tooltip(text)` (delayed hover bubble)
 - `canvas(x, y, width, height, pan_zoom=True)` - clipped 2D viewport with local & world pan/zoom coords, filtered mouse events, and cached `draw_grid`, `draw_rect`, `draw_circle`, `draw_line`, `draw_bezier`, `draw_image`, `draw_text` (identical across Pyglet and `pyggy.qt`)
 
@@ -162,7 +162,7 @@ python3 demos/demo_overlays.py  # Scrollable frames, text_area, overlays, list_v
 python3 demos/demo_canvas.py  # Interactive pan/zoom Canvas node graph
 python3 demos/demo_studio.py  # Studio layout: menu_bar, Outliner tree_view, tabs, disabled, image
 python3 demos/demo_multiview.py  # Single dict synced live across 4 different views & widgets
-python3 demos/demo_dialog.py  # Dialog layout with stretch() footer, weights, shortcuts, Tab navigation
+python3 demos/demo_dialog.py  # Centered backdrop popups, cursor popover, stretch() footer, shortcuts
 python3 demos/demo_table.py  # Data-driven table: checkboxes, inline editing, sliders, enums, buttons
 python3 demos/demo_pyside6.py  # Pure QPainter PySide6 integration (pyggy.qt, zero OpenGL/pyglet)
 

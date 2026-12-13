@@ -580,20 +580,38 @@ elif action == 'Delete':
 
 ### `popup`, `open_popup`, `close_popup`
 
-Floating modal-like panel rendered above the main UI (blocks background clicks; closes on outside click or `Esc`):
+Floating popover or centered dialog rendered above the main UI (blocks background clicks and background shortcuts; closes on `Esc` or outside click):
 
 ```python
-if layout.button('Export Options...'):
-    layout.open_popup('export_dlg')
+# Lightweight cursor popover (closes on outside click or Esc)
+if layout.button('quick options'):
+    layout.open_popup('quick_pop')
 
-if pop := layout.popup('export_dlg', width=260):
-    pop.label('Export Settings')
-    pop.prop(app_data, 'format', widget='enum', items=['PNG', 'EXR'])
+if pop := layout.popup('quick_pop', width=240):
+    pop.prop(app_data, 'format', widget='enum', items=['png', 'exr'])
+
+# Centered dialog with dimmed backdrop
+# (dismiss_on_outside defaults to False when backdrop=True)
+if layout.button('confirm...'):
+    layout.open_popup('confirm_dlg')
+
+if pop := layout.popup(
+    'confirm_dlg',
+    width=360,
+    height=None,  # optional fixed height (enables pop.stretch())
+    centered=True,
+    backdrop=True,
+    dismiss_on_outside=None,  # defaults to not backdrop
+):
+    pop.label('confirm')
+    pop.separator()
+    pop.label('delete shot sh010?')
     row = pop.row(align=True)
-    if row.button('Export'):
-        run_export()
+    row.stretch()
+    if row.button('cancel'):
         layout.close_popup()
-    if row.button('Cancel'):
+    if row.button('delete') or pop.shortcut('enter'):
+        delete_shot()
         layout.close_popup()
 ```
 

@@ -434,43 +434,82 @@ def _solve_frame(
 
 
 def solve_popup(node: dict[str, Any], ui: Any) -> Rect:
-    """Resolve and render a floating popup panel on the overlay layer."""
+    """Resolve and render a floating or centered modal popup panel."""
     theme = ui.theme
     pad = float(theme['padding'])
     r = float(theme['corner_radius'])
-    pw = float(node['width'])
-    px, py = node['pos']
+    centered = bool(node.get('centered', False))
+    pw = float(round(min(
+        float(node['width']), max(120.0, ui.win_width - 16.0),
+    )))
+    inner_w = max(1.0, pw - 2.0 * pad)
+    fixed_h = node.get('height')
 
-    # Clamp initial X inside window; clamp Y after measuring height
-    px = max(4.0, min(px, ui.win_width - pw - 4.0))
-    py = max(4.0, min(py, ui.win_height - 40.0))
+    if fixed_h is not None:
+        total_h = float(round(min(
+            float(fixed_h),
+            max(40.0, ui.win_height - 16.0),
+        )))
+        avail_h: float | None = max(1.0, total_h - 2.0 * pad)
+    else:
+        est_h = _measure_column_height(
+            node['children'], inner_w, node['spacing'], ui,
+        )
+        total_h = float(round(est_h + 2.0 * pad))
+        avail_h = None
+
+    if centered:
+        px = float(round(max(4.0, (ui.win_width - pw) * 0.5)))
+        py = float(round(max(4.0, (ui.win_height - total_h) * 0.5)))
+    else:
+        px, py = node['pos']
+        px = float(round(max(4.0, min(px, ui.win_width - pw - 4.0))))
+        py = float(round(max(4.0, min(py, ui.win_height - total_h - 4.0))))
 
     inner_h = _solve_children_column(
         node['children'],
         px + pad,
         py + pad,
-        max(1.0, pw - 2.0 * pad),
+        inner_w,
         node['spacing'],
         False,
         _ALL_CORNERS,
         1,
         ui,
+        avail_h=avail_h,
     )
-    total_h = inner_h + 2.0 * pad
 
-    # Re-position upwards if popup overflows bottom edge
-    if py + total_h > ui.win_height - 4.0:
-        py = max(4.0, ui.win_height - total_h - 4.0)
-        _solve_children_column(
-            node['children'],
-            px + pad,
-            py + pad,
-            max(1.0, pw - 2.0 * pad),
-            node['spacing'],
-            False,
-            _ALL_CORNERS,
-            1,
-            ui,
+    if fixed_h is None:
+        actual_h = float(round(inner_h + 2.0 * pad))
+        if abs(actual_h - total_h) > 0.5:
+            total_h = actual_h
+            if centered:
+                py = float(round(max(4.0, (ui.win_height - total_h) * 0.5)))
+            else:
+                py = float(round(max(
+                    4.0, min(py, ui.win_height - total_h - 4.0),
+                )))
+            _solve_children_column(
+                node['children'],
+                px + pad,
+                py + pad,
+                inner_w,
+                node['spacing'],
+                False,
+                _ALL_CORNERS,
+                1,
+                ui,
+            )
+
+    if node.get('backdrop', False):
+        ui.cache.rect(
+            (node['id'], 'backdrop'),
+            graphics.to_gl_rect(
+                (0.0, 0.0, ui.win_width, ui.win_height), ui.win_height,
+            ),
+            theme['overlay_backdrop'],
+            ui.layer(graphics.LAYER_BG),
+            parent=None,
         )
 
     pop_rect = (px, py, pw, total_h)
@@ -1520,17 +1559,34 @@ class Layout:
         """Close the currently open popup panel."""
         self.ui.close_popup()
 
-    def popup(self, popup_id: Any, width: float = 240.0) -> 'Layout':
+    def popup(
+        self,
+        popup_id: Any,
+        width: float = 240.0,
+        height: float | None = None,
+        centered: bool = False,
+        backdrop: bool = False,
+        dismiss_on_outside: bool | None = None,
+    ) -> 'Layout':
         """Return a truthy overlay sub-layout when popup_id is open."""
         target = self._target()
         if not self.ui.is_popup_open(popup_id):
             return self._suppressed_child(target)
         pos = self.ui.open_popup['pos']
+        dismiss = (
+            (not backdrop)
+            if dismiss_on_outside is None
+            else bool(dismiss_on_outside)
+        )
         node = {
             'kind': 'popup',
             'id': popup_id,
             'pos': pos,
             'width': float(width),
+            'height': None if height is None else float(height),
+            'centered': bool(centered),
+            'backdrop': bool(backdrop),
+            'dismiss_on_outside': dismiss,
             'spacing': float(self.ui.theme['spacing']),
             'child_index': 0,
             'children': [],
@@ -1630,6 +1686,8 @@ class Layout:
         """
         target = self._target()
         if target._suppressed or not self._is_enabled(target, enabled):
+            return False
+        if self.ui.open_popup is not None and not target._in_overlay:
             return False
         return self.ui.consume_shortcut(combo, when_typing=when_typing)
 

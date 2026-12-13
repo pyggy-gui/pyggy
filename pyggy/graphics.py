@@ -920,6 +920,8 @@ class PrimitiveCache:
     ) -> text.Label:
         """Create or dirty-update a Pyglet text.Label."""
         self.used_keys.add(key)
+        x = float(round(x))
+        y = float(round(y))
         color = _scale_color(color, self.alpha_scale)
         group = self.get_group(order, parent)
         entry = self.entries.get(key)
@@ -993,8 +995,10 @@ class PrimitiveCache:
         """Return a persistent UnformattedDocument + Layout + Caret bundle."""
         self.used_keys.add(key)
         gx, gy, w, h = gl_rect
-        int_w = max(1, int(w))
-        int_h = max(1, int(h))
+        gx = float(round(gx))
+        gy = float(round(gy))
+        int_w = max(1, int(round(w)))
+        int_h = max(1, int(round(h)))
         geom = (gx, gy, int_w, int_h)
         text_col = _scale_color(theme['text'], self.alpha_scale)
         style_key = (

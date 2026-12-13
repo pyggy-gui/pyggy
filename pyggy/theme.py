@@ -43,6 +43,7 @@ DEFAULT_THEME: dict[str, Any] = {
     'overlay_bg': (38, 38, 38, 255),
     'overlay_border': (22, 22, 22, 255),
     'overlay_hot': (208, 208, 208, 255),
+    'overlay_backdrop': (0, 0, 0, 140),
     'tooltip_bg': (28, 28, 28, 245),
     'tooltip_border': (90, 90, 90, 255),
     # Text and caret

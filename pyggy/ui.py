@@ -456,6 +456,8 @@ class UiContext:
     ) -> None:
         """Open a floating popup panel at pos (or pointer position)."""
         px, py = (self.mouse_x, self.mouse_y) if pos is None else pos
+        if self.focused_id is not None:
+            self.clear_focus(commit=True)
         self.close_menu()
         self._cancel_tooltip()
         self.open_popup = {
@@ -476,6 +478,8 @@ class UiContext:
     def close_popup(self) -> None:
         """Close the active floating popup panel."""
         if self.open_popup is not None:
+            if self.focused_id is not None:
+                self.clear_focus(commit=False)
             self.open_popup = None
             self.request_redraw()
 
@@ -766,8 +770,10 @@ class UiContext:
                 if self.open_popup and self.open_popup['id'] == pnode['id']:
                     self.open_popup['rect'] = rect
                     just_opened = self.open_popup.get('just_opened', False)
+                    dismiss = pnode.get('dismiss_on_outside', True)
                     if (
-                        self.mouse_pressed
+                        dismiss
+                        and self.mouse_pressed
                         and not just_opened
                         and not self.point_in_rect(rect)
                         and self.open_menu is None
