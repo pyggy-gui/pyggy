@@ -3,7 +3,7 @@
 from importlib import import_module
 from typing import TYPE_CHECKING, Any
 
-__version__ = '0.0.2'
+__version__ = '0.0.3'
 
 if TYPE_CHECKING:
     from pyggy.canvas import Canvas
