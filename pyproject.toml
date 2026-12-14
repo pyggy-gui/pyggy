@@ -28,7 +28,7 @@ classifiers = [
     "Typing :: Typed",
 ]
 dependencies = [
-    "pyglet>=2.0",
+    "pyglet>=2.1",
 ]
 
 [project.optional-dependencies]
