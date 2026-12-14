@@ -21,6 +21,11 @@ def main() -> None:
     """Launch a PySide6 QMainWindow embedding a pure-QPainter PyggyWidget."""
     qt_app = QtWidgets.QApplication(sys.argv)
 
+    svg_icon = str(ROOT / 'assets' / 'pyggy_icon.svg')
+    reload_icon = qt_app.style().standardIcon(
+        QtWidgets.QStyle.StandardPixmap.SP_BrowserReload,
+    )
+
     app_data: dict[str, Any] = {
         'shot': 'sh010',
         'speed': 2.5,
@@ -64,6 +69,14 @@ def main() -> None:
         col.prop(
             app_data, 'notes', widget='text_area', height=64,
         )
+        btns = col.row()
+        if btns.button('pyggy svg', icon=svg_icon):
+            app_data['shot'] = 'pyggy_svg'
+        if btns.button('reset', icon=reload_icon):
+            app_data['shot'] = 'sh010'
+            app_data['speed'] = 2.5
+            app_data['mode'] = 'bezier'
+            app_data['accent'] = [0.92, 0.62, 0.69]
 
         cv = ws.canvas(pan_zoom=True)
         cv.draw_grid(step=32.0)
