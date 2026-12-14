@@ -211,7 +211,7 @@ def _measure_height(node: dict[str, Any], w: float, ui: Any) -> float:
     if kind == 'stretch':
         return 0.0
     if kind == 'leaf':
-        return float(node['height'])
+        return float(node['height']) if node['height'] is not None else 200.0
     if kind == 'frame':
         if node.get('absolute'):
             return 0.0
@@ -572,7 +572,15 @@ def _solve_node_inner(
         return 0.0
 
     if kind == 'leaf':
-        h = node['height']
+        raw_h = node['height']
+        if raw_h is None:
+            h = (
+                max(40.0, avail_h)
+                if avail_h is not None
+                else _fill_height(y, ui)
+            )
+        else:
+            h = float(raw_h)
         rect = (x, y, w, h)
         ui.store_rect(node['id'], rect)
         node['render'](rect, _mask_to_radii(corner_mask, r))
@@ -1642,7 +1650,7 @@ class Layout:
         self,
         target: 'Layout',
         wid: Any,
-        height: float,
+        height: float | None,
         render_fn: Any,
         enabled: bool = True,
         hint_w: float | None = None,
@@ -1863,6 +1871,76 @@ class Layout:
                 data,
                 active_index_key,
                 label_fn=label_fn,
+                radii=rad,
+            ),
+            enabled=is_en,
+        )
+        return changed
+
+    def grid_view(
+        self,
+        items: list[Any] | tuple[Any, ...],
+        data: Any,
+        active_index_key: str,
+        item_size: float | tuple[float, float] = (140.0, 100.0),
+        spacing: float = 6.0,
+        mode: str = 'grid',
+        fit: str = 'contain',
+        show_label: str = 'below',
+        image_key: str = 'image',
+        color_key: str = 'color',
+        label_key: str = 'label',
+        subtitle_key: str = 'subtitle',
+        on_activate: Any = None,
+        height: float | None = 260.0,
+        enabled: bool = True,
+    ) -> bool:
+        """Display a virtualized selectable grid or list of tiles."""
+        target = self._target()
+        if target._suppressed:
+            return False
+        wid = self._next_id(target, 'grid', id(data), active_index_key)
+        is_en = self._is_enabled(target, enabled)
+        changed = (
+            self._run_in_target_context(
+                target,
+                lambda: overlays.interact_grid_view(
+                    self.ui,
+                    wid,
+                    self.ui.rects.get(wid),
+                    items,
+                    data,
+                    active_index_key,
+                    item_size=item_size,
+                    spacing=spacing,
+                    mode=mode,
+                    show_label=show_label,
+                    on_activate=on_activate,
+                ),
+            )
+            if is_en
+            else False
+        )
+        self._add_leaf(
+            target,
+            wid,
+            None if height is None else float(height),
+            lambda rect, rad: overlays.render_grid_view(
+                self.ui,
+                wid,
+                rect,
+                items,
+                data,
+                active_index_key,
+                item_size=item_size,
+                spacing=spacing,
+                mode=mode,
+                fit=fit,
+                show_label=show_label,
+                image_key=image_key,
+                color_key=color_key,
+                label_key=label_key,
+                subtitle_key=subtitle_key,
                 radii=rad,
             ),
             enabled=is_en,

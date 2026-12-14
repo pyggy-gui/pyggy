@@ -1342,6 +1342,8 @@ class PyggyWidget(QtWidgets.QWidget):
 
     def mouseDoubleClickEvent(self, event: Any) -> None:  # noqa: N802
         self.mousePressEvent(event)
+        if _qt_button(event.button()) == common.MOUSE_LEFT:
+            self.ui.double_clicked = True
 
     def mouseReleaseEvent(self, event: Any) -> None:  # noqa: N802
         gx, gy = self._gl_pos(event)

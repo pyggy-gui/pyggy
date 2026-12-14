@@ -1,6 +1,7 @@
 """Scrollbars, list_view, tree_view, tabs, menu_bar, image, and overlays."""
 
 from collections.abc import Callable
+from pathlib import Path
 from typing import Any
 
 from pyggy import common as graphics, prop
@@ -1816,6 +1817,687 @@ def render_tabs(
         )
 
 
+_IMAGE_EXTS = frozenset({
+    '.png', '.jpg', '.jpeg', '.webp', '.bmp', '.gif', '.tif', '.tiff',
+    '.ico', '.svg',
+})
+
+
+def _image_dimensions(img: Any) -> tuple[float, float]:
+    """Return (width, height) for a Pyglet image or Qt QPixmap/QImage."""
+    w = img.width() if callable(img.width) else img.width
+    h = img.height() if callable(img.height) else img.height
+    return (max(1.0, float(w)), max(1.0, float(h)))
+
+
+def _fit_label(text: str, max_w: float, font_size: float) -> str:
+    """Truncate text with ellipsis so it stays within max_w pixels."""
+    if not text:
+        return ''
+    char_w = max(5.0, font_size * 0.62)
+    max_chars = max(1, int(max_w / char_w))
+    if len(text) <= max_chars:
+        return text
+    if max_chars <= 3:
+        return text[:max_chars]
+    return text[:max_chars - 2] + '..'
+
+
+def _grid_extract_item(
+    item: Any,
+    image_key: str,
+    color_key: str,
+    label_key: str,
+    subtitle_key: str,
+) -> tuple[bool, Any, Any, str, str]:
+    """Return (has_img, img_src, color, label, subtitle) for a grid item."""
+    if isinstance(item, (str, Path)):
+        p = Path(item)
+        if p.suffix.lower() in _IMAGE_EXTS:
+            return (True, item, None, p.name, '')
+        return (False, None, None, str(item), '')
+    if hasattr(item, 'width') and hasattr(item, 'height'):
+        return (True, item, None, '', '')
+    if isinstance(item, dict):
+        has_img = image_key in item
+        img_src = item.get(image_key)
+        col = item.get(color_key)
+        lbl = item.get(label_key)
+        if lbl is None and 'name' in item:
+            lbl = item['name']
+        if lbl is None and isinstance(img_src, (str, Path)):
+            lbl = Path(img_src).name
+        sub = item.get(subtitle_key, '')
+        return (
+            has_img,
+            img_src,
+            col,
+            '' if lbl is None else str(lbl),
+            '' if sub is None else str(sub),
+        )
+    has_img = hasattr(item, image_key)
+    img_src = getattr(item, image_key, None) if has_img else None
+    col = getattr(item, color_key, None)
+    lbl = getattr(item, label_key, None)
+    if lbl is None and hasattr(item, 'name'):
+        lbl = getattr(item, 'name')
+    if lbl is None and isinstance(img_src, (str, Path)):
+        lbl = Path(img_src).name
+    sub = getattr(item, subtitle_key, '')
+    return (
+        has_img,
+        img_src,
+        col,
+        str(item) if lbl is None else str(lbl),
+        '' if sub is None else str(sub),
+    )
+
+
+def _grid_metrics(
+    rect: Rect,
+    count: int,
+    item_size: float | tuple[float, float],
+    spacing: float,
+    mode: str,
+    show_label: str,
+    theme: dict[str, Any],
+) -> dict[str, Any]:
+    """Compute virtualized grid or list geometry inside rect."""
+    x, y, w, h = rect
+    pad = 6.0
+    gap = max(0.0, float(spacing))
+    sb_w = float(theme['scrollbar_width']) + 4.0
+    if isinstance(item_size, (int, float)):
+        iw = ih = max(24.0, float(item_size))
+    else:
+        iw = max(24.0, float(item_size[0]))
+        ih = max(24.0, float(item_size[1]))
+
+    view_h = max(1.0, h - 2.0)
+    is_list = mode == 'list'
+    if is_list:
+        lbl_h = 0.0
+        tile_h = max(float(theme['row_height']) + 4.0, min(ih, 96.0))
+        cols = 1
+        rows = count
+        content_h = 2.0 * pad + rows * tile_h + max(0, rows - 1) * gap
+        has_sb = content_h > view_h + 0.5
+        avail_w = max(1.0, w - 2.0 * pad - (sb_w if has_sb else 0.0))
+        tile_w = avail_w
+    else:
+        lbl_h = 18.0 if show_label == 'below' else 0.0
+        tile_h = ih + lbl_h
+        raw_w = max(1.0, w - 2.0 * pad)
+        cols = max(1, int((raw_w + gap) // (iw + gap)))
+        rows = (count + cols - 1) // cols if count > 0 else 0
+        content_h = 2.0 * pad + rows * tile_h + max(0, rows - 1) * gap
+        has_sb = content_h > view_h + 0.5
+        avail_w = max(1.0, raw_w - (sb_w if has_sb else 0.0))
+        if has_sb:
+            cols = max(1, int((avail_w + gap) // (iw + gap)))
+            rows = (count + cols - 1) // cols if count > 0 else 0
+            content_h = 2.0 * pad + rows * tile_h + max(0, rows - 1) * gap
+        tile_w = min(iw, avail_w)
+
+    return {
+        'pad': pad,
+        'gap': gap,
+        'iw': iw,
+        'ih': ih,
+        'lbl_h': lbl_h,
+        'tile_w': tile_w,
+        'tile_h': tile_h,
+        'cols': cols,
+        'rows': rows,
+        'content_h': content_h,
+        'has_sb': has_sb,
+        'view_rect': (
+            x + 1.0,
+            y + 1.0,
+            max(1.0, w - 2.0 - (sb_w if has_sb else 0.0)),
+            view_h,
+        ),
+        'inner_rect': (x + 1.0, y + 1.0, max(1.0, w - 2.0), view_h),
+        'stride_x': tile_w + gap,
+        'stride_y': tile_h + gap,
+    }
+
+
+def _grid_tile_rect(
+    rect: Rect,
+    m: dict[str, Any],
+    idx: int,
+    scroll_y: float,
+) -> Rect:
+    """Compute Top-Left screen rect for item index idx."""
+    cols = m['cols']
+    row = idx // cols
+    col = idx % cols
+    tx = rect[0] + m['pad'] + col * m['stride_x']
+    ty = rect[1] + m['pad'] + row * m['stride_y'] - scroll_y
+    return (tx, ty, m['tile_w'], m['tile_h'])
+
+
+def _grid_ensure_visible(
+    rect: Rect,
+    m: dict[str, Any],
+    idx: int,
+    scroll_state: list[float],
+) -> None:
+    """Scroll vertically so item idx lies inside the visible viewport."""
+    row = idx // m['cols']
+    top = m['pad'] + row * m['stride_y']
+    bot = top + m['tile_h'] + m['pad']
+    view_h = m['view_rect'][3]
+    if top < scroll_state[1]:
+        scroll_state[1] = max(0.0, top - m['pad'])
+    elif bot > scroll_state[1] + view_h:
+        max_scroll = max(0.0, m['content_h'] - view_h)
+        scroll_state[1] = min(max_scroll, bot - view_h)
+
+
+def interact_grid_view(
+    ui: Any,
+    widget_id: Any,
+    rect: Rect | None,
+    items: list[Any] | tuple[Any, ...],
+    data: Any,
+    active_index_key: str,
+    item_size: float | tuple[float, float] = (140.0, 100.0),
+    spacing: float = 6.0,
+    mode: str = 'grid',
+    show_label: str = 'below',
+    on_activate: Callable[[int, Any], None] | None = None,
+) -> bool:
+    """Handle clicks, double-click activation, and arrow nav in grid_view."""
+    if rect is None:
+        return False
+    count = len(items)
+    theme = ui.theme
+    m = _grid_metrics(rect, count, item_size, spacing, mode, show_label, theme)
+    scroll_state = ui.get_scroll(widget_id)
+    scroll_y = scroll_state[1]
+    raw_cur = prop.get_prop(data, active_index_key)
+    cur_idx: int | None = None if raw_cur is None else int(raw_cur)
+    changed = False
+
+    if ui.hit_test(m['view_rect'], widget_id) and ui.mouse_pressed:
+        hit_idx: int | None = None
+        if count > 0:
+            first_row = max(
+                0, int((scroll_y - m['pad']) // max(1.0, m['stride_y'])),
+            )
+            last_row = min(
+                m['rows'] - 1,
+                int((scroll_y + m['view_rect'][3]) // max(1.0, m['stride_y']))
+                + 1,
+            )
+            start_i = first_row * m['cols']
+            end_i = min(count, (last_row + 1) * m['cols'])
+            for idx in range(start_i, end_i):
+                t_rect = _grid_tile_rect(rect, m, idx, scroll_y)
+                if ui.point_in_rect(t_rect):
+                    hit_idx = idx
+                    break
+
+        if hit_idx is not None:
+            ui.focus_widget(widget_id)
+            if ui.ctrl_down and hit_idx == cur_idx:
+                prop.set_prop(data, active_index_key, None)
+                ui.mark_modified(widget_id)
+                cur_idx = None
+                changed = True
+            elif hit_idx != cur_idx:
+                prop.set_prop(data, active_index_key, hit_idx)
+                ui.mark_modified(widget_id)
+                cur_idx = hit_idx
+                changed = True
+            if ui.double_clicked and on_activate is not None:
+                on_activate(hit_idx, items[hit_idx])
+        else:
+            if ui.focused_id == widget_id:
+                ui.focused_id = None
+            if cur_idx is not None:
+                prop.set_prop(data, active_index_key, None)
+                ui.mark_modified(widget_id)
+                cur_idx = None
+                changed = True
+
+    if (
+        ui.focused_id == widget_id
+        and ui.focused_editor is None
+        and ui.open_menu is None
+        and count > 0
+    ):
+        cols = m['cols']
+        base = 0 if cur_idx is None else max(0, min(count - 1, cur_idx))
+        nxt: int | None = None
+        if ui.consume_key(graphics.KEY_LEFT):
+            nxt = max(0, base - 1) if cur_idx is not None else 0
+        elif ui.consume_key(graphics.KEY_RIGHT):
+            nxt = min(count - 1, base + 1) if cur_idx is not None else 0
+        elif ui.consume_key(graphics.KEY_UP):
+            nxt = max(0, base - cols) if cur_idx is not None else 0
+        elif ui.consume_key(graphics.KEY_DOWN):
+            nxt = min(count - 1, base + cols) if cur_idx is not None else 0
+        elif ui.consume_key(graphics.KEY_HOME):
+            nxt = 0
+        elif ui.consume_key(graphics.KEY_END):
+            nxt = count - 1
+        elif (
+            ui.consume_key(graphics.KEY_RETURN)
+            or ui.consume_key(graphics.KEY_ENTER)
+        ):
+            if cur_idx is not None and 0 <= cur_idx < count:
+                if on_activate is not None:
+                    on_activate(cur_idx, items[cur_idx])
+
+        if nxt is not None and nxt != cur_idx:
+            prop.set_prop(data, active_index_key, nxt)
+            _grid_ensure_visible(rect, m, nxt, scroll_state)
+            ui.mark_modified(widget_id)
+            changed = True
+
+    return changed
+
+
+def _render_grid_preview(
+    ui: Any,
+    widget_id: Any,
+    idx: int,
+    box_rect: Rect,
+    has_img: bool,
+    img_src: Any,
+    color: Any,
+    fit: str,
+    clip_group: Any,
+    radii: Radii,
+) -> None:
+    """Render an image thumbnail, color swatch, or loading placeholder."""
+    theme = ui.theme
+    bx, by, bw, bh = box_rect
+    if has_img:
+        img = ui.cache.resolve_image(img_src)
+        if img is None:
+            ui.cache.label(
+                (widget_id, 'g_load', idx),
+                '...' if img_src is None else 'no image',
+                bx + bw * 0.5,
+                ui.win_height - by - bh * 0.5,
+                theme['text_muted'],
+                theme['font_name'],
+                max(7.5, float(theme['font_size']) - 1.5),
+                'center',
+                'center',
+                2,
+                parent=clip_group,
+            )
+            return
+        img_w, img_h = _image_dimensions(img)
+        if fit == 'stretch':
+            dw, dh = bw, bh
+        elif fit == 'cover':
+            scale = max(bw / img_w, bh / img_h)
+            dw, dh = img_w * scale, img_h * scale
+        else:
+            scale = min(bw / img_w, bh / img_h)
+            dw, dh = img_w * scale, img_h * scale
+        dx = bx + (bw - dw) * 0.5
+        dy = by + (bh - dh) * 0.5
+        spr_parent = clip_group
+        if fit == 'cover':
+            sc_px = graphics.to_gl_scissor(
+                box_rect, ui.win_height, ui.pixel_ratio,
+            )
+            spr_parent = ui.cache.get_scissor(
+                (widget_id, 'gt_clip', idx),
+                sc_px,
+                order=2,
+                parent=clip_group,
+            )
+        ui.cache.sprite(
+            (widget_id, 'g_img', idx),
+            img,
+            graphics.to_gl_rect((dx, dy, dw, dh), ui.win_height),
+            2 if spr_parent is clip_group else 0,
+            parent=spr_parent,
+        )
+    elif color is not None:
+        ui.cache.bordered_rect(
+            (widget_id, 'g_col', idx),
+            graphics.to_gl_rect(box_rect, ui.win_height),
+            color,
+            theme['border'],
+            theme['border_width'],
+            2,
+            parent=clip_group,
+            radii=radii,
+        )
+
+
+def render_grid_view(
+    ui: Any,
+    widget_id: Any,
+    rect: Rect,
+    items: list[Any] | tuple[Any, ...],
+    data: Any,
+    active_index_key: str,
+    item_size: float | tuple[float, float] = (140.0, 100.0),
+    spacing: float = 6.0,
+    mode: str = 'grid',
+    fit: str = 'contain',
+    show_label: str = 'below',
+    image_key: str = 'image',
+    color_key: str = 'color',
+    label_key: str = 'label',
+    subtitle_key: str = 'subtitle',
+    radii: Radii | None = None,
+) -> None:
+    """Render a virtualized selectable grid or list of tiles."""
+    theme = ui.theme
+    r = float(theme['corner_radius'])
+    rad = (r, r, r, r) if radii is None else radii
+    focused = ui.focused_id == widget_id
+    count = len(items)
+    m = _grid_metrics(rect, count, item_size, spacing, mode, show_label, theme)
+
+    ui.cache.bordered_rect(
+        (widget_id, 'gv_bg'),
+        graphics.to_gl_rect(rect, ui.win_height),
+        theme['frame_bg'],
+        theme['focus_border'] if focused else theme['border'],
+        theme['border_width'],
+        ui.layer(graphics.LAYER_WIDGET),
+        parent=ui.current_clip,
+        radii=rad,
+    )
+
+    scroll_state = ui.get_scroll(widget_id)
+    handle_scrollbar_v(
+        ui, widget_id, m['inner_rect'], m['content_h'], scroll_state,
+    )
+    scroll_y = scroll_state[1]
+    if count == 0:
+        return
+
+    view_rect = m['view_rect']
+    scissor_px = graphics.to_gl_scissor(
+        view_rect, ui.win_height, ui.pixel_ratio,
+    )
+    clip_group = ui.cache.get_scissor(
+        (widget_id, 'gv_clip'),
+        scissor_px,
+        order=ui.layer(graphics.LAYER_WIDGET_FG),
+        parent=ui.current_clip,
+    )
+
+    raw_cur = prop.get_prop(data, active_index_key)
+    cur_idx: int | None = None if raw_cur is None else int(raw_cur)
+    in_view = ui.hit_test(view_rect, widget_id)
+    tile_r = max(0.0, r)
+    tile_rad = (tile_r, tile_r, tile_r, tile_r)
+    inner_r = max(0.0, tile_r - 1.0)
+    inner_rad = (inner_r, inner_r, inner_r, inner_r)
+    pill_r = min(tile_r, 2.5)
+    font_sz = float(theme['font_size'])
+    sub_sz = max(7.5, font_sz - 1.5)
+    is_list = mode == 'list'
+
+    first_row = max(0, int((scroll_y - m['pad']) // max(1.0, m['stride_y'])))
+    last_row = min(
+        m['rows'] - 1,
+        int((scroll_y + view_rect[3]) // max(1.0, m['stride_y'])) + 1,
+    )
+    start_i = first_row * m['cols']
+    end_i = min(count, (last_row + 1) * m['cols'])
+
+    for idx in range(start_i, end_i):
+        t_rect = _grid_tile_rect(rect, m, idx, scroll_y)
+        tx, ty, tw, th = t_rect
+        selected = idx == cur_idx
+        hovered = in_view and ui.point_in_rect(t_rect)
+        has_img, img_src, col, lbl, sub = _grid_extract_item(
+            items[idx], image_key, color_key, label_key, subtitle_key,
+        )
+        has_visual = has_img or col is not None
+
+        if is_list:
+            row_bg = (
+                theme['accent']
+                if selected
+                else (
+                    theme['widget_hot']
+                    if hovered
+                    else (
+                        theme['list_row_alt']
+                        if idx % 2 == 1
+                        else theme['box_bg']
+                    )
+                )
+            )
+            ui.cache.bordered_rect(
+                (widget_id, 'g_tile', idx),
+                graphics.to_gl_rect(t_rect, ui.win_height),
+                row_bg,
+                theme['focus_border'] if selected else theme['border'],
+                theme['border_width'],
+                1,
+                parent=clip_group,
+                radii=tile_rad,
+            )
+            text_x = tx + 8.0
+            if has_visual:
+                thumb_h = max(12.0, th - 8.0)
+                aspect = m['iw'] / max(1.0, m['ih'])
+                thumb_w = min(tw * 0.35, max(16.0, thumb_h * aspect))
+                thumb_rect = (tx + 4.0, ty + 4.0, thumb_w, thumb_h)
+                if has_img:
+                    ui.cache.rect(
+                        (widget_id, 'g_pbg', idx),
+                        graphics.to_gl_rect(thumb_rect, ui.win_height),
+                        theme['input_bg'],
+                        1,
+                        parent=clip_group,
+                        radii=inner_rad,
+                    )
+                _render_grid_preview(
+                    ui, widget_id, idx, thumb_rect, has_img, img_src, col,
+                    fit, clip_group, inner_rad,
+                )
+                text_x = tx + thumb_w + 12.0
+
+            avail_tw = max(12.0, tx + tw - text_x - 8.0)
+            fg = theme['text_on_accent'] if selected else theme['text']
+            sub_fg = (
+                theme['text_on_accent'] if selected else theme['text_muted']
+            )
+            if sub and th >= 36.0:
+                ui.cache.label(
+                    (widget_id, 'g_lbl', idx),
+                    _fit_label(lbl, avail_tw, font_sz),
+                    text_x,
+                    ui.win_height - (ty + th * 0.36),
+                    fg,
+                    theme['font_name'],
+                    font_sz,
+                    'left',
+                    'center',
+                    4,
+                    parent=clip_group,
+                )
+                ui.cache.label(
+                    (widget_id, 'g_sub', idx),
+                    _fit_label(sub, avail_tw, sub_sz),
+                    text_x,
+                    ui.win_height - (ty + th * 0.68),
+                    sub_fg,
+                    theme['font_name'],
+                    sub_sz,
+                    'left',
+                    'center',
+                    4,
+                    parent=clip_group,
+                )
+            elif lbl:
+                ui.cache.label(
+                    (widget_id, 'g_lbl', idx),
+                    _fit_label(lbl, avail_tw, font_sz),
+                    text_x,
+                    ui.win_height - (ty + th * 0.5),
+                    fg,
+                    theme['font_name'],
+                    font_sz,
+                    'left',
+                    'center',
+                    4,
+                    parent=clip_group,
+                )
+            continue
+
+        # --- Grid tile mode ---
+        preview_h = max(12.0, th - m['lbl_h'])
+        preview_rect = (tx, ty, tw, preview_h)
+        card_bg = (
+            theme['input_bg']
+            if has_img
+            else (
+                theme['accent']
+                if (selected and not has_visual)
+                else (theme['widget_hot'] if hovered else theme['box_bg'])
+            )
+        )
+        card_bd = (
+            theme['focus_border']
+            if selected
+            else (theme['separator'] if hovered else theme['border'])
+        )
+        bd_w = 1.5 if selected else theme['border_width']
+        ui.cache.bordered_rect(
+            (widget_id, 'g_tile', idx),
+            graphics.to_gl_rect(preview_rect, ui.win_height),
+            card_bg,
+            card_bd,
+            bd_w,
+            1,
+            parent=clip_group,
+            radii=tile_rad,
+        )
+
+        if has_visual:
+            inset = 2.0
+            inner_box = (
+                tx + inset,
+                ty + inset,
+                max(2.0, tw - 2.0 * inset),
+                max(2.0, preview_h - 2.0 * inset),
+            )
+            _render_grid_preview(
+                ui, widget_id, idx, inner_box, has_img, img_src, col,
+                fit, clip_group, inner_rad,
+            )
+            if show_label == 'below' and lbl:
+                lbl_rect = (tx, ty + preview_h + 2.0, tw, m['lbl_h'] - 2.0)
+                if selected:
+                    ui.cache.rect(
+                        (widget_id, 'g_lbg', idx),
+                        graphics.to_gl_rect(lbl_rect, ui.win_height),
+                        theme['accent'],
+                        3,
+                        parent=clip_group,
+                        radii=(pill_r, pill_r, pill_r, pill_r),
+                    )
+                ui.cache.label(
+                    (widget_id, 'g_lbl', idx),
+                    _fit_label(lbl, tw - 6.0, sub_sz),
+                    tx + tw * 0.5,
+                    ui.win_height - (lbl_rect[1] + lbl_rect[3] * 0.5),
+                    theme['text_on_accent'] if selected else theme['text'],
+                    theme['font_name'],
+                    sub_sz,
+                    'center',
+                    'center',
+                    4,
+                    parent=clip_group,
+                )
+            elif lbl and (
+                show_label == 'always'
+                or (show_label == 'hover' and (hovered or selected))
+            ):
+                pill_h = min(18.0, preview_h * 0.45)
+                pill_rect = (
+                    tx + 2.0, ty + preview_h - pill_h - 2.0,
+                    max(4.0, tw - 4.0), pill_h,
+                )
+                ui.cache.rect(
+                    (widget_id, 'g_lbg', idx),
+                    graphics.to_gl_rect(pill_rect, ui.win_height),
+                    (0.06, 0.06, 0.06, 0.78),
+                    3,
+                    parent=clip_group,
+                    radii=(0.0, 0.0, pill_r, pill_r),
+                )
+                ui.cache.label(
+                    (widget_id, 'g_lbl', idx),
+                    _fit_label(lbl, tw - 10.0, sub_sz),
+                    tx + tw * 0.5,
+                    ui.win_height - (pill_rect[1] + pill_h * 0.5),
+                    theme['text_active'],
+                    theme['font_name'],
+                    sub_sz,
+                    'center',
+                    'center',
+                    4,
+                    parent=clip_group,
+                )
+        else:
+            # Text / card tile (no image and no color)
+            fg = theme['text_on_accent'] if selected else theme['text']
+            sub_fg = (
+                theme['text_on_accent'] if selected else theme['text_muted']
+            )
+            if sub and preview_h >= 40.0:
+                ui.cache.label(
+                    (widget_id, 'g_lbl', idx),
+                    _fit_label(lbl, tw - 10.0, font_sz),
+                    tx + tw * 0.5,
+                    ui.win_height - (ty + preview_h * 0.40),
+                    fg,
+                    theme['font_name'],
+                    font_sz,
+                    'center',
+                    'center',
+                    4,
+                    parent=clip_group,
+                )
+                ui.cache.label(
+                    (widget_id, 'g_sub', idx),
+                    _fit_label(sub, tw - 10.0, sub_sz),
+                    tx + tw * 0.5,
+                    ui.win_height - (ty + preview_h * 0.66),
+                    sub_fg,
+                    theme['font_name'],
+                    sub_sz,
+                    'center',
+                    'center',
+                    4,
+                    parent=clip_group,
+                )
+            elif lbl:
+                ui.cache.label(
+                    (widget_id, 'g_lbl', idx),
+                    _fit_label(lbl, tw - 10.0, font_sz),
+                    tx + tw * 0.5,
+                    ui.win_height - (ty + preview_h * 0.5),
+                    fg,
+                    theme['font_name'],
+                    font_sz,
+                    'center',
+                    'center',
+                    4,
+                    parent=clip_group,
+                )
+
+
 def render_image_widget(
     ui: Any,
     widget_id: Any,
@@ -1865,8 +2547,7 @@ def render_image_widget(
     pad = 2.0 if border else 0.0
     vx, vy = x + pad, y + pad
     vw, vh = max(1.0, w - 2.0 * pad), max(1.0, h - 2.0 * pad)
-    img_w = max(1.0, float(img.width))
-    img_h = max(1.0, float(img.height))
+    img_w, img_h = _image_dimensions(img)
 
     if fit == 'stretch':
         dw, dh = vw, vh

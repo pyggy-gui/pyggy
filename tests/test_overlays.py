@@ -312,6 +312,74 @@ class TestOverlaysAndScroll(unittest.TestCase):
         ctx.build(draw_ui)
         self.assertFalse(ctx.is_popup_open('dlg'))
 
+    def test_grid_view_selection_keys_and_list_mode(self) -> None:
+        ctx, fake = make_headless_ui(420.0, 320.0)
+        items: list[Any] = [
+            {'color': (0.8, 0.3, 0.2), 'label': 'red'},
+            {'color': (0.2, 0.7, 0.4), 'label': 'green'},
+            {'label': 'preset_a', 'subtitle': '4k'},
+            'plain_card',
+            {'image': None, 'label': 'pending'},
+        ]
+        state: dict[str, Any] = {'idx': None, 'mode': 'grid'}
+        activated: list[int] = []
+
+        def draw_ui(layout: Any) -> None:
+            layout.grid_view(
+                items,
+                state,
+                'idx',
+                item_size=(120.0, 80.0),
+                spacing=6.0,
+                mode=state['mode'],
+                show_label='below',
+                on_activate=lambda i, _it: activated.append(i),
+                height=260.0,
+            )
+
+        ctx.build(draw_ui)
+        # Click first tile (pad=6, origin ~(8, 8) -> tile 0 center ~(74, 54))
+        click_at(ctx, draw_ui, 74.0, 54.0)
+        self.assertEqual(state['idx'], 0)
+        self.assertIn((next(
+            k for k in ctx.rects if isinstance(k, tuple) and 'grid' in k
+        ), 'g_col', 0), fake.entries)
+
+        # Arrow navigation: Right -> 1, Down -> 4 (3 cols in 404px width)
+        ctx.on_key_press(key.RIGHT, 0)
+        ctx.build(draw_ui)
+        self.assertEqual(state['idx'], 1)
+        ctx.on_key_press(key.DOWN, 0)
+        ctx.build(draw_ui)
+        self.assertEqual(state['idx'], 4)
+
+        # Enter triggers on_activate
+        ctx.on_key_press(key.ENTER, 0)
+        ctx.build(draw_ui)
+        self.assertEqual(activated, [4])
+
+        # Ctrl+click on selected tile deselects to None
+        state['idx'] = 0
+        ctx.build(draw_ui)
+        ctx.on_mouse_press(
+            74.0, ctx.win_height - 54.0, mouse.LEFT, common.MOD_ACCEL,
+        )
+        ctx.build(draw_ui)
+        ctx.on_mouse_release(
+            74.0, ctx.win_height - 54.0, mouse.LEFT, common.MOD_ACCEL,
+        )
+        ctx.build(draw_ui)
+        self.assertIsNone(state['idx'])
+
+        # Switch to list mode and verify rendering + Home key selection
+        state['mode'] = 'list'
+        ctx.build(draw_ui)
+        click_at(ctx, draw_ui, 60.0, 30.0)
+        self.assertEqual(state['idx'], 0)
+        ctx.on_key_press(key.END, 0)
+        ctx.build(draw_ui)
+        self.assertEqual(state['idx'], 4)
+
 
 if __name__ == '__main__':
     unittest.main()

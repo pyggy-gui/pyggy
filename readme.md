@@ -131,6 +131,7 @@ qt_app.exec()
 - `shortcut('ctrl+s')` + automatic `Tab` / `Shift+Tab` keyboard focus navigation across text, numeric, `bool`, and `enum` fields
 - `image(source, height=150, fit='contain'|'cover'|'stretch')` (file path, `QPixmap`/`QImage`, or `pyglet.image`)
 - `list_view(items, data, active_index_key, height=140)`
+- `grid_view(items, data, active_index_key, item_size=(140, 100), spacing=6, mode='grid'|'list', show_label='below'|'hover'|'always'|'none', on_activate=None, height=260)` (virtualized selectable grid or list of images, color swatches, and text cards with arrow-key navigation)
 - `table(columns, rows, data, active_index_key, weights=None, resizable=True, sortable=True, editable=False, height=180)` (data-driven multi-column table with checkboxes, inline text/number editing, enum dropdowns, sliders, buttons, sorting, and arrow-key navigation)
 - `tree_view(nodes, data, active_id_key, height=180)` (collapsible hierarchy on nested dicts)
 - `popup(popup_id, width=240, height=None, centered=False, backdrop=False, dismiss_on_outside=None)` / `open_popup(popup_id)` / `close_popup()`
@@ -166,6 +167,8 @@ python3 demos/demo_dialog.py  # Centered backdrop popups, cursor popover, stretc
 python3 demos/demo_table.py  # Data-driven table: checkboxes, inline editing, sliders, enums, buttons
 python3 demos/demo_color.py  # Inline HSV color wheels with infinite HDR value bar + popup swatches
 python3 demos/demo_timeline.py  # Interactive 1D frame timeline with zoom, scrub, and colored strips
+python3 demos/demo_grid.py  # Virtualized grid_view: images, colors, text cards, grid/list modes
+python3 demos/demo_grid_pyside6.py  # PySide6 QPixmap grid_view with sliders and double-click preview
 python3 demos/demo_pyside6.py  # Pure QPainter PySide6 integration (pyggy.qt, zero OpenGL/pyglet)
 
 python3 -m unittest discover -s tests -v

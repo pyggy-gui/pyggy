@@ -867,7 +867,7 @@ class UiContext:
         now = time.monotonic()
         lx, ly = self._last_click_pos
         if (
-            now - self._last_click_time <= 0.35
+            now - self._last_click_time <= 0.45
             and abs(self.mouse_x - lx) <= 6.0
             and abs(self.mouse_y - ly) <= 6.0
         ):

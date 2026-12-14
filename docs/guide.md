@@ -489,6 +489,35 @@ layout.list_view(
 )
 ```
 
+### `grid_view`
+
+Virtualized selectable grid or list of image thumbnails, color swatches, or text/subtitle cards (or any mix of the three):
+
+```python
+items = [
+    {'image': 'assets/pyggy_icon.png', 'label': 'sh010', 'subtitle': 'v012'},
+    {'color': (0.82, 0.36, 0.28), 'label': 'terracotta', 'subtitle': 'clay'},
+    {'label': 'outdoor_hdri', 'subtitle': '4k exr'},
+]
+app_data['selected_idx'] = 0
+
+if layout.grid_view(
+    items,
+    app_data,
+    'selected_idx',
+    item_size=(140, 100),  # (w, h) or single float; resizable live
+    spacing=6,
+    mode='grid',  # 'grid' | 'list'
+    fit='contain',  # 'contain' | 'cover' | 'stretch'
+    show_label='below',  # 'below' | 'hover' | 'always' | 'none'
+    on_activate=lambda idx, item: open_item(item),  # double-click or Enter
+    height=None,  # None fills remaining height, or pass fixed pixel height
+):
+    print('selected:', app_data['selected_idx'])
+```
+
+Supports 4-arrow keyboard navigation (`Left`/`Right`/`Up`/`Down`/`Home`/`End` + auto-scroll), `Enter` / double-click activation, `Ctrl+Click` or empty-space deselect (`None`), and right-click `layout.context_menu(...)`.
+
 ### `tree_view`
 
 Collapsible Outliner bound to nested dicts/objects. Fold state lives in UI state (never mutates your tree data):
