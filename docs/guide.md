@@ -23,11 +23,11 @@ Complete reference of all containers, widgets, overlays, custom `Canvas` drawing
 
 ## 1. Core Concepts
 
-`pyggy` separates your application into three independent layers so the same `draw_ui(layout)` function runs identically in standalone windows (**Pyglet 2.x**) and embedded Qt panels (**PySide6 / PySide2** via pure `QPainter`):
+`pyggy` separates your application into three independent layers so the same `draw_ui(layout)` function runs identically in standalone windows (**Pyglet 2.1+**) and embedded Qt panels (**PySide6 / PySide2** via pure `QPainter`):
 
 - **`prop` (Data)**: Widgets never own values. `layout.prop(data, 'key')` reads and writes directly into plain Python `dict`s or objects (`getattr` / `setattr`). Keep business state (`app_data`) 100% JSON-serializable, and keep transient UI state (`ui_state`) separate.
 - **`layout` (Geometry)**: Pure Top-Left `(0, 0)` (Y downward) single-pass layout tree. Supports both flat sub-layout handles (`col = p.column()`) and optional `with` blocks (`with p.column():`).
-- **`ui` & Backends (Rendering & Events)**: Event-driven rendering (0% idle CPU) with cached primitives, nested clipping, contextual mouse cursors, and keyboard focus management - backed either by **Pyglet 2.x** (`pyggy.App`) or pure-`QPainter` **PySide6 / PySide2** (`pyggy.qt.PyggyWidget`, zero OpenGL and zero `pyglet` required).
+- **`ui` & Backends (Rendering & Events)**: Event-driven rendering (0% idle CPU) with cached primitives, nested clipping, contextual mouse cursors, and keyboard focus management - backed either by **Pyglet 2.1+** (`pyggy.App`) or pure-`QPainter` **PySide6 / PySide2** (`pyggy.qt.PyggyWidget`, zero OpenGL and zero `pyglet` required).
 
 ---
 
@@ -696,7 +696,7 @@ if cv.left_released:
     ui_state['dragging'] = None
 ```
 
-### Direct Pyglet 2.x escape hatch (Pyglet backend only)
+### Direct Pyglet 2.1+ escape hatch (Pyglet backend only)
 
 When running on the Pyglet backend, you can attach custom shaders, `pyglet.shapes`, or vertex lists directly to the clipped canvas layer:
 

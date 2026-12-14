@@ -6,7 +6,7 @@ Lightweight, 100% Python immediate-mode UI library - zero compilation, no signal
 
 Run the exact same `draw_ui(layout)` code in two first-class backends:
 
-- **Standalone desktop windows** via **Pyglet 2.x** (`pyggy.run` / `pyggy.App`)
+- **Standalone desktop windows** via **Pyglet 2.1+** (`pyggy.run` / `pyggy.App`)
 - **Embedded Qt widgets** via pure-`QPainter` **PySide6 / PySide2** (`pyggy.qt.PyggyWidget`) - zero OpenGL and zero `pyglet` required (ideal for Nuke, Maya, Houdini, and existing Qt apps)
 
 ## Philosophy
