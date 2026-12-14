@@ -507,16 +507,19 @@ items = [
 ]
 layout.list_view(items, app_data, 'selected_idx', height=140)
 
-# Custom label and icon resolvers:
+# Custom label, icon, and double-click/Enter activation:
 layout.list_view(
     objects,
     app_data,
     'selected_idx',
-    height=140,
+    height=140,  # or None to fill remaining height
     label_fn=lambda obj: f"{obj['name']} ({obj['type']})",
     icon_fn=lambda obj: icon_for_type(obj['type']),
+    on_activate=lambda idx, obj: open_item(obj),
 )
 ```
+
+Supports `Up`/`Down`/`PageUp`/`PageDown`/`Home`/`End` keyboard navigation with auto-scroll, `Enter`/double-click activation, and `Ctrl+Click` or empty-space deselection (`None`).
 
 ### `grid_view`
 
@@ -573,8 +576,11 @@ layout.tree_view(
     label_key='name',
     children_key='children',
     default_open=True,
+    on_activate=lambda node_id, node: open_node(node),
 )
 ```
+
+Supports `Up`/`Down`/`PageUp`/`PageDown`/`Home`/`End` navigation, `Right` to expand or enter the first child, `Left` to collapse or jump to the parent node, `Enter`/double-click activation (toggles branch if `on_activate` is omitted), and `Ctrl+Click` or empty-space deselection (`None`).
 
 ### `table`
 

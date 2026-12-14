@@ -130,10 +130,10 @@ qt_app.exec()
 - `label(text, align='left', muted=False)`, `button(text='', icon=None)`, `progress_bar(value)`
 - `shortcut('ctrl+s')` + automatic `Tab` / `Shift+Tab` keyboard focus navigation across text, numeric, `bool`, and `enum` fields
 - `image(source, height=150, fit='contain'|'cover'|'stretch')` (file path including `.svg` on Qt, `QIcon`/`QPixmap`/`QImage`, or `pyglet.image`)
-- `list_view(items, data, active_index_key, height=140, icon_key='icon', icon_fn=None)` (supports per-item icons on dicts, objects, or via `icon_fn`)
+- `list_view(items, data, active_index_key, height=140, icon_key='icon', icon_fn=None, on_activate=None)` (scrollable list with per-item icons, keyboard nav, double-click activation, and deselection)
 - `grid_view(items, data, active_index_key, item_size=(140, 100), spacing=6, mode='grid'|'list', show_label='below'|'hover'|'always'|'none', on_activate=None, height=260)` (virtualized selectable grid or list of images, color swatches, and text cards with arrow-key navigation)
 - `table(columns, rows, data, active_index_key, weights=None, resizable=True, sortable=True, editable=False, height=180)` (data-driven multi-column table with checkboxes, inline text/number editing, enum dropdowns, sliders, buttons, sorting, and arrow-key navigation)
-- `tree_view(nodes, data, active_id_key, height=180, icon_key='icon')` (collapsible hierarchy on nested dicts with optional per-node icons)
+- `tree_view(nodes, data, active_id_key, height=180, icon_key='icon', on_activate=None)` (collapsible hierarchy on nested dicts with per-node icons, arrow-key expand/collapse navigation, and double-click activation)
 - **Icons everywhere**: pass `icon=` to `button(...)`, `icon_key`/`icon_fn` to `list_view`/`tree_view`, or `(value, label, icon)` / `{'value': ..., 'label': ..., 'icon': ...}` items to `tabs`, `enum` (dropdown/radio), `menu_bar.menu`, `context_menu`, and table enum columns.
 - `popup(popup_id, width=240, height=None, centered=False, backdrop=False, dismiss_on_outside=None)` / `open_popup(popup_id)` / `close_popup()`
 - `context_menu(items)` (right-click menu attached to previous widget) & `tooltip(text)` (delayed hover bubble)

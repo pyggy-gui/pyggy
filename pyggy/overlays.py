@@ -178,6 +178,23 @@ def handle_scrollbar_v(
     )
 
 
+def _rows_ensure_visible(
+    idx: int,
+    row_h: float,
+    content_h: float,
+    view_h: float,
+    scroll_state: list[float],
+) -> None:
+    """Scroll vertically so fixed-height row idx lies inside the viewport."""
+    top = idx * row_h
+    bot = top + row_h
+    if top < scroll_state[1]:
+        scroll_state[1] = max(0.0, top)
+    elif bot > scroll_state[1] + view_h:
+        max_scroll = max(0.0, content_h - view_h)
+        scroll_state[1] = min(max_scroll, bot - view_h)
+
+
 def interact_list_view(
     ui: Any,
     widget_id: Any,
@@ -185,38 +202,98 @@ def interact_list_view(
     items: list[Any] | tuple[Any, ...],
     data: Any,
     active_index_key: str,
+    on_activate: Callable[[int, Any], None] | None = None,
 ) -> bool:
-    """Handle item clicks inside a scrollable list_view."""
-    if rect is None or not items:
+    """Handle clicks, double-click activation, and key nav in list_view."""
+    if rect is None:
         return False
+    count = len(items)
     theme = ui.theme
     row_h = float(theme['row_height'])
     x, y, w, h = rect
     pad = 2.0
     sb_w = float(theme['scrollbar_width']) + 4.0
-    content_h = len(items) * row_h
+    content_h = count * row_h
     view_h = max(1.0, h - 2.0 * pad)
     has_sb = content_h > view_h + 0.5
     item_w = max(1.0, w - 2.0 * pad - (sb_w if has_sb else 0.0))
     view_rect = (x + pad, y + pad, item_w, view_h)
-    scroll_y = ui.get_scroll(widget_id)[1]
+    scroll_state = ui.get_scroll(widget_id)
+    scroll_y = scroll_state[1]
+    raw_cur = prop.get_prop(data, active_index_key)
+    cur_idx: int | None = None if raw_cur is None else int(raw_cur)
+    changed = False
 
-    if not ui.hit_test(view_rect, widget_id):
-        return False
+    if ui.hit_test(view_rect, widget_id) and ui.mouse_pressed:
+        hit_idx: int | None = None
+        for idx in range(count):
+            iy = y + pad + idx * row_h - scroll_y
+            if iy + row_h < y + pad or iy > y + h - pad:
+                continue
+            item_rect = (x + pad, iy, item_w, row_h)
+            if ui.point_in_rect(item_rect):
+                hit_idx = idx
+                break
 
-    current_idx = int(prop.get_prop(data, active_index_key))
-    for idx in range(len(items)):
-        iy = y + pad + idx * row_h - scroll_y
-        if iy + row_h < y + pad or iy > y + h - pad:
-            continue
-        item_rect = (x + pad, iy, item_w, row_h)
-        if ui.point_in_rect(item_rect) and ui.mouse_pressed:
-            if idx != current_idx:
-                prop.set_prop(data, active_index_key, idx)
+        if hit_idx is not None:
+            ui.focus_widget(widget_id)
+            if ui.ctrl_down and hit_idx == cur_idx:
+                prop.set_prop(data, active_index_key, None)
                 ui.mark_modified(widget_id)
-                return True
-            return False
-    return False
+                cur_idx = None
+                changed = True
+            elif hit_idx != cur_idx:
+                prop.set_prop(data, active_index_key, hit_idx)
+                ui.mark_modified(widget_id)
+                cur_idx = hit_idx
+                changed = True
+            if ui.double_clicked and on_activate is not None:
+                on_activate(hit_idx, items[hit_idx])
+        else:
+            if ui.focused_id == widget_id:
+                ui.focused_id = None
+            if cur_idx is not None:
+                prop.set_prop(data, active_index_key, None)
+                ui.mark_modified(widget_id)
+                cur_idx = None
+                changed = True
+
+    if (
+        ui.focused_id == widget_id
+        and ui.focused_editor is None
+        and ui.open_menu is None
+        and count > 0
+    ):
+        page = max(1, int(view_h // max(1.0, row_h)))
+        base = 0 if cur_idx is None else max(0, min(count - 1, cur_idx))
+        nxt: int | None = None
+        if ui.consume_key(graphics.KEY_UP):
+            nxt = max(0, base - 1) if cur_idx is not None else 0
+        elif ui.consume_key(graphics.KEY_DOWN):
+            nxt = min(count - 1, base + 1) if cur_idx is not None else 0
+        elif ui.consume_key(graphics.KEY_HOME):
+            nxt = 0
+        elif ui.consume_key(graphics.KEY_END):
+            nxt = count - 1
+        elif ui.consume_key(graphics.KEY_PAGEUP):
+            nxt = max(0, base - page) if cur_idx is not None else 0
+        elif ui.consume_key(graphics.KEY_PAGEDOWN):
+            nxt = min(count - 1, base + page) if cur_idx is not None else 0
+        elif (
+            ui.consume_key(graphics.KEY_RETURN)
+            or ui.consume_key(graphics.KEY_ENTER)
+        ):
+            if cur_idx is not None and 0 <= cur_idx < count:
+                if on_activate is not None:
+                    on_activate(cur_idx, items[cur_idx])
+
+        if nxt is not None and nxt != cur_idx:
+            prop.set_prop(data, active_index_key, nxt)
+            _rows_ensure_visible(nxt, row_h, content_h, view_h, scroll_state)
+            ui.mark_modified(widget_id)
+            changed = True
+
+    return changed
 
 
 def render_list_view(
@@ -239,11 +316,12 @@ def render_list_view(
     pad = 2.0
     row_h = float(theme['row_height'])
 
+    focused = ui.focused_id == widget_id
     ui.cache.bordered_rect(
         (widget_id, 'lv_bg'),
         graphics.to_gl_rect(rect, ui.win_height),
         theme['frame_bg'],
-        theme['border'],
+        theme['focus_border'] if focused else theme['border'],
         theme['border_width'],
         ui.layer(graphics.LAYER_WIDGET),
         parent=ui.current_clip,
@@ -272,7 +350,8 @@ def render_list_view(
         parent=ui.current_clip,
     )
 
-    current_idx = int(prop.get_prop(data, active_index_key))
+    raw_cur = prop.get_prop(data, active_index_key)
+    current_idx: int | None = None if raw_cur is None else int(raw_cur)
     in_view = ui.hit_test(clip_rect, widget_id)
     item_r = max(0.0, r - 1.5)
     t_pad = theme['text_padding']
@@ -364,10 +443,11 @@ def _flatten_tree(
     children_key: str,
     default_open: bool,
     depth: int = 0,
-    out: list[tuple[Any, str, int, bool, bool, Any]] | None = None,
+    out: list[tuple[Any, str, int, bool, bool, Any, Any, Any]] | None = None,
     icon_key: str | None = 'icon',
-) -> list[tuple[Any, str, int, bool, bool, Any]]:
-    """Flatten visible tree branches into (id, lbl, depth, kids, op, icon)."""
+    parent_id: Any = None,
+) -> list[tuple[Any, str, int, bool, bool, Any, Any, Any]]:
+    """Flatten visible tree rows to (id, lbl, d, kids, op, ico, node, pid)."""
     rows = [] if out is None else out
     for node in nodes:
         nid = prop.get_prop(node, id_key)
@@ -392,11 +472,12 @@ def _flatten_tree(
             if has_kids
             else False
         )
-        rows.append((nid, lbl, depth, has_kids, is_open, ico))
+        rows.append((nid, lbl, depth, has_kids, is_open, ico, node, parent_id))
         if has_kids and is_open:
             _flatten_tree(
                 ui, tree_id, kids, id_key, label_key, children_key,
                 default_open, depth + 1, rows, icon_key=icon_key,
+                parent_id=nid,
             )
     return rows
 
@@ -412,49 +493,140 @@ def interact_tree_view(
     label_key: str = 'name',
     children_key: str = 'children',
     default_open: bool = True,
+    on_activate: Callable[[Any, Any], None] | None = None,
 ) -> bool:
-    """Handle chevron expand/collapse and row selection in a tree_view."""
-    if rect is None or not nodes:
+    """Handle clicks, expand/collapse, double-click, and keys in tree_view."""
+    if rect is None:
         return False
     rows = _flatten_tree(
         ui, widget_id, nodes, id_key, label_key, children_key, default_open,
         icon_key=None,
     )
+    count = len(rows)
     theme = ui.theme
     row_h = float(theme['row_height'])
     x, y, w, h = rect
     pad = 2.0
     view_h = max(1.0, h - 2.0 * pad)
-    content_h = len(rows) * row_h
+    content_h = count * row_h
     sb_w = float(theme['scrollbar_width']) + 4.0
     item_w = max(
         1.0, w - 2.0 * pad - (sb_w if content_h > view_h + 0.5 else 0.0),
     )
     view_rect = (x + pad, y + pad, item_w, view_h)
-    scroll_y = ui.get_scroll(widget_id)[1]
-
-    if not ui.hit_test(view_rect, widget_id) or not ui.mouse_pressed:
-        return False
-
+    scroll_state = ui.get_scroll(widget_id)
+    scroll_y = scroll_state[1]
     current_id = prop.get_prop(data, active_id_key)
-    for idx, (nid, _lbl, depth, has_kids, _is_open, _ico) in enumerate(rows):
-        iy = y + pad + idx * row_h - scroll_y
-        if iy + row_h < y + pad or iy > y + h - pad:
-            continue
-        item_rect = (x + pad, iy, item_w, row_h)
-        if not ui.point_in_rect(item_rect):
-            continue
-        indent = depth * 16.0
-        chev_rect = (x + pad + indent, iy, 20.0, row_h)
-        if has_kids and ui.point_in_rect(chev_rect):
-            ui.toggle_tree_open(widget_id, nid, default_open)
-            return False
-        if nid != current_id:
-            prop.set_prop(data, active_id_key, nid)
+    changed = False
+
+    if ui.hit_test(view_rect, widget_id) and ui.mouse_pressed:
+        hit_i: int | None = None
+        for idx in range(count):
+            iy = y + pad + idx * row_h - scroll_y
+            if iy + row_h < y + pad or iy > y + h - pad:
+                continue
+            item_rect = (x + pad, iy, item_w, row_h)
+            if ui.point_in_rect(item_rect):
+                hit_i = idx
+                break
+
+        if hit_i is not None:
+            ui.focus_widget(widget_id)
+            nid, _lbl, depth, has_kids, _op, _ico, node, _pid = rows[hit_i]
+            iy = y + pad + hit_i * row_h - scroll_y
+            chev_rect = (x + pad + depth * 16.0, iy, 20.0, row_h)
+            if has_kids and ui.point_in_rect(chev_rect):
+                ui.toggle_tree_open(widget_id, nid, default_open)
+            else:
+                if ui.ctrl_down and nid == current_id:
+                    prop.set_prop(data, active_id_key, None)
+                    ui.mark_modified(widget_id)
+                    current_id = None
+                    changed = True
+                elif nid != current_id:
+                    prop.set_prop(data, active_id_key, nid)
+                    ui.mark_modified(widget_id)
+                    current_id = nid
+                    changed = True
+                if ui.double_clicked:
+                    if on_activate is not None:
+                        on_activate(nid, node)
+                    elif has_kids:
+                        ui.toggle_tree_open(widget_id, nid, default_open)
+        else:
+            if ui.focused_id == widget_id:
+                ui.focused_id = None
+            if current_id is not None:
+                prop.set_prop(data, active_id_key, None)
+                ui.mark_modified(widget_id)
+                current_id = None
+                changed = True
+
+    if (
+        ui.focused_id == widget_id
+        and ui.focused_editor is None
+        and ui.open_menu is None
+        and count > 0
+    ):
+        cur_i: int | None = next(
+            (i for i, row in enumerate(rows) if row[0] == current_id), None,
+        )
+        page = max(1, int(view_h // max(1.0, row_h)))
+        base = 0 if cur_i is None else cur_i
+        nxt_i: int | None = None
+
+        if ui.consume_key(graphics.KEY_UP):
+            nxt_i = max(0, base - 1) if cur_i is not None else 0
+        elif ui.consume_key(graphics.KEY_DOWN):
+            nxt_i = min(count - 1, base + 1) if cur_i is not None else 0
+        elif ui.consume_key(graphics.KEY_HOME):
+            nxt_i = 0
+        elif ui.consume_key(graphics.KEY_END):
+            nxt_i = count - 1
+        elif ui.consume_key(graphics.KEY_PAGEUP):
+            nxt_i = max(0, base - page) if cur_i is not None else 0
+        elif ui.consume_key(graphics.KEY_PAGEDOWN):
+            nxt_i = min(count - 1, base + page) if cur_i is not None else 0
+        elif ui.consume_key(graphics.KEY_RIGHT):
+            if cur_i is not None:
+                nid, _l, _d, has_kids, is_open, _ic, _nd, _p = rows[cur_i]
+                if has_kids and not is_open:
+                    ui.toggle_tree_open(widget_id, nid, default_open)
+                elif has_kids and is_open and cur_i + 1 < count:
+                    nxt_i = cur_i + 1
+            else:
+                nxt_i = 0
+        elif ui.consume_key(graphics.KEY_LEFT):
+            if cur_i is not None:
+                nid, _l, _d, has_kids, is_open, _ic, _nd, pid = rows[cur_i]
+                if has_kids and is_open:
+                    ui.toggle_tree_open(widget_id, nid, default_open)
+                elif pid is not None:
+                    nxt_i = next(
+                        (i for i, r in enumerate(rows) if r[0] == pid), None,
+                    )
+            else:
+                nxt_i = 0
+        elif (
+            ui.consume_key(graphics.KEY_RETURN)
+            or ui.consume_key(graphics.KEY_ENTER)
+        ):
+            if cur_i is not None:
+                nid, _l, _d, has_kids, _op, _ic, node, _p = rows[cur_i]
+                if on_activate is not None:
+                    on_activate(nid, node)
+                elif has_kids:
+                    ui.toggle_tree_open(widget_id, nid, default_open)
+
+        if nxt_i is not None and nxt_i != cur_i:
+            prop.set_prop(data, active_id_key, rows[nxt_i][0])
+            _rows_ensure_visible(
+                nxt_i, row_h, content_h, view_h, scroll_state,
+            )
             ui.mark_modified(widget_id)
-            return True
-        return False
-    return False
+            changed = True
+
+    return changed
 
 
 def render_tree_view(
@@ -479,11 +651,12 @@ def render_tree_view(
     pad = 2.0
     row_h = float(theme['row_height'])
 
+    focused = ui.focused_id == widget_id
     ui.cache.bordered_rect(
         (widget_id, 'tv_bg'),
         graphics.to_gl_rect(rect, ui.win_height),
         theme['frame_bg'],
-        theme['border'],
+        theme['focus_border'] if focused else theme['border'],
         theme['border_width'],
         ui.layer(graphics.LAYER_WIDGET),
         parent=ui.current_clip,
@@ -520,7 +693,8 @@ def render_tree_view(
     in_view = ui.hit_test(clip_rect, widget_id)
     item_r = max(0.0, r - 1.5)
 
-    for idx, (nid, lbl, depth, has_kids, is_open, ico) in enumerate(rows):
+    for idx, row in enumerate(rows):
+        nid, lbl, depth, has_kids, is_open, ico = row[:6]
         iy = y + pad + idx * row_h - scroll_y
         if iy + row_h < y + pad or iy > y + h - pad:
             continue

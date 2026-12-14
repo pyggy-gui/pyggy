@@ -1234,6 +1234,114 @@ class TestNavigationAndWidgets(unittest.TestCase):
         self.assertIsNotNone(pix_svg)
         self.assertGreater(pix_svg.width(), 0)
 
+    def test_list_and_tree_keyboard_nav_activate_and_deselect(self) -> None:
+        from pyggy import common
+
+        ctx, _ = make_headless_ui(600.0, 460.0)
+        activated: list[tuple[str, Any]] = []
+        items = [f'item_{i}' for i in range(12)]
+        tree = [
+            {
+                'id': 'grp1',
+                'name': 'group 1',
+                'children': [
+                    {'id': 'a', 'name': 'alpha'},
+                    {'id': 'b', 'name': 'beta'},
+                ],
+            },
+            {'id': 'grp2', 'name': 'group 2', 'children': []},
+        ]
+        data: dict[str, Any] = {'list_idx': 0, 'tree_id': 'grp1'}
+
+        def draw_ui(layout: Any) -> None:
+            layout.list_view(
+                items,
+                data,
+                'list_idx',
+                height=100.0,
+                on_activate=lambda i, it: activated.append(('list', (i, it))),
+            )
+            layout.tree_view(
+                tree,
+                data,
+                'tree_id',
+                height=140.0,
+                on_activate=lambda nid, _n: activated.append(('tree', nid)),
+            )
+
+        ctx.build(draw_ui)
+        lv_key = next(
+            k for k in ctx.rects if isinstance(k, tuple) and 'list' in k
+        )
+        tv_key = next(
+            k for k in ctx.rects if isinstance(k, tuple) and 'tree' in k
+        )
+        lx, ly, _lw, _lh = ctx.rects[lv_key]
+        row_h = float(ctx.theme['row_height'])
+
+        # Click item 0 to focus list_view, then navigate with keys + Enter
+        click_at(ctx, draw_ui, lx + 12.0, ly + 10.0)
+        self.assertEqual(ctx.focused_id, lv_key)
+        ctx.on_key_press(common.KEY_DOWN, 0)
+        ctx.build(draw_ui)
+        self.assertEqual(data['list_idx'], 1)
+        ctx.on_key_press(common.KEY_END, 0)
+        ctx.build(draw_ui)
+        self.assertEqual(data['list_idx'], 11)
+        self.assertGreater(ctx.get_scroll(lv_key)[1], 0.0)
+        ctx.on_key_press(common.KEY_ENTER, 0)
+        ctx.build(draw_ui)
+        self.assertEqual(activated[-1], ('list', (11, 'item_11')))
+        ctx.on_key_press(common.KEY_HOME, 0)
+        ctx.build(draw_ui)
+        self.assertEqual(data['list_idx'], 0)
+        self.assertEqual(ctx.get_scroll(lv_key)[1], 0.0)
+
+        # Ctrl+click active item deselects to None
+        gl_y0 = ctx.win_height - (ly + 10.0)
+        ctx.on_mouse_press(lx + 12.0, gl_y0, mouse.LEFT, common.MOD_CTRL)
+        ctx.build(draw_ui)
+        ctx.on_mouse_release(lx + 12.0, gl_y0, mouse.LEFT, 0)
+        ctx.build(draw_ui)
+        self.assertIsNone(data['list_idx'])
+
+        # Click tree root -> focus tree_view, Left collapses, Right expands
+        tx, ty, _tw, _th = ctx.rects[tv_key]
+        click_at(ctx, draw_ui, tx + 32.0, ty + 10.0)
+        self.assertEqual(ctx.focused_id, tv_key)
+        self.assertEqual(data['tree_id'], 'grp1')
+        self.assertTrue(ctx.get_tree_open(tv_key, 'grp1', True))
+
+        ctx.on_key_press(common.KEY_LEFT, 0)
+        ctx.build(draw_ui)
+        self.assertFalse(ctx.get_tree_open(tv_key, 'grp1', True))
+
+        ctx.on_key_press(common.KEY_RIGHT, 0)
+        ctx.build(draw_ui)
+        self.assertTrue(ctx.get_tree_open(tv_key, 'grp1', True))
+
+        # Right on expanded node enters first child ('a')
+        ctx.on_key_press(common.KEY_RIGHT, 0)
+        ctx.build(draw_ui)
+        self.assertEqual(data['tree_id'], 'a')
+
+        # Down moves to 'b', Enter triggers on_activate
+        ctx.on_key_press(common.KEY_DOWN, 0)
+        ctx.build(draw_ui)
+        self.assertEqual(data['tree_id'], 'b')
+        ctx.on_key_press(common.KEY_ENTER, 0)
+        ctx.build(draw_ui)
+        self.assertEqual(activated[-1], ('tree', 'b'))
+
+        # Left on leaf jumps back to parent ('grp1')
+        ctx.on_key_press(common.KEY_LEFT, 0)
+        ctx.build(draw_ui)
+        self.assertEqual(data['tree_id'], 'grp1')
+
+        # Click empty area below last row deselects tree_view
+        click_at(ctx, draw_ui, tx + 32.0, ty + row_h * 5.0)
+        self.assertIsNone(data['tree_id'])
+
 
 if __name__ == '__main__':
     unittest.main()

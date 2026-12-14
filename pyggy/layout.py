@@ -1292,12 +1292,13 @@ class Layout:
         nodes: list[Any] | tuple[Any, ...],
         data: Any,
         active_id_key: str,
-        height: float = 180.0,
+        height: float | None = 180.0,
         id_key: str = 'id',
         label_key: str = 'name',
         children_key: str = 'children',
         icon_key: str | None = 'icon',
         default_open: bool = True,
+        on_activate: Callable[[Any, Any], None] | None = None,
         enabled: bool = True,
     ) -> bool:
         """Display a Blender Outliner-style collapsible tree view."""
@@ -1320,6 +1321,7 @@ class Layout:
                     label_key=label_key,
                     children_key=children_key,
                     default_open=default_open,
+                    on_activate=on_activate,
                 ),
             )
             if is_en
@@ -1328,7 +1330,7 @@ class Layout:
         self._add_leaf(
             target,
             wid,
-            float(height),
+            None if height is None else float(height),
             lambda rect, rad: overlays.render_tree_view(
                 self.ui,
                 wid,
@@ -1840,10 +1842,11 @@ class Layout:
         items: list[Any] | tuple[Any, ...],
         data: Any,
         active_index_key: str,
-        height: float = 140.0,
+        height: float | None = 140.0,
         label_fn: Callable[[Any], str] | None = None,
         icon_key: str | None = 'icon',
         icon_fn: Callable[[Any], Any] | None = None,
+        on_activate: Callable[[int, Any], None] | None = None,
         enabled: bool = True,
     ) -> bool:
         """Display a Blender UIList-style scrollable selectable list."""
@@ -1862,6 +1865,7 @@ class Layout:
                     items,
                     data,
                     active_index_key,
+                    on_activate=on_activate,
                 ),
             )
             if is_en
@@ -1870,7 +1874,7 @@ class Layout:
         self._add_leaf(
             target,
             wid,
-            float(height),
+            None if height is None else float(height),
             lambda rect, rad: overlays.render_list_view(
                 self.ui,
                 wid,

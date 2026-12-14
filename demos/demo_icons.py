@@ -247,9 +247,20 @@ def build_demo() -> tuple[dict[str, Any], Any]:
         split = layout.split(factor=0.52, resizable=True)
         left = split.column()
         left.label('list view', muted=True)
-        if left.list_view(list_items, state, 'list_idx', height=180.0):
-            picked = list_items[state['list_idx']]['label']
-            state['status'] = f'list: {picked}'
+        if left.list_view(
+            list_items,
+            state,
+            'list_idx',
+            height=180.0,
+            on_activate=lambda _i, it: state.__setitem__(
+                'status', f"opened list: {it['label']}",
+            ),
+        ):
+            idx = state['list_idx']
+            state['status'] = (
+                'list: none' if idx is None
+                else f"list: {list_items[idx]['label']}"
+            )
         if act := left.context_menu([
             ('play', 'play item', ico['play']),
             ('reveal', 'reveal in folder', ico['folder']),
@@ -260,7 +271,15 @@ def build_demo() -> tuple[dict[str, Any], Any]:
 
         right = split.column()
         right.label('tree view', muted=True)
-        if right.tree_view(tree_nodes, state, 'tree_id', height=180.0):
+        if right.tree_view(
+            tree_nodes,
+            state,
+            'tree_id',
+            height=180.0,
+            on_activate=lambda nid, _nd: state.__setitem__(
+                'status', f'opened tree: {nid}',
+            ),
+        ):
             state['status'] = f"tree: {state['tree_id']}"
 
         layout.label(state['status'], muted=True)
