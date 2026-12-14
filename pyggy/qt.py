@@ -737,19 +737,30 @@ class QtPainterCache:
         })
 
     def resolve_image(self, source: Any) -> Any | None:
-        """Load and cache a file path, QPixmap, QImage, or RGBA image."""
+        """Load and cache a file path, QIcon, QPixmap, QImage, or image."""
         if source is None:
             return None
         if isinstance(source, (str, Path)):
-            path_str = str(source)
-            cached = self._images.get(path_str)
-            if cached is not None:
-                return cached
-            pix = QtGui.QPixmap(path_str)
-            if pix.isNull():
+            path = Path(source)
+            path_str = str(path)
+            try:
+                mtime = path.stat().st_mtime
+            except OSError:
                 return None
-            self._images[path_str] = pix
-            return pix
+            cached = self._images.get(path_str)
+            if cached is not None and cached[0] == mtime:
+                return cached[1]
+            pix = QtGui.QPixmap()
+            if path.suffix.lower() == '.svg':
+                pix = QtGui.QIcon(path_str).pixmap(64, 64)
+            if pix.isNull():
+                pix = QtGui.QPixmap(path_str)
+            result = None if pix.isNull() else pix
+            self._images[path_str] = (mtime, result)
+            return result
+        if isinstance(source, QtGui.QIcon):
+            pix = source.pixmap(64, 64)
+            return None if pix.isNull() else pix
         if isinstance(source, QtGui.QPixmap):
             return source
         if isinstance(source, QtGui.QImage):

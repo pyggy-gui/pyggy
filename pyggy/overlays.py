@@ -16,6 +16,64 @@ def _is_separator_item(item_val: Any, item_lbl: str) -> bool:
     return item_val is None or item_lbl == '---'
 
 
+def normalize_items(
+    items: list[Any] | tuple[Any, ...] | None,
+) -> list[tuple[Any, str, Any]]:
+    """Normalize enum, tab, or menu items to (value, label, icon) triples."""
+    if not items:
+        return []
+    result: list[tuple[Any, str, Any]] = []
+    for item in items:
+        if isinstance(item, dict):
+            val = item.get('value', item.get('id', item.get('label')))
+            raw_lbl = item.get('label')
+            if raw_lbl is None:
+                raw_lbl = '' if val is None else str(val)
+            result.append((val, str(raw_lbl), item.get('icon')))
+        elif isinstance(item, (tuple, list)) and len(item) >= 3:
+            result.append((item[0], str(item[1]), item[2]))
+        elif isinstance(item, (tuple, list)) and len(item) == 2:
+            result.append((item[0], str(item[1]), None))
+        else:
+            result.append((item, str(item), None))
+    return result
+
+
+def draw_icon(
+    ui: Any,
+    key: Any,
+    rect: Rect,
+    source: Any,
+    order: int,
+    parent: Any = None,
+    opacity: int = 255,
+) -> bool:
+    """Render an aspect-preserving icon centered inside rect."""
+    if source is None:
+        return False
+    img = ui.cache.resolve_image(source)
+    if img is None:
+        return False
+    x, y, w, h = rect
+    if w <= 1.0 or h <= 1.0:
+        return False
+    img_w, img_h = _image_dimensions(img)
+    scale = min(w / img_w, h / img_h)
+    dw = max(1.0, img_w * scale)
+    dh = max(1.0, img_h * scale)
+    dx = round(x + (w - dw) * 0.5)
+    dy = round(y + (h - dh) * 0.5)
+    ui.cache.sprite(
+        key,
+        img,
+        graphics.to_gl_rect((dx, dy, dw, dh), ui.win_height),
+        order,
+        parent=parent,
+        opacity=opacity,
+    )
+    return True
+
+
 def handle_scrollbar_v(
     ui: Any,
     scroll_id: Any,
@@ -169,6 +227,8 @@ def render_list_view(
     data: Any,
     active_index_key: str,
     label_fn: Callable[[Any], str] | None = None,
+    icon_key: str | None = 'icon',
+    icon_fn: Callable[[Any], Any] | None = None,
     radii: Radii | None = None,
 ) -> None:
     """Render a Blender UIList-style scrollable selectable list."""
@@ -250,12 +310,40 @@ def render_list_view(
                 ),
             )
 
-        caption = label_fn(item) if label_fn is not None else str(item)
+        if label_fn is not None:
+            caption = label_fn(item)
+        elif isinstance(item, dict):
+            raw_lbl = item.get('label', item.get('name'))
+            caption = str(item) if raw_lbl is None else str(raw_lbl)
+        else:
+            caption = str(item)
+
+        if icon_fn is not None:
+            ico_src = icon_fn(item)
+        elif icon_key:
+            ico_src = (
+                item.get(icon_key)
+                if isinstance(item, dict)
+                else getattr(item, icon_key, None)
+            )
+        else:
+            ico_src = None
+
+        lbl_x = x + pad + t_pad
+        if ico_src is not None:
+            ico_sz = max(10.0, row_h - 8.0)
+            ico_rect = (lbl_x, iy + (row_h - ico_sz) * 0.5, ico_sz, ico_sz)
+            if draw_icon(
+                ui, (widget_id, 'lv_ico', idx), ico_rect, ico_src,
+                1, parent=clip_group,
+            ):
+                lbl_x += ico_sz + 6.0
+
         gl_y = ui.win_height - iy - row_h * 0.5
         ui.cache.label(
             (widget_id, 'lv_lbl', idx),
             caption,
-            x + pad + t_pad,
+            lbl_x,
             gl_y,
             fg,
             theme['font_name'],
@@ -276,9 +364,10 @@ def _flatten_tree(
     children_key: str,
     default_open: bool,
     depth: int = 0,
-    out: list[tuple[Any, str, int, bool, bool]] | None = None,
-) -> list[tuple[Any, str, int, bool, bool]]:
-    """Flatten visible tree_view branches into (id, label, depth, kids, op)."""
+    out: list[tuple[Any, str, int, bool, bool, Any]] | None = None,
+    icon_key: str | None = 'icon',
+) -> list[tuple[Any, str, int, bool, bool, Any]]:
+    """Flatten visible tree branches into (id, lbl, depth, kids, op, icon)."""
     rows = [] if out is None else out
     for node in nodes:
         nid = prop.get_prop(node, id_key)
@@ -288,17 +377,26 @@ def _flatten_tree(
             if isinstance(node, dict)
             else getattr(node, children_key, ())
         )
+        ico = (
+            (
+                node.get(icon_key)
+                if isinstance(node, dict)
+                else getattr(node, icon_key, None)
+            )
+            if icon_key
+            else None
+        )
         has_kids = bool(kids)
         is_open = (
             ui.get_tree_open(tree_id, nid, default_open)
             if has_kids
             else False
         )
-        rows.append((nid, lbl, depth, has_kids, is_open))
+        rows.append((nid, lbl, depth, has_kids, is_open, ico))
         if has_kids and is_open:
             _flatten_tree(
                 ui, tree_id, kids, id_key, label_key, children_key,
-                default_open, depth + 1, rows,
+                default_open, depth + 1, rows, icon_key=icon_key,
             )
     return rows
 
@@ -320,6 +418,7 @@ def interact_tree_view(
         return False
     rows = _flatten_tree(
         ui, widget_id, nodes, id_key, label_key, children_key, default_open,
+        icon_key=None,
     )
     theme = ui.theme
     row_h = float(theme['row_height'])
@@ -338,7 +437,7 @@ def interact_tree_view(
         return False
 
     current_id = prop.get_prop(data, active_id_key)
-    for idx, (nid, _lbl, depth, has_kids, _is_open) in enumerate(rows):
+    for idx, (nid, _lbl, depth, has_kids, _is_open, _ico) in enumerate(rows):
         iy = y + pad + idx * row_h - scroll_y
         if iy + row_h < y + pad or iy > y + h - pad:
             continue
@@ -368,6 +467,7 @@ def render_tree_view(
     id_key: str = 'id',
     label_key: str = 'name',
     children_key: str = 'children',
+    icon_key: str | None = 'icon',
     default_open: bool = True,
     radii: Radii | None = None,
 ) -> None:
@@ -392,6 +492,7 @@ def render_tree_view(
 
     rows = _flatten_tree(
         ui, widget_id, nodes, id_key, label_key, children_key, default_open,
+        icon_key=icon_key,
     )
     content_h = len(rows) * row_h
     view_h = max(1.0, h - 2.0 * pad)
@@ -419,7 +520,7 @@ def render_tree_view(
     in_view = ui.hit_test(clip_rect, widget_id)
     item_r = max(0.0, r - 1.5)
 
-    for idx, (nid, lbl, depth, has_kids, is_open) in enumerate(rows):
+    for idx, (nid, lbl, depth, has_kids, is_open, ico) in enumerate(rows):
         iy = y + pad + idx * row_h - scroll_y
         if iy + row_h < y + pad or iy > y + h - pad:
             continue
@@ -471,10 +572,20 @@ def render_tree_view(
                 parent=clip_group,
             )
 
+        lbl_x = x + pad + indent + 20.0
+        if ico is not None:
+            ico_sz = max(10.0, row_h - 8.0)
+            ico_rect = (lbl_x, iy + (row_h - ico_sz) * 0.5, ico_sz, ico_sz)
+            if draw_icon(
+                ui, (widget_id, 'tv_ico', idx), ico_rect, ico,
+                1, parent=clip_group,
+            ):
+                lbl_x += ico_sz + 5.0
+
         ui.cache.label(
             (widget_id, 'tv_lbl', idx),
             lbl,
-            x + pad + indent + 20.0,
+            lbl_x,
             gl_y,
             fg,
             theme['font_name'],
@@ -560,20 +671,12 @@ def _normalize_table_columns(
 
 def _resolve_table_cell_items(
     items_spec: Any, row: Any,
-) -> list[tuple[Any, str]]:
-    """Resolve optional per-column or per-row enum items into (val, lbl)."""
+) -> list[tuple[Any, str, Any]]:
+    """Resolve per-column or per-row enum items into (val, lbl, icon)."""
     if items_spec is None:
         return []
     raw = items_spec(row) if callable(items_spec) else items_spec
-    if not raw:
-        return []
-    out: list[tuple[Any, str]] = []
-    for item in raw:
-        if isinstance(item, (tuple, list)) and len(item) >= 2:
-            out.append((item[0], str(item[1])))
-        else:
-            out.append((item, str(item)))
-    return out
+    return normalize_items(raw)
 
 
 def _open_table_enum_menu(
@@ -582,7 +685,7 @@ def _open_table_enum_menu(
     cell_rect: Rect,
     row: Any,
     key: Any,
-    items: list[tuple[Any, str]],
+    items: list[tuple[Any, str, Any]],
 ) -> None:
     """Open the shared floating dropdown overlay anchored to a table cell."""
     ui.open_menu = {
@@ -1670,11 +1773,13 @@ def render_table(
                 continue
 
             norm_items = _resolve_table_cell_items(items_spec, rows[orig_idx])
+            cell_icon: Any = None
             if norm_items:
                 text_val = '' if val is None else str(val)
-                for it_val, it_lbl in norm_items:
+                for it_val, it_lbl, it_ico in norm_items:
                     if it_val == val:
                         text_val = it_lbl
+                        cell_icon = it_ico
                         break
             else:
                 text_val = '' if val is None else str(val)
@@ -1682,6 +1787,16 @@ def render_table(
             has_dd = bool(norm_items) and _is_table_col_editable(editable, key)
             gl_y = ui.win_height - iy - row_h * 0.5
             lbl_x = tx - 14.0 if (has_dd and align == 'right') else tx
+            if cell_icon is not None and align == 'left':
+                ico_sz = max(10.0, row_h - 8.0)
+                ico_rect = (
+                    cx + t_pad, iy + (row_h - ico_sz) * 0.5, ico_sz, ico_sz,
+                )
+                if draw_icon(
+                    ui, (widget_id, 'tb_ico', col_idx, vis_idx),
+                    ico_rect, cell_icon, 1, parent=cclip,
+                ):
+                    lbl_x += ico_sz + 5.0
             ui.cache.label(
                 (widget_id, 'tb_cell', col_idx, vis_idx),
                 text_val,
@@ -1718,7 +1833,7 @@ def interact_tabs(
     rect: Rect | None,
     data: Any,
     key: str,
-    items: list[tuple[Any, str]],
+    items: list[tuple[Any, str, Any]],
 ) -> Any:
     """Handle clicks on a horizontal tab bar and return current active tab."""
     current = prop.get_prop(data, key)
@@ -1728,7 +1843,7 @@ def interact_tabs(
     count = len(items)
     border = float(ui.theme['border_width'])
     step_w = (w + border * (count - 1)) / count
-    for idx, (val, _lbl) in enumerate(items):
+    for idx, (val, _lbl, _ico) in enumerate(items):
         tx = x + idx * (step_w - border)
         tw = (x + w - tx) if idx == count - 1 else step_w
         tab_id = (widget_id, 'tab', idx)
@@ -1749,7 +1864,7 @@ def render_tabs(
     rect: Rect,
     data: Any,
     key: str,
-    items: list[tuple[Any, str]],
+    items: list[tuple[Any, str, Any]],
 ) -> None:
     """Render a Blender-style top-rounded tab bar with active accent strip."""
     if not items:
@@ -1762,7 +1877,7 @@ def render_tabs(
     r = float(theme['corner_radius'])
     step_w = (w + border * (count - 1)) / count
 
-    for idx, (val, lbl) in enumerate(items):
+    for idx, (val, lbl, ico) in enumerate(items):
         tx = x + idx * (step_w - border)
         tw = (x + w - tx) if idx == count - 1 else step_w
         tab_rect = (tx, y, tw, h)
@@ -1802,19 +1917,61 @@ def render_tabs(
                 parent=ui.current_clip,
             )
         gl_y = ui.win_height - y - h * 0.5
-        ui.cache.label(
-            (tab_id, 'lbl'),
-            lbl,
-            tx + tw * 0.5,
-            gl_y,
-            fg,
-            theme['font_name'],
-            theme['font_size'],
-            'center',
-            'center',
-            ui.layer(graphics.LAYER_CONTENT),
-            parent=ui.current_clip,
-        )
+        content_layer = ui.layer(graphics.LAYER_CONTENT)
+        drew_ico = False
+        ico_sz = max(10.0, min(h - 8.0, tw - 8.0))
+        if ico is not None:
+            if not lbl:
+                ico_rect = (
+                    tx + (tw - ico_sz) * 0.5,
+                    y + (h - ico_sz) * 0.5,
+                    ico_sz,
+                    ico_sz,
+                )
+                drew_ico = draw_icon(
+                    ui, (tab_id, 'ico'), ico_rect, ico,
+                    content_layer, parent=ui.current_clip,
+                )
+            else:
+                gap = 5.0
+                est_tw = len(lbl) * (float(theme['font_size']) * 0.62)
+                grp_w = min(tw - 10.0, ico_sz + gap + est_tw)
+                start_x = tx + max(5.0, (tw - grp_w) * 0.5)
+                ico_rect = (
+                    start_x, y + (h - ico_sz) * 0.5, ico_sz, ico_sz,
+                )
+                drew_ico = draw_icon(
+                    ui, (tab_id, 'ico'), ico_rect, ico,
+                    content_layer, parent=ui.current_clip,
+                )
+                if drew_ico:
+                    ui.cache.label(
+                        (tab_id, 'lbl'),
+                        lbl,
+                        start_x + ico_sz + gap,
+                        gl_y,
+                        fg,
+                        theme['font_name'],
+                        theme['font_size'],
+                        'left',
+                        'center',
+                        content_layer,
+                        parent=ui.current_clip,
+                    )
+        if lbl and not drew_ico:
+            ui.cache.label(
+                (tab_id, 'lbl'),
+                lbl,
+                tx + tw * 0.5,
+                gl_y,
+                fg,
+                theme['font_name'],
+                theme['font_size'],
+                'center',
+                'center',
+                content_layer,
+                parent=ui.current_clip,
+            )
 
 
 _IMAGE_EXTS = frozenset({
@@ -2584,7 +2741,7 @@ def interact_menu_bar_item(
     bar_id: Any,
     item_id: Any,
     rect: Rect | None,
-    items: list[tuple[Any, str]],
+    items: list[tuple[Any, str, Any]],
 ) -> Any:
     """Handle click and hover-switching on a menu_bar top-level item."""
     if rect is not None:
@@ -2690,10 +2847,17 @@ def draw_menu_overlay(ui: Any) -> None:
     kind = menu['kind']
     is_dropdown = kind == 'dropdown'
     is_bar = kind == 'menu_bar'
+    ico_sz = max(10.0, row_h - 8.0)
+    has_icons = any(
+        ic is not None
+        for v, lbl, ic in items
+        if not _is_separator_item(v, lbl)
+    )
+    ico_pad = (ico_sz + 6.0) if has_icons else 0.0
 
     menu_h = 4.0 + sum(
         _SEP_HEIGHT if _is_separator_item(v, lbl) else row_h
-        for v, lbl in items
+        for v, lbl, _ic in items
     )
 
     if is_dropdown:
@@ -2706,19 +2870,27 @@ def draw_menu_overlay(ui: Any) -> None:
     elif is_bar:
         bx, by, _bw, bh = menu['rect']
         longest = max(
-            (len(lbl) for v, lbl in items if not _is_separator_item(v, lbl)),
+            (
+                len(lbl)
+                for v, lbl, _ic in items
+                if not _is_separator_item(v, lbl)
+            ),
             default=8,
         )
-        menu_w = max(150.0, longest * 7.5 + 28.0)
+        menu_w = max(150.0, longest * 7.5 + 28.0 + ico_pad)
         menu_x = max(2.0, min(bx, ui.win_width - menu_w - 4.0))
         menu_y = by + bh + 1.0
     else:
         px, py = menu['pos']
         longest = max(
-            (len(lbl) for v, lbl in items if not _is_separator_item(v, lbl)),
+            (
+                len(lbl)
+                for v, lbl, _ic in items
+                if not _is_separator_item(v, lbl)
+            ),
             default=8,
         )
-        menu_w = max(140.0, longest * 7.5 + 24.0)
+        menu_w = max(140.0, longest * 7.5 + 24.0 + ico_pad)
         menu_x = max(4.0, min(px, ui.win_width - menu_w - 4.0))
         menu_y = max(4.0, min(py, ui.win_height - menu_h - 4.0))
 
@@ -2748,7 +2920,7 @@ def draw_menu_overlay(ui: Any) -> None:
         prop.get_prop(menu['data'], menu['key']) if is_dropdown else object()
     )
     selectable = [
-        i for i, (v, lbl) in enumerate(items)
+        i for i, (v, lbl, _ic) in enumerate(items)
         if not _is_separator_item(v, lbl)
     ]
     kb_idx: int | None = menu.get('kb_idx')
@@ -2798,7 +2970,7 @@ def draw_menu_overlay(ui: Any) -> None:
     t_pad = theme['text_padding']
     cy = menu_y + 2.0
 
-    for idx, (item_val, item_lbl) in enumerate(items):
+    for idx, (item_val, item_lbl, item_ico) in enumerate(items):
         if _is_separator_item(item_val, item_lbl):
             line_rect = (
                 menu_x + 6.0, cy + _SEP_HEIGHT * 0.5, max(1.0, menu_w - 12.0),
@@ -2841,11 +3013,23 @@ def draw_menu_overlay(ui: Any) -> None:
         else:
             lbl_col = theme['text']
 
+        if item_ico is not None:
+            ico_rect = (
+                menu_x + 2.0 + t_pad,
+                item_rect[1] + (row_h - ico_sz) * 0.5,
+                ico_sz,
+                ico_sz,
+            )
+            draw_icon(
+                ui, (mid, 'ov_ico', idx), ico_rect, item_ico,
+                graphics.LAYER_OVERLAY_CONTENT, parent=None,
+            )
+
         gl_y = ui.win_height - item_rect[1] - row_h * 0.5
         ui.cache.label(
             (mid, 'ov_lbl', idx),
             item_lbl,
-            menu_x + 2.0 + t_pad,
+            menu_x + 2.0 + t_pad + ico_pad,
             gl_y,
             lbl_col,
             theme['font_name'],

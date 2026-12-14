@@ -417,7 +417,7 @@ class UiContext:
     def open_context_menu(
         self,
         menu_id: Any,
-        items: list[tuple[Any, str]],
+        items: list[tuple[Any, str, Any]],
         pos: tuple[float, float] | None = None,
     ) -> None:
         """Open a floating context menu at pos (or pointer position)."""

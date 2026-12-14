@@ -16,6 +16,7 @@ Radii = tuple[float, float, float, float]
 
 draw_menu_overlay = overlays.draw_menu_overlay
 draw_tooltip_overlay = overlays.draw_tooltip_overlay
+normalize_items = overlays.normalize_items
 
 
 def _default_radii(ui: Any, radii: Radii | None) -> Radii:
@@ -52,21 +53,6 @@ def _text_xy(
     if align == 'right':
         return (x + w - pad, gl_y, 'right')
     return (x + pad, gl_y, 'left')
-
-
-def normalize_items(
-    items: list[Any] | tuple[Any, ...] | None,
-) -> list[tuple[Any, str]]:
-    """Normalize enum or menu items to (value, display_label) pairs."""
-    if not items:
-        return []
-    result: list[tuple[Any, str]] = []
-    for item in items:
-        if isinstance(item, tuple) and len(item) == 2:
-            result.append((item[0], str(item[1])))
-        else:
-            result.append((item, str(item)))
-    return result
 
 
 def _split_ctrl_rect(
@@ -248,8 +234,9 @@ def render_button(
     active: bool = False,
     radii: Radii | None = None,
     focused: bool = False,
+    icon: Any = None,
 ) -> None:
-    """Render a push or toggle button."""
+    """Render a push or toggle button with optional icon."""
     theme = ui.theme
     hovered = ui.hit_test(rect, widget_id)
     pressed = ui.active_id == widget_id and hovered
@@ -278,7 +265,51 @@ def render_button(
         parent=ui.current_clip,
         radii=_default_radii(ui, radii),
     )
-    draw_label(ui, widget_id, rect, text, align='center', color=fg)
+    content_layer = ui.layer(graphics.LAYER_CONTENT)
+    drew_ico = False
+    if icon is not None:
+        x, y, w, h = rect
+        ico_sz = max(10.0, min(h - 8.0, w - 8.0))
+        if not text:
+            ico_rect = (
+                x + (w - ico_sz) * 0.5,
+                y + (h - ico_sz) * 0.5,
+                ico_sz,
+                ico_sz,
+            )
+            drew_ico = overlays.draw_icon(
+                ui, (widget_id, 'ico'), ico_rect, icon,
+                content_layer, parent=ui.current_clip,
+            )
+        else:
+            gap = 5.0
+            est_tw = len(text) * (float(theme['font_size']) * 0.62)
+            grp_w = min(w - 10.0, ico_sz + gap + est_tw)
+            start_x = x + max(5.0, (w - grp_w) * 0.5)
+            ico_rect = (
+                start_x, y + (h - ico_sz) * 0.5, ico_sz, ico_sz,
+            )
+            drew_ico = overlays.draw_icon(
+                ui, (widget_id, 'ico'), ico_rect, icon,
+                content_layer, parent=ui.current_clip,
+            )
+            if drew_ico:
+                gl_y = ui.win_height - y - h * 0.5
+                ui.cache.label(
+                    (widget_id, 'lbl'),
+                    text,
+                    start_x + ico_sz + gap,
+                    gl_y,
+                    fg,
+                    theme['font_name'],
+                    theme['font_size'],
+                    'left',
+                    'center',
+                    content_layer,
+                    parent=ui.current_clip,
+                )
+    if text and not drew_ico:
+        draw_label(ui, widget_id, rect, text, align='center', color=fg)
 
 
 def draw_progress_bar(
@@ -1530,7 +1561,7 @@ def interact_prop_enum(
 
     if ui.focused_id == widget_id and not ui.disabled and ui.open_menu is None:
         current = prop.get_prop(data, key)
-        values = [val for val, _ in norm]
+        values = [val for val, _, _ in norm]
         cur_idx = values.index(current) if current in values else 0
         if ui.consume_key(graphics.KEY_LEFT) or ui.consume_key(
             graphics.KEY_UP,
@@ -1574,7 +1605,7 @@ def interact_prop_enum(
         current = prop.get_prop(data, key)
         border = float(ui.theme['border_width'])
         count = len(norm)
-        for idx, (item_val, _) in enumerate(norm):
+        for idx, (item_val, _, _) in enumerate(norm):
             btn_rect = _joined_sub_rect(ctrl_rect, idx, count, border)
             if interact_click(ui, (widget_id, 'radio', idx), btn_rect):
                 if current != item_val:
@@ -1647,14 +1678,14 @@ def _render_enum_radio(
     rect: Rect,
     data: Any,
     key: str,
-    items: list[tuple[Any, str]],
+    items: list[tuple[Any, str, Any]],
     radii: Radii,
 ) -> None:
     """Render joined horizontal radio buttons with Blender-style corners."""
     current = prop.get_prop(data, key)
     count = len(items)
     border = float(ui.theme['border_width'])
-    for idx, (item_val, item_lbl) in enumerate(items):
+    for idx, (item_val, item_lbl, item_ico) in enumerate(items):
         btn_rect = _joined_sub_rect(rect, idx, count, border)
         btn_id = (widget_id, 'radio', idx)
         ui.store_rect(btn_id, btn_rect)
@@ -1665,6 +1696,7 @@ def _render_enum_radio(
             item_lbl,
             active=(current == item_val),
             radii=_joined_sub_radii(radii, idx, count),
+            icon=item_ico,
         )
     if ui.focused_id == widget_id:
         ui.cache.bordered_rect(
@@ -1685,7 +1717,7 @@ def _render_enum_dropdown(
     rect: Rect,
     data: Any,
     key: str,
-    items: list[tuple[Any, str]],
+    items: list[tuple[Any, str, Any]],
     radii: Radii,
 ) -> None:
     """Render a dropdown button and keep its overlay anchor rect in sync."""
@@ -1718,13 +1750,25 @@ def _render_enum_dropdown(
 
     current = prop.get_prop(data, key)
     display = str(current)
-    for item_val, item_lbl in items:
+    cur_ico: Any = None
+    for item_val, item_lbl, item_ico in items:
         if item_val == current:
             display = item_lbl
+            cur_ico = item_ico
             break
 
     x, y, w, h = rect
-    lbl_rect = (x, y, max(1.0, w - 18.0), h)
+    t_pad = float(theme['text_padding'])
+    lbl_x = x
+    if cur_ico is not None:
+        ico_sz = max(10.0, h - 8.0)
+        ico_rect = (x + t_pad, y + (h - ico_sz) * 0.5, ico_sz, ico_sz)
+        if overlays.draw_icon(
+            ui, (widget_id, 'dd_ico'), ico_rect, cur_ico,
+            ui.layer(graphics.LAYER_CONTENT), parent=ui.current_clip,
+        ):
+            lbl_x = x + ico_sz + 5.0
+    lbl_rect = (lbl_x, y, max(1.0, x + w - lbl_x - 18.0), h)
     draw_label(
         ui, (widget_id, 'dd_lbl'), lbl_rect, display, align='left', color=fg,
     )

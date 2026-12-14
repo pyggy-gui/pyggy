@@ -127,13 +127,14 @@ qt_app.exec()
 
 ### Display, Navigation, Overlays & Canvas
 
-- `label(text, align='left', muted=False)`, `button(text)`, `progress_bar(value)`
+- `label(text, align='left', muted=False)`, `button(text='', icon=None)`, `progress_bar(value)`
 - `shortcut('ctrl+s')` + automatic `Tab` / `Shift+Tab` keyboard focus navigation across text, numeric, `bool`, and `enum` fields
-- `image(source, height=150, fit='contain'|'cover'|'stretch')` (file path, `QPixmap`/`QImage`, or `pyglet.image`)
-- `list_view(items, data, active_index_key, height=140)`
+- `image(source, height=150, fit='contain'|'cover'|'stretch')` (file path including `.svg` on Qt, `QIcon`/`QPixmap`/`QImage`, or `pyglet.image`)
+- `list_view(items, data, active_index_key, height=140, icon_key='icon', icon_fn=None)` (supports per-item icons on dicts, objects, or via `icon_fn`)
 - `grid_view(items, data, active_index_key, item_size=(140, 100), spacing=6, mode='grid'|'list', show_label='below'|'hover'|'always'|'none', on_activate=None, height=260)` (virtualized selectable grid or list of images, color swatches, and text cards with arrow-key navigation)
 - `table(columns, rows, data, active_index_key, weights=None, resizable=True, sortable=True, editable=False, height=180)` (data-driven multi-column table with checkboxes, inline text/number editing, enum dropdowns, sliders, buttons, sorting, and arrow-key navigation)
-- `tree_view(nodes, data, active_id_key, height=180)` (collapsible hierarchy on nested dicts)
+- `tree_view(nodes, data, active_id_key, height=180, icon_key='icon')` (collapsible hierarchy on nested dicts with optional per-node icons)
+- **Icons everywhere**: pass `icon=` to `button(...)`, `icon_key`/`icon_fn` to `list_view`/`tree_view`, or `(value, label, icon)` / `{'value': ..., 'label': ..., 'icon': ...}` items to `tabs`, `enum` (dropdown/radio), `menu_bar.menu`, `context_menu`, and table enum columns.
 - `popup(popup_id, width=240, height=None, centered=False, backdrop=False, dismiss_on_outside=None)` / `open_popup(popup_id)` / `close_popup()`
 - `context_menu(items)` (right-click menu attached to previous widget) & `tooltip(text)` (delayed hover bubble)
 - `canvas(x, y, width, height, pan_zoom=True)` - clipped 2D viewport with local & world pan/zoom coords, filtered mouse events, and cached `draw_grid`, `draw_rect`, `draw_circle`, `draw_line`, `draw_bezier`, `draw_image`, `draw_text` (identical across Pyglet and `pyggy.qt`)
@@ -169,6 +170,7 @@ python3 demos/demo_color.py  # Inline HSV color wheels with infinite HDR value b
 python3 demos/demo_timeline.py  # Interactive 1D frame timeline with zoom, scrub, and colored strips
 python3 demos/demo_grid.py  # Virtualized grid_view: images, colors, text cards, grid/list modes
 python3 demos/demo_grid_pyside6.py  # PySide6 QPixmap grid_view with sliders and double-click preview
+python3 demos/demo_icons.py  # Icons across buttons, list_view, tree_view, tabs, enum, and menus
 python3 demos/demo_pyside6.py  # Pure QPainter PySide6 integration (pyggy.qt, zero OpenGL/pyglet)
 
 python3 -m unittest discover -s tests -v

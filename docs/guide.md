@@ -412,8 +412,11 @@ layout.tabs(app_data, 'mode', modes)  # tabs
 layout.label('Section Title', align='left')  # align: 'left' | 'center' | 'right'
 layout.label('Helper caption', muted=True)
 
-if layout.button('Render') or layout.shortcut('ctrl+r'):
+if layout.button('Render', icon='assets/pyggy_icon.png') or layout.shortcut('ctrl+r'):
     start_render()
+
+if layout.button(icon='assets/pyggy_icon.png'):  # compact icon-only toolbar button
+    open_settings()
 
 if layout.shortcut('delete'):  # ignored automatically while typing
     delete_selected()
@@ -424,9 +427,9 @@ layout.progress_bar(0.65, text='13 / 20 frames')  # custom caption
 
 `Tab` and `Shift+Tab` automatically cycle focus across all enabled text, numeric, `bool` (checkbox/toggle), and `enum` fields (use `Space`/`Enter` to toggle a checkbox or open a dropdown, `←`/`→` or `↑`/`↓` to switch enum values, and `Esc` to cancel; disabled widgets and collapsed panels are skipped). `layout.shortcut(combo, when_typing=None, enabled=True)` supports modifiers (`ctrl`/`cmd`, `shift`, `alt`) and keys (`a`-`z`, `0`-`9`, `f1`-`f12`, `space`, `enter`, `delete`, `backspace`, `escape`, `left`/`right`/`up`/`down`, `home`, `end`, `pageup`, `pagedown`) identically in Pyglet and `pyggy.qt`.
 
-### `image`
+### `image` and Icons
 
-Displays a cached image from a file path, `QPixmap` / `QImage` (Qt backend), or `pyglet.image` object (Pyglet backend):
+Displays a cached image from a file path, `QIcon` / `QPixmap` / `QImage` (Qt backend), or `pyglet.image` object (Pyglet backend). On `pyggy.qt`, `.svg` files render natively through `QtGui.QIcon`; on Pyglet, raster formats (PNG, JPEG, BMP, etc.) load natively and `.svg` paths are safely ignored.
 
 ```python
 layout.image(
@@ -435,6 +438,24 @@ layout.image(
     fit='contain',  # 'contain' | 'cover' | 'stretch'
     border=True,
     opacity=255,  # 0..255
+)
+```
+
+Icons work across buttons, lists, trees, tabs, enums (dropdown and radio), menus, context menus, and table enum columns:
+
+```python
+# Icon-only or icon + text buttons
+layout.button(icon=play_icon)
+layout.button('Play', icon=play_icon)
+
+# 3-tuples (value, label, icon) or dicts work in tabs, enum, menu, context_menu
+layout.tabs(app_data, 'tab', [
+    ('files', 'Files', folder_icon),
+    ('view', '', grid_icon),  # icon-only tab
+])
+layout.prop(
+    app_data, 'mode', label='Mode', widget='enum', expand=True,
+    items=[('grid', '', grid_icon), ('list', '', list_icon)],
 )
 ```
 
@@ -479,13 +500,21 @@ app_data['selected_idx'] = 0
 if layout.list_view(items, app_data, 'selected_idx', height=140):
     print('Selected:', items[app_data['selected_idx']])
 
-# Custom label formatter for dicts/objects:
+# Dict items with automatic label and per-row icons (or custom icon_fn):
+items = [
+    {'label': 'sh010.exr', 'icon': file_icon},
+    {'label': 'dailies.mov', 'icon': play_icon},
+]
+layout.list_view(items, app_data, 'selected_idx', height=140)
+
+# Custom label and icon resolvers:
 layout.list_view(
     objects,
     app_data,
     'selected_idx',
     height=140,
     label_fn=lambda obj: f"{obj['name']} ({obj['type']})",
+    icon_fn=lambda obj: icon_for_type(obj['type']),
 )
 ```
 

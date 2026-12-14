@@ -1296,6 +1296,7 @@ class Layout:
         id_key: str = 'id',
         label_key: str = 'name',
         children_key: str = 'children',
+        icon_key: str | None = 'icon',
         default_open: bool = True,
         enabled: bool = True,
     ) -> bool:
@@ -1338,6 +1339,7 @@ class Layout:
                 id_key=id_key,
                 label_key=label_key,
                 children_key=children_key,
+                icon_key=icon_key,
                 default_open=default_open,
                 radii=rad,
             ),
@@ -1758,12 +1760,13 @@ class Layout:
 
     def button(
         self,
-        text: str,
+        text: str = '',
         height: float | None = None,
         enabled: bool = True,
         width: float | None = None,
+        icon: Any = None,
     ) -> bool:
-        """Display a push button and return True when clicked."""
+        """Display a push button (with optional icon) and return clicked."""
         target = self._target()
         if target._suppressed:
             return False
@@ -1784,17 +1787,20 @@ class Layout:
             if is_en
             else False
         )
-        hint_w = (
-            float(width)
-            if width is not None
-            else max(74.0, len(text) * 7.5 + 24.0)
-        )
+        if width is not None:
+            hint_w = float(width)
+        elif icon is not None and not text:
+            hint_w = max(h + 4.0, 28.0)
+        elif icon is not None:
+            hint_w = max(74.0, len(text) * 7.5 + 24.0 + max(12.0, h - 4.0))
+        else:
+            hint_w = max(74.0, len(text) * 7.5 + 24.0)
         self._add_leaf(
             target,
             wid,
             h,
             lambda rect, rad: widgets.render_button(
-                self.ui, wid, rect, text, radii=rad,
+                self.ui, wid, rect, text, radii=rad, icon=icon,
             ),
             enabled=is_en,
             hint_w=hint_w,
@@ -1836,6 +1842,8 @@ class Layout:
         active_index_key: str,
         height: float = 140.0,
         label_fn: Callable[[Any], str] | None = None,
+        icon_key: str | None = 'icon',
+        icon_fn: Callable[[Any], Any] | None = None,
         enabled: bool = True,
     ) -> bool:
         """Display a Blender UIList-style scrollable selectable list."""
@@ -1871,6 +1879,8 @@ class Layout:
                 data,
                 active_index_key,
                 label_fn=label_fn,
+                icon_key=icon_key,
+                icon_fn=icon_fn,
                 radii=rad,
             ),
             enabled=is_en,

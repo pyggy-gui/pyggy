@@ -1074,7 +1074,12 @@ class PrimitiveCache:
             cached = self._textures.get(key)
             if cached is not None and cached[0] == mtime:
                 return cached[1]
-            loaded = pg_image.load(key)
+            loaded: Any = None
+            if path.suffix.lower() != '.svg':
+                try:
+                    loaded = pg_image.load(key)
+                except Exception:
+                    loaded = None
             self._textures[key] = (mtime, loaded)
             return loaded
         return source

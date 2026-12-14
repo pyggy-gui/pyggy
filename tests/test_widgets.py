@@ -997,7 +997,7 @@ class TestNavigationAndWidgets(unittest.TestCase):
         click_at(ctx, draw_ui, col1_chev_x, row0_y)
         self.assertIsNotNone(ctx.open_menu)
         self.assertEqual(
-            [v for v, _ in ctx.open_menu['items']],
+            [v for v, _, _ in ctx.open_menu['items']],
             ['queued', 'done', 'error'],
         )
         ctx.close_menu()
@@ -1012,7 +1012,7 @@ class TestNavigationAndWidgets(unittest.TestCase):
         ctx.build(draw_ui)
         self.assertIsNotNone(ctx.open_menu)
         self.assertEqual(
-            [v for v, _ in ctx.open_menu['items']],
+            [v for v, _, _ in ctx.open_menu['items']],
             ['v001', 'v002', 'v003'],
         )
 
@@ -1104,6 +1104,135 @@ class TestNavigationAndWidgets(unittest.TestCase):
         ctx.build(draw_ui)
         self.assertEqual(clicked_rows, ['sh010', 'sh020'])
         self.assertEqual(data['rows'][1]['exposure'], 0.0)
+
+    def test_icons_on_buttons_list_tree_tabs_enum_and_menus(self) -> None:
+        ctx, cache = make_headless_ui(640.0, 520.0)
+        ico_a = FakeImage(32, 32)
+        ico_b = FakeImage(16, 16)
+        clicks: list[str] = []
+        data: dict[str, Any] = {
+            'tab': 'files',
+            'mode': 'grid',
+            'kind': 'exr',
+            'active_list': 0,
+            'active_tree': 'root',
+            'list_items': [
+                {'label': 'shot_010.exr', 'icon': ico_a},
+                {'label': 'shot_020.mov', 'icon': ico_b},
+            ],
+            'tree': [
+                {
+                    'id': 'root',
+                    'name': 'sequence',
+                    'icon': ico_a,
+                    'children': [
+                        {'id': 'leaf', 'name': 'shot_010', 'icon': ico_b},
+                    ],
+                },
+            ],
+        }
+
+        def draw_ui(layout: Any) -> None:
+            mb = layout.menu_bar()
+            mb.menu('file', [
+                ('open', 'open', ico_a),
+                '---',
+                {'value': 'save', 'label': 'save', 'icon': ico_b},
+            ])
+            layout.tabs(data, 'tab', [
+                ('files', 'files', ico_a),
+                ('view', '', ico_b),
+            ])
+            row = layout.row()
+            if row.button('save', icon=ico_a):
+                clicks.append('save')
+            if row.button(icon=ico_b):
+                clicks.append('icon_only')
+            layout.prop(
+                data, 'mode', label='mode', widget='enum', expand=True,
+                items=[('grid', 'grid', ico_a), ('list', 'list', ico_b)],
+            )
+            layout.prop(
+                data, 'kind', label='format', widget='enum',
+                items=[('exr', 'exr', ico_a), ('mov', 'mov', ico_b)],
+            )
+            layout.list_view(
+                data['list_items'], data, 'active_list', height=72.0,
+            )
+            layout.context_menu([('del', 'delete', ico_b)])
+            layout.tree_view(
+                data['tree'], data, 'active_tree', height=72.0,
+            )
+
+        ctx.build(draw_ui)
+        sprites = [
+            k for k, e in cache.entries.items()
+            if e['kind'] == 'sprite' and e['visible']
+        ]
+        # 2 tabs + 2 buttons + 2 radios + 1 dropdown + 2 list + 2 tree = 11
+        self.assertEqual(len(sprites), 11)
+
+        # Icon-only button should be clickable and have compact hint width
+        btn_keys = [
+            k for k in ctx.rects
+            if isinstance(k, tuple) and 'btn' in k
+        ]
+        self.assertEqual(len(btn_keys), 2)
+        icon_only_rect = ctx.rects[btn_keys[1]]
+        click_at(
+            ctx, draw_ui,
+            icon_only_rect[0] + icon_only_rect[2] * 0.5,
+            icon_only_rect[1] + icon_only_rect[3] * 0.5,
+        )
+        self.assertEqual(clicks, ['icon_only'])
+
+        # Right-clicking list_view opens context menu with icon sprite
+        lv_key = next(
+            k for k in ctx.rects
+            if isinstance(k, tuple) and 'list' in k
+        )
+        lx, ly, lw, lh = ctx.rects[lv_key]
+        ctx.on_mouse_press(
+            lx + 10.0, ctx.win_height - (ly + 10.0), mouse.RIGHT, 0,
+        )
+        ctx.build(draw_ui)
+        self.assertIsNotNone(ctx.open_menu)
+        ov_sprites = [
+            k for k, e in cache.entries.items()
+            if e['kind'] == 'sprite'
+            and e['visible']
+            and isinstance(k, tuple)
+            and 'ov_ico' in k
+        ]
+        self.assertEqual(len(ov_sprites), 1)
+
+    def test_qt_svg_and_qicon_resolution(self) -> None:
+        os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
+        try:
+            from pyggy import qt as qt_mod
+        except ImportError:
+            self.skipTest('PySide6/PySide2 not installed')
+
+        app = qt_mod.QtWidgets.QApplication.instance()
+        if app is None:
+            qt_mod.QtWidgets.QApplication([])
+
+        cache = qt_mod.QtPainterCache()
+        png_path = ROOT / 'assets' / 'pyggy_icon.png'
+        svg_path = ROOT / 'assets' / 'pyggy_icon.svg'
+
+        pix_png = cache.resolve_image(png_path)
+        self.assertIsNotNone(pix_png)
+        self.assertGreater(pix_png.width(), 0)
+
+        qico = qt_mod.QtGui.QIcon(str(png_path))
+        pix_ico = cache.resolve_image(qico)
+        self.assertIsNotNone(pix_ico)
+        self.assertGreater(pix_ico.width(), 0)
+
+        pix_svg = cache.resolve_image(svg_path)
+        self.assertIsNotNone(pix_svg)
+        self.assertGreater(pix_svg.width(), 0)
 
 
 if __name__ == '__main__':
