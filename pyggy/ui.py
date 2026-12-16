@@ -230,6 +230,12 @@ class UiContext:
         if self._redraw_hook is not None:
             self._redraw_hook()
 
+    def text_width(self, content: str, size: float | None = None) -> float:
+        """Return the rendered width of content with the theme font."""
+        if size is None:
+            size = self.theme['font_size']
+        return self.cache.text_width(content, self.theme['font_name'], size)
+
     def set_theme(self, theme: dict[str, Any]) -> None:
         """Bind a new external theme dict and redraw."""
         self.theme = theme_mod.bind_theme(theme)

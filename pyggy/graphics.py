@@ -459,6 +459,25 @@ class PrimitiveCache:
         self._chevron_program: shader.ShaderProgram | None = None
         self._poly_program: shader.ShaderProgram | None = None
         self._wheel_program: shader.ShaderProgram | None = None
+        self._fonts: dict[tuple[Any, float], Any] = {}
+
+    def text_width(
+        self,
+        content: str,
+        font_name: str | list[str] | None,
+        font_size: float,
+    ) -> float:
+        """Return the rendered width of content in pixels."""
+        key = (
+            tuple(font_name) if isinstance(font_name, list) else font_name,
+            font_size,
+        )
+        font = self._fonts.get(key)
+        if font is None:
+            font = pyglet.font.load(font_name, font_size)
+            self._fonts[key] = font
+        glyphs, _ = font.get_glyphs(content)
+        return float(sum(glyph.advance for glyph in glyphs))
 
     def _get_box_program(self) -> shader.ShaderProgram:
         if self._box_program is None:

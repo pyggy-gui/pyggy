@@ -1228,7 +1228,7 @@ class Layout:
         target._node['child_index'] += 1
         is_en = self._is_enabled(target, enabled)
         norm = widgets.normalize_items(items)
-        width = max(44.0, len(title) * 7.5 + 20.0)
+        width = max(44.0, self.ui.text_width(title) + 20.0)
         target._node['children'].append({
             'kind': 'menu_item',
             'id': item_id,
@@ -1757,7 +1757,7 @@ class Layout:
                 self.ui, wid, rect, text, align=align, color=col,
             )
 
-        hint_w = max(40.0, len(text) * 7.2 + 16.0)
+        hint_w = max(40.0, self.ui.text_width(text) + 16.0)
         self._add_leaf(target, wid, h, render, enabled=is_en, hint_w=hint_w)
 
     def button(
@@ -1794,9 +1794,11 @@ class Layout:
         elif icon is not None and not text:
             hint_w = max(h + 4.0, 28.0)
         elif icon is not None:
-            hint_w = max(74.0, len(text) * 7.5 + 24.0 + max(12.0, h - 4.0))
+            hint_w = max(
+                74.0, self.ui.text_width(text) + 24.0 + max(12.0, h - 4.0),
+            )
         else:
-            hint_w = max(74.0, len(text) * 7.5 + 24.0)
+            hint_w = max(74.0, self.ui.text_width(text) + 24.0)
         self._add_leaf(
             target,
             wid,

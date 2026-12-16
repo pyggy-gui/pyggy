@@ -110,6 +110,12 @@ class FakeCache:
         self.create_count = 0
         self.update_count = 0
 
+    def text_width(
+        self, content: str, _font_name: Any, font_size: float,
+    ) -> float:
+        # Fixed width per character, enough for headless layout tests
+        return len(content) * font_size * 0.62
+
     def begin_frame(self) -> None:
         self.used_keys.clear()
 

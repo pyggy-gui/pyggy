@@ -518,6 +518,21 @@ class QtPainterCache:
         self._used_text_keys: set[Any] = set()
         self._scissors: dict[Any, _QtScissor] = {}
         self._images: dict[str, Any] = {}
+        self._font_metrics: dict[tuple[str | None, float], Any] = {}
+
+    def text_width(
+        self,
+        content: str,
+        font_name: str | None,
+        font_size: float,
+    ) -> float:
+        """Return the rendered width of content in pixels."""
+        key = (font_name, font_size)
+        metrics = self._font_metrics.get(key)
+        if metrics is None:
+            metrics = QtGui.QFontMetricsF(_qfont(font_name, font_size))
+            self._font_metrics[key] = metrics
+        return metrics.horizontalAdvance(content)
 
     def begin_frame(self) -> None:
         """Reset per-frame draw command list."""

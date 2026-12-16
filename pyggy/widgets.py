@@ -283,7 +283,7 @@ def render_button(
             )
         else:
             gap = 5.0
-            est_tw = len(text) * (float(theme['font_size']) * 0.62)
+            est_tw = ui.text_width(text)
             grp_w = min(w - 10.0, ico_sz + gap + est_tw)
             start_x = x + max(5.0, (w - grp_w) * 0.5)
             ico_rect = (

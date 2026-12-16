@@ -2108,7 +2108,7 @@ def render_tabs(
                 )
             else:
                 gap = 5.0
-                est_tw = len(lbl) * (float(theme['font_size']) * 0.62)
+                est_tw = ui.text_width(lbl)
                 grp_w = min(tw - 10.0, ico_sz + gap + est_tw)
                 start_x = tx + max(5.0, (tw - grp_w) * 0.5)
                 ico_rect = (
@@ -2161,17 +2161,14 @@ def _image_dimensions(img: Any) -> tuple[float, float]:
     return (max(1.0, float(w)), max(1.0, float(h)))
 
 
-def _fit_label(text: str, max_w: float, font_size: float) -> str:
+def _fit_label(ui: Any, text: str, max_w: float, font_size: float) -> str:
     """Truncate text with ellipsis so it stays within max_w pixels."""
-    if not text:
-        return ''
-    char_w = max(5.0, font_size * 0.62)
-    max_chars = max(1, int(max_w / char_w))
-    if len(text) <= max_chars:
+    if not text or ui.text_width(text, font_size) <= max_w:
         return text
-    if max_chars <= 3:
-        return text[:max_chars]
-    return text[:max_chars - 2] + '..'
+    for end in range(len(text) - 1, 0, -1):
+        if ui.text_width(text[:end] + '..', font_size) <= max_w:
+            return text[:end] + '..'
+    return text[:1]
 
 
 def _grid_extract_item(
@@ -2645,7 +2642,7 @@ def render_grid_view(
             if sub and th >= 36.0:
                 ui.cache.label(
                     (widget_id, 'g_lbl', idx),
-                    _fit_label(lbl, avail_tw, font_sz),
+                    _fit_label(ui, lbl, avail_tw, font_sz),
                     text_x,
                     ui.win_height - (ty + th * 0.36),
                     fg,
@@ -2658,7 +2655,7 @@ def render_grid_view(
                 )
                 ui.cache.label(
                     (widget_id, 'g_sub', idx),
-                    _fit_label(sub, avail_tw, sub_sz),
+                    _fit_label(ui, sub, avail_tw, sub_sz),
                     text_x,
                     ui.win_height - (ty + th * 0.68),
                     sub_fg,
@@ -2672,7 +2669,7 @@ def render_grid_view(
             elif lbl:
                 ui.cache.label(
                     (widget_id, 'g_lbl', idx),
-                    _fit_label(lbl, avail_tw, font_sz),
+                    _fit_label(ui, lbl, avail_tw, font_sz),
                     text_x,
                     ui.win_height - (ty + th * 0.5),
                     fg,
@@ -2739,7 +2736,7 @@ def render_grid_view(
                     )
                 ui.cache.label(
                     (widget_id, 'g_lbl', idx),
-                    _fit_label(lbl, tw - 6.0, sub_sz),
+                    _fit_label(ui, lbl, tw - 6.0, sub_sz),
                     tx + tw * 0.5,
                     ui.win_height - (lbl_rect[1] + lbl_rect[3] * 0.5),
                     theme['text_on_accent'] if selected else theme['text'],
@@ -2769,7 +2766,7 @@ def render_grid_view(
                 )
                 ui.cache.label(
                     (widget_id, 'g_lbl', idx),
-                    _fit_label(lbl, tw - 10.0, sub_sz),
+                    _fit_label(ui, lbl, tw - 10.0, sub_sz),
                     tx + tw * 0.5,
                     ui.win_height - (pill_rect[1] + pill_h * 0.5),
                     theme['text_active'],
@@ -2789,7 +2786,7 @@ def render_grid_view(
             if sub and preview_h >= 40.0:
                 ui.cache.label(
                     (widget_id, 'g_lbl', idx),
-                    _fit_label(lbl, tw - 10.0, font_sz),
+                    _fit_label(ui, lbl, tw - 10.0, font_sz),
                     tx + tw * 0.5,
                     ui.win_height - (ty + preview_h * 0.40),
                     fg,
@@ -2802,7 +2799,7 @@ def render_grid_view(
                 )
                 ui.cache.label(
                     (widget_id, 'g_sub', idx),
-                    _fit_label(sub, tw - 10.0, sub_sz),
+                    _fit_label(ui, sub, tw - 10.0, sub_sz),
                     tx + tw * 0.5,
                     ui.win_height - (ty + preview_h * 0.66),
                     sub_fg,
@@ -2816,7 +2813,7 @@ def render_grid_view(
             elif lbl:
                 ui.cache.label(
                     (widget_id, 'g_lbl', idx),
-                    _fit_label(lbl, tw - 10.0, font_sz),
+                    _fit_label(ui, lbl, tw - 10.0, font_sz),
                     tx + tw * 0.5,
                     ui.win_height - (ty + preview_h * 0.5),
                     fg,
@@ -3234,7 +3231,7 @@ def draw_tooltip_overlay(ui: Any) -> None:
     pad_x = 8.0
     pad_y = 5.0
     font_size = float(theme['font_size'])
-    est_w = max(40.0, len(text) * (font_size * 0.64) + 2.0 * pad_x)
+    est_w = max(40.0, ui.text_width(text) + 2.0 * pad_x)
     est_h = font_size + 2.0 * pad_y + 6.0
 
     tx = ui.mouse_x + 12.0
