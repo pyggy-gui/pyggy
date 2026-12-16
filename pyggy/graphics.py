@@ -452,6 +452,7 @@ class PrimitiveCache:
         self.groups = {}
         self._scissor_groups: dict[Any, ScissorGroup] = {}
         self._textures: dict[str, tuple[float, Any]] = {}
+        self._image_exts: frozenset[str] | None = None
         self._shader_groups: dict[
             tuple[str, int, graphics.Group | None], _ShaderGroup
         ] = {}
@@ -829,8 +830,8 @@ class PrimitiveCache:
         self.used_keys.add(key)
         gx, gy, w, h = gl_rect
         rad = max(1.0, min(w, h) * 0.5)
-        disp_v = max(0.0, min(1.0, float(value)))
-        alpha = max(0.0, min(1.0, float(self.alpha_scale)))
+        disp_v = max(0.0, min(1.0, value))
+        alpha = max(0.0, min(1.0, self.alpha_scale))
         border_u8 = to_rgba_u8(border_color, 1.0)
         group = self._get_shader_group('wheel', order, parent)
         entry = self.entries.get(key)
@@ -1079,6 +1080,18 @@ class PrimitiveCache:
             entry['color'] = color_u8
         return vlist
 
+    def supported_image_exts(self) -> frozenset[str]:
+        """Return lowercase image file extensions decoded by Pyglet."""
+        if self._image_exts is None:
+            from pyglet.image import codecs
+
+            self._image_exts = frozenset(
+                ext.lower()
+                for dec in codecs.get_decoders()
+                for ext in dec.get_file_extensions()
+            )
+        return self._image_exts
+
     def resolve_image(self, source: Any) -> Any | None:
         """Resolve a file path or Pyglet image into a cached image object."""
         if source is None:
@@ -1183,8 +1196,8 @@ class PrimitiveCache:
     ) -> text.Label:
         """Create or dirty-update a Pyglet text.Label."""
         self.used_keys.add(key)
-        x = float(round(x))
-        y = float(round(y))
+        x = round(x)
+        y = round(y)
         color_u8 = to_rgba_u8(color, self.alpha_scale)
         group = self.get_group(order, parent)
         entry = self.entries.get(key)
@@ -1258,8 +1271,8 @@ class PrimitiveCache:
         """Return a persistent UnformattedDocument + Layout + Caret bundle."""
         self.used_keys.add(key)
         gx, gy, w, h = gl_rect
-        gx = float(round(gx))
-        gy = float(round(gy))
+        gx = round(gx)
+        gy = round(gy)
         int_w = max(1, int(round(w)))
         int_h = max(1, int(round(h)))
         geom = (gx, gy, int_w, int_h)

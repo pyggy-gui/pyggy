@@ -545,7 +545,7 @@ class UiContext:
             self.tooltip_hover_id = wid
             self.tooltip_text = text
             self.tooltip_pos = (self.mouse_x, self.mouse_y)
-            delay = float(self.theme['tooltip_delay'])
+            delay = self.theme['tooltip_delay']
             if delay <= 0.0:
                 self.tooltip_ready = True
             else:
@@ -831,18 +831,18 @@ class UiContext:
         self, x: float, y: float, dx: float, dy: float,
     ) -> None:
         """Track pointer position in Top-Left coordinates."""
-        self.mouse_x = float(x)
-        self.mouse_y = self.win_height - float(y)
-        self.mouse_dx += float(dx)
-        self.mouse_dy -= float(dy)
+        self.mouse_x = x
+        self.mouse_y = self.win_height - y
+        self.mouse_dx += dx
+        self.mouse_dy -= dy
         self.request_redraw()
 
     def on_mouse_press(
         self, x: float, y: float, button: int, modifiers: int,
     ) -> None:
         """Handle left/middle/right mouse press and outside-click unfocus."""
-        self.mouse_x = float(x)
-        self.mouse_y = self.win_height - float(y)
+        self.mouse_x = x
+        self.mouse_y = self.win_height - y
         self.shift_down = bool(modifiers & common.MOD_SHIFT)
         self.alt_down = bool(modifiers & common.MOD_ALT)
         self.ctrl_down = bool(modifiers & common.MOD_ACCEL)
@@ -898,10 +898,10 @@ class UiContext:
         modifiers: int,
     ) -> None:
         """Route drag to focused Caret, canvas pan, or draggable widgets."""
-        self.mouse_x = float(x)
-        self.mouse_y = self.win_height - float(y)
-        self.mouse_dx += float(dx)
-        self.mouse_dy -= float(dy)
+        self.mouse_x = x
+        self.mouse_y = self.win_height - y
+        self.mouse_dx += dx
+        self.mouse_dy -= dy
         self.shift_down = bool(modifiers & common.MOD_SHIFT)
         self.alt_down = bool(modifiers & common.MOD_ALT)
         self.ctrl_down = bool(modifiers & common.MOD_ACCEL)
@@ -928,8 +928,8 @@ class UiContext:
         self, x: float, y: float, button: int, modifiers: int,
     ) -> None:
         """Handle mouse button release."""
-        self.mouse_x = float(x)
-        self.mouse_y = self.win_height - float(y)
+        self.mouse_x = x
+        self.mouse_y = self.win_height - y
         self.shift_down = bool(modifiers & common.MOD_SHIFT)
         self.alt_down = bool(modifiers & common.MOD_ALT)
         self.ctrl_down = bool(modifiers & common.MOD_ACCEL)
@@ -948,8 +948,8 @@ class UiContext:
         self, x: float, y: float, scroll_x: float, scroll_y: float,
     ) -> None:
         """Route scroll wheel to focused multiline text_area or scroll area."""
-        self.mouse_x = float(x)
-        self.mouse_y = self.win_height - float(y)
+        self.mouse_x = x
+        self.mouse_y = self.win_height - y
         self._cancel_tooltip()
 
         editor = self.focused_editor
@@ -966,8 +966,8 @@ class UiContext:
                 self.request_redraw()
                 return
 
-        self.scroll_dx += float(scroll_x)
-        self.scroll_dy += float(scroll_y)
+        self.scroll_dx += scroll_x
+        self.scroll_dy += scroll_y
         self.request_redraw()
 
     def on_key_press(self, symbol: int, modifiers: int) -> bool:

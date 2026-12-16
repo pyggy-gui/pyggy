@@ -28,8 +28,8 @@ class Canvas:
         self.id = canvas_id
         self.rect: Rect = rect
         self.pan_zoom = pan_zoom
-        self.min_zoom = float(min_zoom)
-        self.max_zoom = float(max_zoom)
+        self.min_zoom = min_zoom
+        self.max_zoom = max_zoom
         self.border = border
         self.bg_color = bg_color
         self._state = ui.get_canvas_state(canvas_id)
@@ -92,7 +92,7 @@ class Canvas:
 
     @pan_x.setter
     def pan_x(self, value: float) -> None:
-        self._state['pan_x'] = float(value)
+        self._state['pan_x'] = value
 
     @property
     def pan_y(self) -> float:
@@ -100,7 +100,7 @@ class Canvas:
 
     @pan_y.setter
     def pan_y(self, value: float) -> None:
-        self._state['pan_y'] = float(value)
+        self._state['pan_y'] = value
 
     @property
     def zoom(self) -> float:
@@ -109,7 +109,7 @@ class Canvas:
     @zoom.setter
     def zoom(self, value: float) -> None:
         self._state['zoom'] = max(
-            self.min_zoom, min(self.max_zoom, float(value)),
+            self.min_zoom, min(self.max_zoom, value),
         )
 
     def reset_view(
@@ -119,8 +119,8 @@ class Canvas:
         zoom: float = 1.0,
     ) -> None:
         """Reset pan offset and zoom level."""
-        self._state['pan_x'] = float(pan_x)
-        self._state['pan_y'] = float(pan_y)
+        self._state['pan_x'] = pan_x
+        self._state['pan_y'] = pan_y
         self.zoom = zoom
         self.ui.request_redraw()
 
@@ -289,9 +289,9 @@ class Canvas:
             else:
                 gl_rect = self.local_rect_to_gl(x, y, w, h)
             if isinstance(radius, tuple):
-                rad = tuple(float(r) * scale for r in radius)
+                rad = tuple(r * scale for r in radius)
             else:
-                rv = float(radius) * scale
+                rv = radius * scale
                 rad = (rv, rv, rv, rv)
             bcol = color if border_color is None else border_color
             self.ui.cache.rounded_box(
@@ -451,8 +451,10 @@ class Canvas:
             img = self.ui.cache.resolve_image(source)
             if img is None:
                 return
-            iw = float(img.width) if w is None else float(w)
-            ih = float(img.height) if h is None else float(h)
+            img_w = img.width() if callable(img.width) else img.width
+            img_h = img.height() if callable(img.height) else img.height
+            iw = img_w if w is None else w
+            ih = img_h if h is None else h
             if space == 'world':
                 gl_rect = self.world_rect_to_gl(x, y, iw, ih)
             else:
@@ -484,7 +486,7 @@ class Canvas:
         """Draw a cached Pyglet Label inside the clipped canvas."""
         def op(clip: Any) -> None:
             theme = self.ui.theme
-            base_size = float(theme['font_size']) if size is None else size
+            base_size = theme['font_size'] if size is None else size
             if space == 'world':
                 gx, gy = self.world_to_gl(x, y)
                 fsize = max(6.0, round(base_size * self._state['zoom']))
@@ -523,10 +525,10 @@ class Canvas:
             c_major = major_color or theme['canvas_grid_major']
             c_axis = axis_color or theme['canvas_axis']
 
-            eff_step = float(step)
+            eff_step = step
             z = self._state['zoom']
             while eff_step * z < 14.0:
-                eff_step *= float(major_every)
+                eff_step *= major_every
 
             wx0, wy0 = self.local_to_world(0.0, 0.0)
             wx1, wy1 = self.local_to_world(self.width, self.height)

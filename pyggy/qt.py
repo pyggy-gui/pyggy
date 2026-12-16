@@ -169,7 +169,7 @@ def _qcolor(rgba: common.Color) -> Any:
 
 def _qfont(font_name: str | None, font_size: float) -> Any:
     font = QtGui.QFont(font_name) if font_name else QtGui.QFont()
-    font.setPointSizeF(max(6.0, float(font_size)))
+    font.setPointSizeF(max(6.0, font_size))
     return font
 
 
@@ -182,10 +182,10 @@ def _rounded_rect_path(
 ) -> Any:
     """Build a QPainterPath with 4 independent (tl, tr, br, bl) radii."""
     max_r = max(0.0, min(w, h) * 0.5)
-    tl = max(0.0, min(max_r, float(radii[0])))
-    tr = max(0.0, min(max_r, float(radii[1])))
-    br = max(0.0, min(max_r, float(radii[2])))
-    bl = max(0.0, min(max_r, float(radii[3])))
+    tl = max(0.0, min(max_r, radii[0]))
+    tr = max(0.0, min(max_r, radii[1]))
+    br = max(0.0, min(max_r, radii[2]))
+    bl = max(0.0, min(max_r, radii[3]))
 
     path = QtGui.QPainterPath()
     path.moveTo(x + tl, y)
@@ -214,7 +214,7 @@ def _order_key(parent: Any, order: int) -> tuple[int, ...]:
     chain: list[int] = []
     cur = parent
     while cur is not None:
-        chain.append(int(cur.order))
+        chain.append(cur.order)
         cur = cur.parent
     chain.reverse()
     chain.append(order)
@@ -237,7 +237,7 @@ class _QtScissor:
     def qt_rect(self, win_height: float) -> Any:
         gx, gy, w, h = self.rect_gl
         rect = QtCore.QRectF(
-            float(gx), win_height - float(gy) - float(h), w, h,
+            gx, win_height - gy - h, w, h,
         )
         if self.parent is not None:
             rect = rect.intersected(self.parent.qt_rect(win_height))
@@ -518,6 +518,7 @@ class QtPainterCache:
         self._used_text_keys: set[Any] = set()
         self._scissors: dict[Any, _QtScissor] = {}
         self._images: dict[str, Any] = {}
+        self._image_exts: frozenset[str] | None = None
         self._font_metrics: dict[tuple[str | None, float], Any] = {}
 
     def text_width(
@@ -652,7 +653,7 @@ class QtPainterCache:
             'gl_rect': gl_rect,
             'color': common.scale_color(color, self.alpha_scale),
             'border_color': common.scale_color(border_color, self.alpha_scale),
-            'border': float(border),
+            'border': border,
             'radii': radii,
         })
 
@@ -673,7 +674,7 @@ class QtPainterCache:
             'top_color': common.scale_color(top_color, self.alpha_scale),
             'bottom_color': common.scale_color(bottom_color, self.alpha_scale),
             'border_color': common.scale_color(border_color, self.alpha_scale),
-            'border': float(border),
+            'border': border,
             'radii': radii,
         })
 
@@ -689,10 +690,10 @@ class QtPainterCache:
     ) -> None:
         self._push('color_wheel', order, parent, {
             'gl_rect': gl_rect,
-            'value': max(0.0, min(1.0, float(value))),
-            'alpha': max(0.0, min(1.0, float(self.alpha_scale))),
+            'value': max(0.0, min(1.0, value)),
+            'alpha': max(0.0, min(1.0, self.alpha_scale)),
             'border_color': common.scale_color(border_color, self.alpha_scale),
-            'border': float(border),
+            'border': border,
         })
 
     def chevron(
@@ -708,12 +709,12 @@ class QtPainterCache:
         parent: Any = None,
     ) -> None:
         self._push('chevron', order, parent, {
-            'cx': float(cx),
-            'cy': float(cy),
-            'size': float(size),
+            'cx': cx,
+            'cy': cy,
+            'size': size,
             'direction': direction,
             'color': common.scale_color(color, self.alpha_scale),
-            'thickness': float(thickness),
+            'thickness': thickness,
         })
 
     def line(
@@ -729,8 +730,8 @@ class QtPainterCache:
         parent: Any = None,
     ) -> None:
         self._push('line', order, parent, {
-            'pts': (float(x1), float(y1), float(x2), float(y2)),
-            'thickness': float(thickness),
+            'pts': (x1, y1, x2, y2),
+            'thickness': thickness,
             'color': common.scale_color(color, self.alpha_scale),
         })
 
@@ -747,9 +748,18 @@ class QtPainterCache:
             return
         self._push('polyline', order, parent, {
             'pts': tuple(points),
-            'thickness': float(thickness),
+            'thickness': thickness,
             'color': common.scale_color(color, self.alpha_scale),
         })
+
+    def supported_image_exts(self) -> frozenset[str]:
+        """Return lowercase image file extensions decoded by Qt."""
+        if self._image_exts is None:
+            self._image_exts = frozenset(
+                '.' + bytes(fmt).decode('ascii', 'ignore').lower()
+                for fmt in QtGui.QImageReader.supportedImageFormats()
+            )
+        return self._image_exts
 
     def resolve_image(self, source: Any) -> Any | None:
         """Load and cache a file path, QIcon, QPixmap, QImage, or image."""
@@ -824,11 +834,11 @@ class QtPainterCache:
     ) -> None:
         self._push('label', order, parent, {
             'text': content,
-            'x': float(x),
-            'y': float(y),
+            'x': x,
+            'y': y,
             'color': common.scale_color(color, self.alpha_scale),
             'font_name': font_name,
-            'font_size': float(font_size),
+            'font_size': font_size,
             'anchor_x': anchor_x,
             'anchor_y': anchor_y,
         })
@@ -861,10 +871,10 @@ class QtPainterCache:
         qt_y = self.win_height - gy - h
         layout = bundle['layout']
         layout.visible = True
-        layout.x = float(gx)
-        layout.y = float(qt_y)
-        layout.width = max(4.0, float(w))
-        layout.height = max(4.0, float(h))
+        layout.x = gx
+        layout.y = qt_y
+        layout.width = max(4.0, w)
+        layout.height = max(4.0, h)
 
         text_col = common.scale_color(theme['text'], self.alpha_scale)
         bundle['doc'].set_style(0, len(bundle['doc'].text), {
@@ -881,7 +891,7 @@ class QtPainterCache:
 
     def paint(self, painter: Any, win_height: float) -> None:
         """Render the current frame's primitives via QtGui.QPainter."""
-        self.win_height = float(win_height)
+        self.win_height = win_height
         painter.setRenderHint(_ANTIALIAS, True)
         painter.setRenderHint(_TEXT_AA, True)
         painter.setRenderHint(_SMOOTH_PIX, True)
@@ -925,8 +935,8 @@ class QtPainterCache:
         gx, gy, w, h = p['gl_rect']
         if w <= 0.0 or h <= 0.0:
             return
-        x = float(gx)
-        y = self.win_height - float(gy) - float(h)
+        x = gx
+        y = self.win_height - gy - h
         bw = p['border']
         inset = bw * 0.5 if bw > 0.0 else 0.0
         path = _rounded_rect_path(
@@ -948,8 +958,8 @@ class QtPainterCache:
         gx, gy, w, h = p['gl_rect']
         if w <= 0.0 or h <= 0.0:
             return
-        x = float(gx)
-        y = self.win_height - float(gy) - float(h)
+        x = gx
+        y = self.win_height - gy - h
         bw = p['border']
         inset = bw * 0.5 if bw > 0.0 else 0.0
         path = _rounded_rect_path(
@@ -973,8 +983,8 @@ class QtPainterCache:
         gx, gy, w, h = p['gl_rect']
         if w <= 1.0 or h <= 1.0:
             return
-        x = float(gx)
-        y = self.win_height - float(gy) - float(h)
+        x = gx
+        y = self.win_height - gy - h
         rad = min(w, h) * 0.5
         cx = x + w * 0.5
         cy = y + h * 0.5
@@ -1073,7 +1083,7 @@ class QtPainterCache:
         painter.setBrush(_NO_BRUSH)
         wh = self.win_height
         poly = QtGui.QPolygonF([
-            QtCore.QPointF(float(px), wh - float(py)) for px, py in p['pts']
+            QtCore.QPointF(px, wh - py) for px, py in p['pts']
         ])
         painter.drawPolyline(poly)
 
@@ -1081,10 +1091,10 @@ class QtPainterCache:
         gx, gy, w, h = p['gl_rect']
         if w <= 0.0 or h <= 0.0:
             return
-        y = self.win_height - float(gy) - float(h)
-        target = QtCore.QRectF(float(gx), y, float(w), float(h))
+        y = self.win_height - gy - h
+        target = QtCore.QRectF(gx, y, w, h)
         pix = p['pixmap']
-        src = QtCore.QRectF(0.0, 0.0, float(pix.width()), float(pix.height()))
+        src = QtCore.QRectF(0.0, 0.0, pix.width(), pix.height())
         painter.save()
         painter.setOpacity(p['opacity'])
         painter.drawPixmap(target, pix, src)
@@ -1122,7 +1132,7 @@ class QtPainterCache:
         caret: _QtCaret = bundle['caret']
         theme = p['theme']
 
-        font = _qfont(theme['font_name'], float(theme['font_size']))
+        font = _qfont(theme['font_name'], theme['font_size'])
         fm = QtGui.QFontMetricsF(font)
         line_h = max(14.0, fm.lineSpacing())
         lines = _split_lines_with_offsets(doc.text)

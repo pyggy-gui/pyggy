@@ -23,7 +23,7 @@ def _default_radii(ui: Any, radii: Radii | None) -> Radii:
     """Return explicit radii or uniform corner_radius from the active theme."""
     if radii is not None:
         return radii
-    r = float(ui.theme['corner_radius'])
+    r = ui.theme['corner_radius']
     return (r, r, r, r)
 
 
@@ -194,7 +194,7 @@ def render_panel_header(
     """Render a collapsible panel header with an anti-aliased chevron."""
     theme = ui.theme
     hovered = ui.hit_test(rect, widget_id)
-    r = float(theme['corner_radius'])
+    r = theme['corner_radius']
     hdr_radii = (r, r, 0.0, 0.0) if is_open else (r, r, r, r)
     bg = theme['panel_header_hot'] if hovered else theme['panel_header']
     ui.cache.bordered_rect(
@@ -265,51 +265,9 @@ def render_button(
         parent=ui.current_clip,
         radii=_default_radii(ui, radii),
     )
-    content_layer = ui.layer(graphics.LAYER_CONTENT)
-    drew_ico = False
-    if icon is not None:
-        x, y, w, h = rect
-        ico_sz = max(10.0, min(h - 8.0, w - 8.0))
-        if not text:
-            ico_rect = (
-                x + (w - ico_sz) * 0.5,
-                y + (h - ico_sz) * 0.5,
-                ico_sz,
-                ico_sz,
-            )
-            drew_ico = overlays.draw_icon(
-                ui, (widget_id, 'ico'), ico_rect, icon,
-                content_layer, parent=ui.current_clip,
-            )
-        else:
-            gap = 5.0
-            est_tw = ui.text_width(text)
-            grp_w = min(w - 10.0, ico_sz + gap + est_tw)
-            start_x = x + max(5.0, (w - grp_w) * 0.5)
-            ico_rect = (
-                start_x, y + (h - ico_sz) * 0.5, ico_sz, ico_sz,
-            )
-            drew_ico = overlays.draw_icon(
-                ui, (widget_id, 'ico'), ico_rect, icon,
-                content_layer, parent=ui.current_clip,
-            )
-            if drew_ico:
-                gl_y = ui.win_height - y - h * 0.5
-                ui.cache.label(
-                    (widget_id, 'lbl'),
-                    text,
-                    start_x + ico_sz + gap,
-                    gl_y,
-                    fg,
-                    theme['font_name'],
-                    theme['font_size'],
-                    'left',
-                    'center',
-                    content_layer,
-                    parent=ui.current_clip,
-                )
-    if text and not drew_ico:
-        draw_label(ui, widget_id, rect, text, align='center', color=fg)
+    overlays.draw_icon_label(
+        ui, widget_id, rect, text, icon, fg, ui.layer(graphics.LAYER_CONTENT),
+    )
 
 
 def draw_progress_bar(
@@ -323,7 +281,7 @@ def draw_progress_bar(
     """Render a read-only progress bar for a value in [0.0, 1.0]."""
     theme = ui.theme
     rad = _default_radii(ui, radii)
-    clamped = max(0.0, min(1.0, float(value)))
+    clamped = max(0.0, min(1.0, value))
     ui.cache.bordered_rect(
         (widget_id, 'bg'),
         graphics.to_gl_rect(rect, ui.win_height),
@@ -408,7 +366,7 @@ def render_prop_bool(
     box_size = min(16.0, h - 4.0)
     box_y = y + (h - box_size) * 0.5
     box_rect = (x + 2.0, box_y, box_size, box_size)
-    cb_r = min(3.0, float(theme['corner_radius']))
+    cb_r = min(3.0, theme['corner_radius'])
     bg = theme['accent'] if value else (
         theme['input_hot'] if hovered else theme['input_bg']
     )
@@ -546,7 +504,7 @@ def _render_text_box(
     active_text = doc.text if focused else current_text
     if placeholder and not active_text:
         mr, mg, mb, ma = theme['text_muted']
-        ph_col = (mr, mg, mb, int(round(ma * 0.68)))
+        ph_col = (mr, mg, mb, ma * 0.68)
         if multiline:
             ph_y = ui.win_height - (cy + vpad)
             ph_ay = 'top'
@@ -570,14 +528,14 @@ def _render_text_box(
     # Subtle vertical scroll indicator when multiline text overflows
     if multiline:
         txt_lay = bundle['layout']
-        content_h = float(getattr(txt_lay, 'content_height', 0))
-        view_h = float(getattr(txt_lay, 'height', 1))
+        content_h = getattr(txt_lay, 'content_height', 0.0)
+        view_h = getattr(txt_lay, 'height', 1.0)
         if content_h > view_h + 2.0:
             sb_w = 4.0
             track_h = max(8.0, ch - 8.0)
             thumb_h = max(14.0, track_h * (view_h / content_h))
             max_vy = max(1.0, content_h - view_h)
-            ratio = max(0.0, min(1.0, -float(txt_lay.view_y) / max_vy))
+            ratio = max(0.0, min(1.0, -txt_lay.view_y / max_vy))
             thumb_y = cy + 4.0 + ratio * max(0.0, track_h - thumb_h)
             ind_rect = (cx + cw - sb_w - 3.0, thumb_y, sb_w, thumb_h)
             ui.cache.rect(
@@ -784,9 +742,9 @@ def render_prop_number(
     )
 
     if widget == 'slider' and min_val is not None and max_val is not None:
-        span = float(max_val - min_val)
+        span = max_val - min_val
         ratio = 0.0 if span <= 0.0 else (
-            max(0.0, min(1.0, (float(value) - float(min_val)) / span))
+            max(0.0, min(1.0, (value - min_val) / span))
         )
         x, y, w, h = rect
         fill_w = max(0.0, (w - 2.0) * ratio)
@@ -833,20 +791,20 @@ def _compute_drag_value(
     fine = 0.1 if ui.shift_down else 1.0
     if widget == 'slider' and min_val is not None and max_val is not None:
         x, _, w, _ = rect
-        span = float(max_val - min_val)
+        span = max_val - min_val
         if ui.shift_down:
-            raw = float(start_value) + (dx / max(1.0, w)) * span * 0.1
+            raw = start_value + (dx / max(1.0, w)) * span * 0.1
         else:
             ratio = max(0.0, min(1.0, (ui.mouse_x - x) / max(1.0, w)))
-            raw = float(min_val) + ratio * span
+            raw = min_val + ratio * span
     else:
         if step is not None:
-            rate = float(step) * 0.25 * fine
+            rate = step * 0.25 * fine
         elif is_int:
             rate = 0.25 * fine
         else:
             rate = 0.02 * fine
-        raw = float(start_value) + dx * rate
+        raw = start_value + dx * rate
 
     if step is not None and step > 0 and not ui.shift_down:
         raw = round(raw / step) * step
@@ -1006,7 +964,7 @@ def interact_prop_vec(
     seq = prop.get_prop(data, key)
     count = min(4, len(seq))
     _, ctrl_rect = _split_ctrl_rect(rect, label, ui.theme)
-    border = float(ui.theme['border_width'])
+    border = ui.theme['border_width']
     changed = False
     for idx in range(count):
         sub_id = (widget_id, 'vec', idx)
@@ -1047,7 +1005,7 @@ def render_prop_vec(
         )
 
     rad = _default_radii(ui, radii)
-    border = float(ui.theme['border_width'])
+    border = ui.theme['border_width']
     for idx in range(count):
         sub_id = (widget_id, 'vec', idx)
         sub_rect = _joined_sub_rect(ctrl_rect, idx, count, border)
@@ -1121,7 +1079,7 @@ def color_expanded_height(
     wheel_h: float | None = None,
 ) -> float:
     """Compute total height of an inline expanded color wheel picker."""
-    wh = 132.0 if wheel_h is None else max(64.0, float(wheel_h))
+    wh = 132.0 if wheel_h is None else max(64.0, wheel_h)
     hdr_h = 22.0 if label else 0.0
     alpha_h = (row_h + 4.0) if count >= 4 else 0.0
     return hdr_h + wh + 6.0 + row_h + alpha_h
@@ -1137,7 +1095,7 @@ def _color_picker_rects(
 ) -> tuple[Rect | None, Rect, Rect, list[Rect], Rect | None]:
     """Compute sub-rects for wheel, infinite value bar, RGB row, and alpha."""
     x, y, w, _ = rect
-    wh = 132.0 if wheel_h is None else max(64.0, float(wheel_h))
+    wh = 132.0 if wheel_h is None else max(64.0, wheel_h)
     hdr_rect: Rect | None = None
     cy = y
     if label:
@@ -1146,10 +1104,10 @@ def _color_picker_rects(
 
     vbar_w = 18.0
     vbar_gap = 8.0
-    wheel_d = float(round(min(wh, max(64.0, w - vbar_w - vbar_gap))))
+    wheel_d = round(min(wh, max(64.0, w - vbar_w - vbar_gap)))
     group_w = wheel_d + vbar_gap + vbar_w
-    wx = float(round(x + max(0.0, (w - group_w) * 0.5)))
-    wy = float(round(cy + max(0.0, (wh - wheel_d) * 0.5)))
+    wx = round(x + max(0.0, (w - group_w) * 0.5))
+    wy = round(cy + max(0.0, (wh - wheel_d) * 0.5))
     wheel_rect: Rect = (wx, wy, wheel_d, wheel_d)
     vbar_rect: Rect = (wx + wheel_d + vbar_gap, wy, vbar_w, wheel_d)
 
@@ -1180,8 +1138,8 @@ def interact_prop_color(
     seq = prop.get_prop(data, key)
     count = min(4, len(seq))
     theme = ui.theme
-    row_h = float(theme['row_height'])
-    border = float(theme['border_width'])
+    row_h = theme['row_height']
+    border = theme['border_width']
     x, y, w, _ = rect
 
     if not expand:
@@ -1358,8 +1316,8 @@ def render_prop_color(
     theme = ui.theme
     seq = prop.get_prop(data, key)
     count = min(4, len(seq))
-    row_h = float(theme['row_height'])
-    border = float(theme['border_width'])
+    row_h = theme['row_height']
+    border = theme['border_width']
     x, y, w, _ = rect
 
     if not expand:
@@ -1460,7 +1418,7 @@ def render_prop_color(
     vbar_drag = ui.drag_state is not None and ui.drag_state['id'] == vbar_id
     top_v = min(1.0, max(0.0, v))
     bot_v = min(1.0, max(0.0, v - 1.0))
-    vr = min(3.0, float(theme['corner_radius']))
+    vr = min(3.0, theme['corner_radius'])
     ui.cache.v_gradient_rect(
         (widget_id, 'vbar_bg'),
         graphics.to_gl_rect(vbar_rect, ui.win_height),
@@ -1475,7 +1433,7 @@ def render_prop_color(
     tick_step = 10.0
     tick_phase = (-(v * 100.0)) % tick_step
     tick_w = max(4.0, vw - 8.0)
-    tick_x = float(round(vx + (vw - tick_w) * 0.5))
+    tick_x = round(vx + (vw - tick_w) * 0.5)
     t_idx = 0
     ty = vy + 3.0 + tick_phase
     while ty < vy + vh - 3.0:
@@ -1485,7 +1443,7 @@ def render_prop_color(
         ui.cache.rect(
             (widget_id, 'vt', t_idx),
             graphics.to_gl_rect(
-                (tick_x, float(round(ty)), tick_w, 1.0), ui.win_height,
+                (tick_x, round(ty), tick_w, 1.0), ui.win_height,
             ),
             t_col,
             ui.layer(graphics.LAYER_WIDGET_FG),
@@ -1495,7 +1453,7 @@ def render_prop_color(
         ty += tick_step
 
     # --- 3. Compact RGB numeric row + optional Alpha slider ---
-    r = float(theme['corner_radius'])
+    r = theme['corner_radius']
     rad = (r, r, r, r)
     for idx in range(3):
         sub_id = (widget_id, 'col', idx)
@@ -1603,7 +1561,7 @@ def interact_prop_enum(
 
     if expand:
         current = prop.get_prop(data, key)
-        border = float(ui.theme['border_width'])
+        border = ui.theme['border_width']
         count = len(norm)
         for idx, (item_val, _, _) in enumerate(norm):
             btn_rect = _joined_sub_rect(ctrl_rect, idx, count, border)
@@ -1684,7 +1642,7 @@ def _render_enum_radio(
     """Render joined horizontal radio buttons with Blender-style corners."""
     current = prop.get_prop(data, key)
     count = len(items)
-    border = float(ui.theme['border_width'])
+    border = ui.theme['border_width']
     for idx, (item_val, item_lbl, item_ico) in enumerate(items):
         btn_rect = _joined_sub_rect(rect, idx, count, border)
         btn_id = (widget_id, 'radio', idx)
@@ -1758,7 +1716,7 @@ def _render_enum_dropdown(
             break
 
     x, y, w, h = rect
-    t_pad = float(theme['text_padding'])
+    t_pad = theme['text_padding']
     lbl_x = x
     if cur_ico is not None:
         ico_sz = max(10.0, h - 8.0)
@@ -1784,4 +1742,178 @@ def _render_enum_dropdown(
         theme['text_on_accent'] if is_open else theme['text_muted'],
         ui.layer(graphics.LAYER_CONTENT),
         parent=ui.current_clip,
+    )
+
+
+def interact_tabs(
+    ui: Any,
+    widget_id: Any,
+    rect: Rect | None,
+    data: Any,
+    key: str,
+    items: list[tuple[Any, str, Any]],
+) -> Any:
+    """Handle clicks on a horizontal tab bar and return current active tab."""
+    current = prop.get_prop(data, key)
+    if rect is None or not items:
+        return current
+    x, y, w, h = rect
+    count = len(items)
+    border = ui.theme['border_width']
+    step_w = (w + border * (count - 1)) / count
+    for idx, (val, _lbl, _ico) in enumerate(items):
+        tx = x + idx * (step_w - border)
+        tw = (x + w - tx) if idx == count - 1 else step_w
+        tab_id = (widget_id, 'tab', idx)
+        hovered = ui.hit_test((tx, y, tw, h), tab_id)
+        if hovered:
+            ui.hot_id = tab_id
+        if ui.handle_button_click(tab_id, hovered):
+            if current != val:
+                prop.set_prop(data, key, val)
+                current = val
+                ui.mark_modified(widget_id)
+    return current
+
+
+def render_tabs(
+    ui: Any,
+    widget_id: Any,
+    rect: Rect,
+    data: Any,
+    key: str,
+    items: list[tuple[Any, str, Any]],
+) -> None:
+    """Render a Blender-style top-rounded tab bar with active accent strip."""
+    if not items:
+        return
+    theme = ui.theme
+    current = prop.get_prop(data, key)
+    x, y, w, h = rect
+    count = len(items)
+    border = theme['border_width']
+    r = theme['corner_radius']
+    step_w = (w + border * (count - 1)) / count
+    content_layer = ui.layer(graphics.LAYER_CONTENT)
+
+    for idx, (val, lbl, ico) in enumerate(items):
+        tx = x + idx * (step_w - border)
+        tw = (x + w - tx) if idx == count - 1 else step_w
+        tab_rect = (tx, y, tw, h)
+        tab_id = (widget_id, 'tab', idx)
+        ui.store_rect(tab_id, tab_rect)
+        active = val == current
+        hovered = ui.hit_test(tab_rect, tab_id)
+
+        if active:
+            bg = theme['panel_header_hot']
+            fg = theme['text_active']
+        elif hovered:
+            bg = theme['widget_hot']
+            fg = theme['text']
+        else:
+            bg = theme['box_bg']
+            fg = theme['text_muted']
+
+        order = ui.layer(graphics.LAYER_WIDGET + (1 if active else 0))
+        ui.cache.bordered_rect(
+            (tab_id, 'bg'),
+            graphics.to_gl_rect(tab_rect, ui.win_height),
+            bg,
+            theme['border'],
+            border,
+            order,
+            parent=ui.current_clip,
+            radii=(r, r, 0.0, 0.0),
+        )
+        if active:
+            bar_rect = (tx + 1.0, y + h - 2.0, max(1.0, tw - 2.0), 2.0)
+            ui.cache.rect(
+                (tab_id, 'ind'),
+                graphics.to_gl_rect(bar_rect, ui.win_height),
+                theme['accent'],
+                ui.layer(graphics.LAYER_WIDGET_FG),
+                parent=ui.current_clip,
+            )
+        overlays.draw_icon_label(
+            ui, tab_id, tab_rect, lbl, ico, fg, content_layer,
+        )
+
+
+def render_image_widget(
+    ui: Any,
+    widget_id: Any,
+    rect: Rect,
+    source: Any,
+    fit: str = 'contain',
+    border: bool = True,
+    opacity: int = 255,
+    radii: Radii | None = None,
+) -> None:
+    """Render a cached image/texture inside a clipped layout box."""
+    theme = ui.theme
+    rad = _default_radii(ui, radii)
+    x, y, w, h = rect
+
+    if border:
+        ui.cache.bordered_rect(
+            (widget_id, 'img_bg'),
+            graphics.to_gl_rect(rect, ui.win_height),
+            theme['input_bg'],
+            theme['border'],
+            theme['border_width'],
+            ui.layer(graphics.LAYER_WIDGET),
+            parent=ui.current_clip,
+            radii=rad,
+        )
+
+    img = ui.cache.resolve_image(source)
+    if img is None:
+        gl_y = ui.win_height - y - h * 0.5
+        ui.cache.label(
+            (widget_id, 'img_miss'),
+            'No Image',
+            x + w * 0.5,
+            gl_y,
+            theme['text_muted'],
+            theme['font_name'],
+            theme['font_size'],
+            'center',
+            'center',
+            ui.layer(graphics.LAYER_CONTENT),
+            parent=ui.current_clip,
+        )
+        return
+
+    pad = 2.0 if border else 0.0
+    vx, vy = x + pad, y + pad
+    vw, vh = max(1.0, w - 2.0 * pad), max(1.0, h - 2.0 * pad)
+    img_w, img_h = overlays.image_dimensions(img)
+
+    if fit == 'stretch':
+        dw, dh = vw, vh
+    elif fit == 'cover':
+        scale = max(vw / img_w, vh / img_h)
+        dw, dh = img_w * scale, img_h * scale
+    else:
+        scale = min(vw / img_w, vh / img_h)
+        dw, dh = img_w * scale, img_h * scale
+
+    dx = vx + (vw - dw) * 0.5
+    dy = vy + (vh - dh) * 0.5
+    clip_group = ui.cache.get_scissor(
+        (widget_id, 'img_clip'),
+        graphics.to_gl_scissor(
+            (vx, vy, vw, vh), ui.win_height, ui.pixel_ratio,
+        ),
+        order=ui.layer(graphics.LAYER_WIDGET_FG),
+        parent=ui.current_clip,
+    )
+    ui.cache.sprite(
+        (widget_id, 'img_spr'),
+        img,
+        graphics.to_gl_rect((dx, dy, dw, dh), ui.win_height),
+        0,
+        parent=clip_group,
+        opacity=opacity,
     )
