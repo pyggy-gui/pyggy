@@ -17,32 +17,45 @@ import pyggy  # noqa: E402
 SAVE_PATH = Path(tempfile.gettempdir()) / 'pyggy_studio_state.json'
 
 
+_BASE_W = 256
+_BASE_H = 160
+
+
+def _build_base_channels() -> tuple[bytes, bytes, bytes, bytearray]:
+    """Precompute base RGB channel bytes for fast C-level tinting."""
+    n = _BASE_W * _BASE_H
+    ch_r = bytearray(n)
+    ch_g = bytearray(n)
+    ch_b = bytearray(n)
+    out = bytearray(b'\xff' * (n * 4))
+    idx = 0
+    for y in range(_BASE_H):
+        gy = y / (_BASE_H - 1)
+        for x in range(_BASE_W):
+            gx = x / (_BASE_W - 1)
+            chk = 1.0 if ((x // 16) + (y // 16)) % 2 == 0 else 0.78
+            ch_r[idx] = int((0.20 + 0.75 * gx) * chk * 255)
+            ch_g[idx] = int((0.20 + 0.75 * gy) * chk * 255)
+            ch_b[idx] = int((0.35 + 0.55 * (1.0 - gx)) * chk * 255)
+            idx += 1
+    return bytes(ch_r), bytes(ch_g), bytes(ch_b), out
+
+
+_BASE_R, _BASE_G, _BASE_B, _TINT_BUF = _build_base_channels()
+
+
 def make_procedural_image(
-    width: int = 256,
-    height: int = 160,
     tint: list[float] | None = None,
 ) -> pyglet.image.ImageData:
     """Generate a crisp RGBA checkerboard + gradient preview texture."""
     tr, tg, tb = tint[:3] if tint else (0.85, 0.85, 0.85)
-    buf = bytearray(width * height * 4)
-    idx = 0
-    for y in range(height):
-        gy = y / max(1, height - 1)
-        for x in range(width):
-            gx = x / max(1, width - 1)
-            checker = 1.0 if ((x // 16) + (y // 16)) % 2 == 0 else 0.78
-            r_val = (0.20 + 0.75 * gx) * tr * checker * 255
-            g_val = (0.20 + 0.75 * gy) * tg * checker * 255
-            b_val = (0.35 + 0.55 * (1.0 - gx)) * tb * checker * 255
-            r = int(min(255, max(0, r_val)))
-            g = int(min(255, max(0, g_val)))
-            b = int(min(255, max(0, b_val)))
-            buf[idx] = r
-            buf[idx + 1] = g
-            buf[idx + 2] = b
-            buf[idx + 3] = 255
-            idx += 4
-    return pyglet.image.ImageData(width, height, 'RGBA', bytes(buf))
+    lut_r = bytes(min(255, max(0, int(i * tr))) for i in range(256))
+    lut_g = bytes(min(255, max(0, int(i * tg))) for i in range(256))
+    lut_b = bytes(min(255, max(0, int(i * tb))) for i in range(256))
+    _TINT_BUF[0::4] = _BASE_R.translate(lut_r)
+    _TINT_BUF[1::4] = _BASE_G.translate(lut_g)
+    _TINT_BUF[2::4] = _BASE_B.translate(lut_b)
+    return pyglet.image.ImageData(_BASE_W, _BASE_H, 'RGBA', bytes(_TINT_BUF))
 
 
 def make_default_data() -> dict[str, Any]:
