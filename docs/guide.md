@@ -114,19 +114,22 @@ with layout.column(align=True):
 ```python
 col = layout.column(
     spacing=None, align=False, enabled=True,
-    weights=None, resizable=False, height=None,
+    weights=None, resizable=False, collapsible=False, panes_open=None,
+    height=None,
 )
 row = layout.row(
     spacing=None, columns=None, align=False, enabled=True,
-    weights=None, resizable=False,
+    weights=None, resizable=False, collapsible=False, panes_open=None,
 )
 ```
 
-- `column`: Stacks children vertically (natural heights by default).
+- `column`: Stacks children vertically (natural heights by default; trailing fixed-height footers after a `height=None` widget are automatically reserved).
 - `row`: Splits available width equally across children (`columns=N` reserves N equal slots even if fewer items are added).
 - `align=True`: Joins touching items with shared 1 px borders and automatically flattens internal rounded corners while keeping outer corners rounded.
 - `weights=[...]`: Proportional ratios across children (e.g. `weights=[3, 1]` for a wide field + small button, or `weights=[0.18, 0.57, 0.25]` for a 3-pane layout).
 - `resizable=True`: Makes dividers between children draggable with the mouse (works on both `row` and `column`, and can be nested arbitrarily).
+- `collapsible`: Pass `True` (all panes) or a per-pane bool list (e.g. `[True, False, True]`) so dragging a divider past the edge snaps that pane shut; drag back or click the edge handle to restore its previous size.
+- `panes_open`: Optional mutable `list[bool]` synced two-way with collapsible panes (toggle programmatically with shortcuts/buttons without resetting sibling pane widths).
 
 ```python
 # Joined button bar
@@ -140,9 +143,15 @@ r = layout.row(weights=[3, 1])
 r.prop(app_data, 'path', label='')
 r.button('Browse')
 
-# Multi-pane resizable workspace: (Tools | Canvas | Props) over Timeline
+# Multi-pane resizable workspace with auto-collapsing outer sidebars
+panes = [True, True, True]
 root = layout.column(weights=[0.72, 0.28], resizable=True)
-top = root.row(weights=[0.18, 0.57, 0.25], resizable=True)
+top = root.row(
+    weights=[0.18, 0.57, 0.25],
+    resizable=True,
+    collapsible=[True, False, True],
+    panes_open=panes,
+)
 tools = top.frame(scrollable=True)
 cv = top.canvas()
 props = top.frame(scrollable=True)
@@ -151,10 +160,13 @@ timeline = root.frame(scrollable=True)
 
 ### `split`
 
-Two-column shortcut for `row(weights=[factor, 1.0 - factor], resizable=...)`:
+Two-column shortcut for `row(weights=[factor, 1.0 - factor], resizable=..., collapsible=..., panes_open=...)`:
 
 ```python
-sp = layout.split(factor=0.35, spacing=None, align=False, enabled=True, resizable=False)
+sp = layout.split(
+    factor=0.35, spacing=None, align=False, enabled=True,
+    resizable=False, collapsible=False, panes_open=None,
+)
 sp.label('Output', muted=True)
 sp.prop(app_data, 'output_path', label='')
 ```
@@ -290,7 +302,7 @@ changed = layout.prop(
     step=None,
     precision=2,
     items=None,  # for widget='enum'
-    expand=False,  # radio buttons for enum; inline sliders for color
+    expand=False,  # radio buttons for enum; inline wheel + HDR bar for color
     height=None,
     enabled=True,
     placeholder='',  # hint shown when str or text_area is empty
@@ -477,10 +489,12 @@ edit_act = mb.menu('Edit', [('undo', 'Undo'), ('redo', 'Redo')])
 
 ### `tabs`
 
-Horizontal tab strip bound to `data[key]`, returning the current active value:
+Horizontal tab strip bound to `data[key]`, returning the current active value. Tabs size compactly to their content on the left by default (`expand=False`, Qt-style); pass `expand=True` for equal full-width tabs:
 
 ```python
-tab = layout.tabs(app_data, 'active_tab', ['General', 'Render', 'Notes'])
+tab = layout.tabs(
+    app_data, 'active_tab', ['General', 'Render', 'Notes'], expand=False,
+)
 if tab == 'General':
     layout.prop(app_data, 'title')
 elif tab == 'Render':
@@ -554,33 +568,39 @@ Supports 4-arrow keyboard navigation (`Left`/`Right`/`Up`/`Down`/`Home`/`End` + 
 
 Collapsible Outliner bound to nested dicts/objects. Fold state lives in UI state (never mutates your tree data):
 
+- Nodes only need `'label'` - when `'name'` is omitted, `tree_view` uses the node's index path tuple (e.g. `(0, 1)`) so duplicate labels never collide and folding does not shift selection.
+- Add optional `'name'` for a stable string identifier (and optional `'label'` for custom display text).
+- Add optional `'checked': True | False` to render native checkboxes on checkable nodes (folders without `'checked'` show only their fold chevron).
+
 ```python
-app_data['selected_id'] = 'hero'
+# Minimal label-only tree with checkboxes
+app_data['active'] = (0, 0)
 app_data['tree'] = [
     {
-        'id': 'scene',
-        'name': 'Scene',
+        'label': '2026',
         'children': [
-            {'id': 'cam', 'name': 'Camera', 'children': []},
-            {'id': 'hero', 'name': 'Hero Mesh', 'children': []},
+            {'label': 'alps winter', 'checked': True},
+            {'label': 'portraits', 'checked': False},
         ],
-    }
+    },
 ]
 
 layout.tree_view(
     app_data['tree'],
     app_data,
-    'selected_id',
-    height=180,
-    id_key='id',
-    label_key='name',
+    'active',
+    height=180,  # or None to fill remaining height
+    name_key='name',
+    label_key='label',
     children_key='children',
+    icon_key='icon',
+    checked_key='checked',
     default_open=True,
     on_activate=lambda node_id, node: open_node(node),
 )
 ```
 
-Supports `Up`/`Down`/`PageUp`/`PageDown`/`Home`/`End` navigation, `Right` to expand or enter the first child, `Left` to collapse or jump to the parent node, `Enter`/double-click activation (toggles branch if `on_activate` is omitted), and `Ctrl+Click` or empty-space deselection (`None`).
+Supports `Up`/`Down`/`PageUp`/`PageDown`/`Home`/`End` navigation, `Right` to expand or enter the first child, `Left` to collapse or jump to the parent node, `Space` to toggle a node's checkbox, `Enter`/double-click activation (toggles branch if `on_activate` is omitted), and `Ctrl+Click` or empty-space deselection (`None`).
 
 ### `table`
 
@@ -874,4 +894,4 @@ qt_app.exec()
 - **Keep `draw_ui` fast and deterministic**: `draw_ui` runs only on user events (0% idle CPU), and widget IDs are derived from the layout path plus `(id(data), key)`.
 - **Keep `app_data` separate from `ui_state`**: Put persistent domain data in `app_data` and ephemeral flags (drag state, status messages, cached textures) in `ui_state`.
 - **Prefer flat sub-layouts**: `col = p.column(align=True)` keeps code concise and easy to read; use `if p := layout.panel('...'):` when you want to skip computing data for a collapsed panel.
-- **Check the demos**: See [demo_core.py](../demos/demo_core.py), [demo_overlays.py](../demos/demo_overlays.py), [demo_canvas.py](../demos/demo_canvas.py), [demo_studio.py](../demos/demo_studio.py), [demo_dialog.py](../demos/demo_dialog.py), [demo_table.py](../demos/demo_table.py), [demo_multiview.py](../demos/demo_multiview.py), and [demo_pyside6.py](../demos/demo_pyside6.py) for complete runnable examples.
+- **Check the demos**: See [demo_core.py](../demos/demo_core.py), [demo_overlays.py](../demos/demo_overlays.py), [demo_canvas.py](../demos/demo_canvas.py), [demo_studio.py](../demos/demo_studio.py), [demo_dialog.py](../demos/demo_dialog.py), [demo_table.py](../demos/demo_table.py), [demo_color.py](../demos/demo_color.py), [demo_timeline.py](../demos/demo_timeline.py), [demo_grid.py](../demos/demo_grid.py), [demo_grid_pyside6.py](../demos/demo_grid_pyside6.py), [demo_icons.py](../demos/demo_icons.py), [demo_tree_check.py](../demos/demo_tree_check.py), [demo_multiview.py](../demos/demo_multiview.py), and [demo_pyside6.py](../demos/demo_pyside6.py) for complete runnable examples.

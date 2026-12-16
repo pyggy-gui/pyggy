@@ -107,13 +107,13 @@ qt_app.exec()
 
 ### Containers & Layout
 
-- `column(spacing=None, align=False, weights=None, resizable=False, height=None, enabled=True)`
-- `row(spacing=None, columns=None, align=False, weights=None, resizable=False, enabled=True)`
-- `split(factor=0.4, spacing=None, align=False, resizable=False, enabled=True)` (two-column shortcut to `row`)
+- `column(spacing=None, align=False, weights=None, resizable=False, collapsible=False, panes_open=None, height=None, enabled=True)`
+- `row(spacing=None, columns=None, align=False, weights=None, resizable=False, collapsible=False, panes_open=None, enabled=True)`
+- `split(factor=0.4, spacing=None, align=False, resizable=False, collapsible=False, panes_open=None, enabled=True)` (two-column shortcut to `row`)
 - `box(padding=None, enabled=True)` & collapsible `panel(title, default_open=True, enabled=True)`
 - `frame(x, y, width, height, scrollable=False, border=True, enabled=True)` & `scroll_area(...)`
 - `menu_bar(enabled=True)` + `.menu(title, items, enabled=True)` (hover-switching, `'---'` separators)
-- `tabs(data, key, items, enabled=True)`
+- `tabs(data, key, items, expand=False, enabled=True)` (compact Qt-style tabs by default, or full-width with `expand=True`)
 - `separator(height=None, line=True)` & `stretch(weight=1.0)` (flexible vertical or horizontal spacer)
 - **Disabling**: set `col.enabled = False` on any container or pass `enabled=False` to any widget; hover tooltips still trigger on disabled widgets.
 
@@ -133,7 +133,7 @@ qt_app.exec()
 - `list_view(items, data, active_index_key, height=140, icon_key='icon', icon_fn=None, on_activate=None)` (scrollable list with per-item icons, keyboard nav, double-click activation, and deselection)
 - `grid_view(items, data, active_index_key, item_size=(140, 100), spacing=6, mode='grid'|'list', show_label='below'|'hover'|'always'|'none', on_activate=None, height=260)` (virtualized selectable grid or list of images, color swatches, and text cards with arrow-key navigation)
 - `table(columns, rows, data, active_index_key, weights=None, resizable=True, sortable=True, editable=False, height=180)` (data-driven multi-column table with checkboxes, inline text/number editing, enum dropdowns, sliders, buttons, sorting, and arrow-key navigation)
-- `tree_view(nodes, data, active_id_key, height=180, icon_key='icon', on_activate=None)` (collapsible hierarchy on nested dicts with per-node icons, arrow-key expand/collapse navigation, and double-click activation)
+- `tree_view(nodes, data, active_key, height=180, name_key='name', label_key='label', icon_key='icon', checked_key='checked', on_activate=None)` (collapsible hierarchy on nested dicts: `label`-only nodes work out of the box with index paths, optional `name` for stable IDs, optional bool `checked` for native checkboxes + `Space` toggle, per-node icons, arrow-key navigation, and double-click activation)
 - **Icons everywhere**: pass `icon=` to `button(...)`, `icon_key`/`icon_fn` to `list_view`/`tree_view`, or `(value, label, icon)` / `{'value': ..., 'label': ..., 'icon': ...}` items to `tabs`, `enum` (dropdown/radio), `menu_bar.menu`, `context_menu`, and table enum columns.
 - `popup(popup_id, width=240, height=None, centered=False, backdrop=False, dismiss_on_outside=None)` / `open_popup(popup_id)` / `close_popup()`
 - `context_menu(items)` (right-click menu attached to previous widget) & `tooltip(text)` (delayed hover bubble)
@@ -171,6 +171,7 @@ python3 demos/demo_timeline.py  # Interactive 1D frame timeline with zoom, scrub
 python3 demos/demo_grid.py  # Virtualized grid_view: images, colors, text cards, grid/list modes
 python3 demos/demo_grid_pyside6.py  # PySide6 QPixmap grid_view with sliders and double-click preview
 python3 demos/demo_icons.py  # Icons across buttons, list_view, tree_view, tabs, enum, and menus
+python3 demos/demo_tree_check.py  # Minimal label-only checkable tree_view demo
 python3 demos/demo_pyside6.py  # Pure QPainter PySide6 integration (pyggy.qt, zero OpenGL/pyglet)
 
 python3 -m unittest discover -s tests -v
