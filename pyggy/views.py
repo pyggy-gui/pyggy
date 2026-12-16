@@ -352,11 +352,32 @@ def render_list_view(
 # ---------------------------------------------------------------------------
 
 
+def _node_get_opt(node: Any, key: str) -> tuple[bool, Any]:
+    """Return (present, value) for key on a dict or object node."""
+    if isinstance(node, dict):
+        if key in node:
+            return True, node[key]
+        return False, None
+    if hasattr(node, key):
+        return True, getattr(node, key)
+    return False, None
+
+
+def _node_checked(node: Any, checked_key: str | None) -> bool | None:
+    """Return bool checked state if node exposes a bool checked_key."""
+    if not checked_key:
+        return None
+    found, val = _node_get_opt(node, checked_key)
+    if found and isinstance(val, bool):
+        return val
+    return None
+
+
 def _flatten_tree(
     ui: Any,
     tree_id: Any,
     nodes: list[Any] | tuple[Any, ...],
-    id_key: str,
+    name_key: str,
     label_key: str,
     children_key: str,
     default_open: bool,
@@ -364,12 +385,16 @@ def _flatten_tree(
     out: list[tuple[Any, str, int, bool, bool, Any, Any, Any]] | None = None,
     icon_key: str | None = 'icon',
     parent_id: Any = None,
+    path_prefix: tuple[int, ...] = (),
 ) -> list[tuple[Any, str, int, bool, bool, Any, Any, Any]]:
     """Flatten visible tree rows to (id, lbl, d, kids, op, ico, node, pid)."""
     rows = [] if out is None else out
-    for node in nodes:
-        nid = prop.get_prop(node, id_key)
-        lbl = str(prop.get_prop(node, label_key))
+    for idx, node in enumerate(nodes):
+        idx_path = (*path_prefix, idx)
+        has_name, raw_name = _node_get_opt(node, name_key)
+        has_lbl, raw_lbl = _node_get_opt(node, label_key)
+        nid = raw_name if has_name else idx_path
+        lbl = str(raw_lbl if has_lbl else (raw_name if has_name else node))
         kids = (
             node.get(children_key, ())
             if isinstance(node, dict)
@@ -393,9 +418,9 @@ def _flatten_tree(
         rows.append((nid, lbl, depth, has_kids, is_open, ico, node, parent_id))
         if has_kids and is_open:
             _flatten_tree(
-                ui, tree_id, kids, id_key, label_key, children_key,
+                ui, tree_id, kids, name_key, label_key, children_key,
                 default_open, depth + 1, rows, icon_key=icon_key,
-                parent_id=nid,
+                parent_id=nid, path_prefix=idx_path,
             )
     return rows
 
@@ -406,10 +431,11 @@ def interact_tree_view(
     rect: Rect | None,
     nodes: list[Any] | tuple[Any, ...],
     data: Any,
-    active_id_key: str,
-    id_key: str = 'id',
-    label_key: str = 'name',
+    active_key: str,
+    name_key: str = 'name',
+    label_key: str = 'label',
     children_key: str = 'children',
+    checked_key: str | None = 'checked',
     default_open: bool = True,
     on_activate: Callable[[Any, Any], None] | None = None,
 ) -> bool:
@@ -417,7 +443,7 @@ def interact_tree_view(
     if rect is None:
         return False
     rows = _flatten_tree(
-        ui, widget_id, nodes, id_key, label_key, children_key, default_open,
+        ui, widget_id, nodes, name_key, label_key, children_key, default_open,
         icon_key=None,
     )
     count = len(rows)
@@ -434,7 +460,7 @@ def interact_tree_view(
     view_rect = (x + pad, y + pad, item_w, view_h)
     scroll_state = ui.get_scroll(widget_id)
     scroll_y = scroll_state[1]
-    current_id = prop.get_prop(data, active_id_key)
+    current_id = prop.get_prop(data, active_key)
     changed = False
 
     if ui.hit_test(view_rect, widget_id) and ui.mouse_pressed:
@@ -452,16 +478,28 @@ def interact_tree_view(
             nid, _lbl, depth, has_kids, _op, _ico, node, _pid = rows[hit_i]
             iy = y + pad + hit_i * row_h - scroll_y
             chev_rect = (x + pad + depth * 16.0, iy, 20.0, row_h)
+            cb_sz = min(14.0, row_h - 6.0)
+            cb_hit = (
+                x + pad + depth * 16.0 + 18.0, iy, cb_sz + 6.0, row_h,
+            )
+            chk_val = _node_checked(node, checked_key)
             if has_kids and ui.point_in_rect(chev_rect):
                 ui.toggle_tree_open(widget_id, nid, default_open)
+            elif chk_val is not None and ui.point_in_rect(cb_hit):
+                prop.set_prop(node, str(checked_key), not chk_val)
+                if nid != current_id:
+                    prop.set_prop(data, active_key, nid)
+                    current_id = nid
+                ui.mark_modified(widget_id)
+                changed = True
             else:
                 if ui.ctrl_down and nid == current_id:
-                    prop.set_prop(data, active_id_key, None)
+                    prop.set_prop(data, active_key, None)
                     ui.mark_modified(widget_id)
                     current_id = None
                     changed = True
                 elif nid != current_id:
-                    prop.set_prop(data, active_id_key, nid)
+                    prop.set_prop(data, active_key, nid)
                     ui.mark_modified(widget_id)
                     current_id = nid
                     changed = True
@@ -474,7 +512,7 @@ def interact_tree_view(
             if ui.focused_id == widget_id:
                 ui.focused_id = None
             if current_id is not None:
-                prop.set_prop(data, active_id_key, None)
+                prop.set_prop(data, active_key, None)
                 ui.mark_modified(widget_id)
                 current_id = None
                 changed = True
@@ -525,6 +563,17 @@ def interact_tree_view(
             else:
                 nxt_i = 0
         elif (
+            checked_key
+            and cur_i is not None
+            and ui.consume_key(graphics.KEY_SPACE)
+        ):
+            _nid, _l, _d, _hk, _op, _ic, node, _p = rows[cur_i]
+            chk_val = _node_checked(node, checked_key)
+            if chk_val is not None:
+                prop.set_prop(node, checked_key, not chk_val)
+                ui.mark_modified(widget_id)
+                changed = True
+        elif (
             ui.consume_key(graphics.KEY_RETURN)
             or ui.consume_key(graphics.KEY_ENTER)
         ):
@@ -536,7 +585,7 @@ def interact_tree_view(
                     ui.toggle_tree_open(widget_id, nid, default_open)
 
         if nxt_i is not None and nxt_i != cur_i:
-            prop.set_prop(data, active_id_key, rows[nxt_i][0])
+            prop.set_prop(data, active_key, rows[nxt_i][0])
             _rows_ensure_visible(
                 nxt_i, row_h, content_h, view_h, scroll_state,
             )
@@ -552,11 +601,12 @@ def render_tree_view(
     rect: Rect,
     nodes: list[Any] | tuple[Any, ...],
     data: Any,
-    active_id_key: str,
-    id_key: str = 'id',
-    label_key: str = 'name',
+    active_key: str,
+    name_key: str = 'name',
+    label_key: str = 'label',
     children_key: str = 'children',
     icon_key: str | None = 'icon',
+    checked_key: str | None = 'checked',
     default_open: bool = True,
     radii: Radii | None = None,
 ) -> None:
@@ -576,7 +626,7 @@ def render_tree_view(
     )
 
     rows = _flatten_tree(
-        ui, widget_id, nodes, id_key, label_key, children_key, default_open,
+        ui, widget_id, nodes, name_key, label_key, children_key, default_open,
         icon_key=icon_key,
     )
     content_h = len(rows) * row_h
@@ -595,12 +645,12 @@ def render_tree_view(
         (widget_id, 'tv_clip'), clip_rect, ui.layer(graphics.LAYER_WIDGET_FG),
     )
 
-    current_id = prop.get_prop(data, active_id_key)
+    current_id = prop.get_prop(data, active_key)
     in_view = ui.hit_test(clip_rect, widget_id)
     item_r = max(0.0, r - 1.5)
 
     for idx, row in enumerate(rows):
-        nid, lbl, depth, has_kids, is_open, ico = row[:6]
+        nid, lbl, depth, has_kids, is_open, ico, node = row[:7]
         iy = y + pad + idx * row_h - scroll_y
         if iy + row_h < y + pad or iy > y + h - pad:
             continue
@@ -637,6 +687,30 @@ def render_tree_view(
             )
 
         lbl_x = x + pad + indent + 20.0
+        chk_val = _node_checked(node, checked_key)
+        if chk_val is not None:
+            cb_sz = min(14.0, row_h - 6.0)
+            cb_rect = (lbl_x, iy + (row_h - cb_sz) * 0.5, cb_sz, cb_sz)
+            cb_r = min(3.0, r)
+            cb_bg = theme['accent'] if chk_val else theme['input_bg']
+            ui.draw_box(
+                (widget_id, 'tv_cb', idx), cb_rect, cb_bg, theme['border'],
+                1, radii=(cb_r, cb_r, cb_r, cb_r), parent=clip_group,
+            )
+            if chk_val:
+                ui.cache.chevron(
+                    (widget_id, 'tv_ck', idx),
+                    cb_rect[0] + cb_sz * 0.5,
+                    ui.win_height - (cb_rect[1] + cb_sz * 0.5),
+                    cb_sz * 0.56,
+                    'check',
+                    theme['text_on_accent'],
+                    2,
+                    thickness=1.05,
+                    parent=clip_group,
+                )
+            lbl_x += cb_sz + 6.0
+
         if ico is not None:
             ico_sz = max(10.0, row_h - 8.0)
             ico_rect = (lbl_x, iy + (row_h - ico_sz) * 0.5, ico_sz, ico_sz)

@@ -1478,12 +1478,13 @@ class Layout:
         self,
         nodes: list[Any] | tuple[Any, ...],
         data: Any,
-        active_id_key: str,
+        active_key: str,
         height: float | None = 180.0,
-        id_key: str = 'id',
-        label_key: str = 'name',
+        name_key: str = 'name',
+        label_key: str = 'label',
         children_key: str = 'children',
         icon_key: str | None = 'icon',
+        checked_key: str | None = 'checked',
         default_open: bool = True,
         on_activate: Callable[[Any, Any], None] | None = None,
         enabled: bool = True,
@@ -1492,7 +1493,7 @@ class Layout:
         target = self._target()
         if target._suppressed:
             return False
-        wid = self._next_id(target, 'tree', id(data), active_id_key)
+        wid = self._next_id(target, 'tree', id(data), active_key)
         is_en = self._is_enabled(target, enabled)
         changed = self._interact(
             target,
@@ -1503,10 +1504,11 @@ class Layout:
                 self.ui.rects.get(wid),
                 nodes,
                 data,
-                active_id_key,
-                id_key=id_key,
+                active_key,
+                name_key=name_key,
                 label_key=label_key,
                 children_key=children_key,
+                checked_key=checked_key,
                 default_open=default_open,
                 on_activate=on_activate,
             ),
@@ -1521,11 +1523,12 @@ class Layout:
                 rect,
                 nodes,
                 data,
-                active_id_key,
-                id_key=id_key,
+                active_key,
+                name_key=name_key,
                 label_key=label_key,
                 children_key=children_key,
                 icon_key=icon_key,
+                checked_key=checked_key,
                 default_open=default_open,
                 radii=rad,
             ),

@@ -70,38 +70,38 @@ def make_default_data() -> dict[str, Any]:
         'next_id': 10,
         'tree': [
             {
-                'id': 'scene',
-                'name': 'scene collection',
+                'name': 'scene',
+                'label': 'scene collection',
                 'visible': True,
                 'locked': True,
                 'pos': [0.0, 0.0, 0.0],
                 'children': [
                     {
-                        'id': 'cam',
-                        'name': 'main camera',
+                        'name': 'cam',
+                        'label': 'main camera',
                         'visible': True,
                         'locked': False,
                         'pos': [0.0, -6.0, 2.5],
                         'children': [],
                     },
                     {
-                        'id': 'lights',
-                        'name': 'lighting',
+                        'name': 'lights',
+                        'label': 'lighting',
                         'visible': True,
                         'locked': False,
                         'pos': [0.0, 0.0, 0.0],
                         'children': [
                             {
-                                'id': 'key',
-                                'name': 'key light',
+                                'name': 'key',
+                                'label': 'key light',
                                 'visible': True,
                                 'locked': False,
                                 'pos': [4.0, -2.0, 5.0],
                                 'children': [],
                             },
                             {
-                                'id': 'rim',
-                                'name': 'rim light',
+                                'name': 'rim',
+                                'label': 'rim light',
                                 'visible': True,
                                 'locked': False,
                                 'pos': [-3.5, 4.0, 3.0],
@@ -110,31 +110,30 @@ def make_default_data() -> dict[str, Any]:
                         ],
                     },
                     {
-                        'id': 'assets',
                         'name': 'assets',
                         'visible': True,
                         'locked': False,
                         'pos': [0.0, 0.0, 0.0],
                         'children': [
                             {
-                                'id': 'hero',
-                                'name': 'hero mesh',
+                                'name': 'hero',
+                                'label': 'hero mesh',
                                 'visible': True,
                                 'locked': False,
                                 'pos': [0.0, 0.0, 1.0],
                                 'children': [],
                             },
                             {
-                                'id': 'floor',
-                                'name': 'floor plane',
+                                'name': 'floor',
+                                'label': 'floor plane',
                                 'visible': True,
                                 'locked': True,
                                 'pos': [0.0, 0.0, 0.0],
                                 'children': [],
                             },
                             {
-                                'id': 'card',
-                                'name': 'texture card',
+                                'name': 'card',
+                                'label': 'texture card',
                                 'visible': True,
                                 'locked': False,
                                 'pos': [2.0, 1.5, 0.5],
@@ -149,12 +148,12 @@ def make_default_data() -> dict[str, Any]:
 
 
 def _find_node(
-    nodes: list[dict[str, Any]], target_id: str,
+    nodes: list[dict[str, Any]], target_name: str,
 ) -> dict[str, Any] | None:
     for node in nodes:
-        if node['id'] == target_id:
+        if node['name'] == target_name:
             return node
-        found = _find_node(node.get('children', []), target_id)
+        found = _find_node(node.get('children', []), target_name)
         if found is not None:
             return found
     return None
@@ -187,15 +186,17 @@ def main() -> None:
         nid = f"item_{app_data['next_id']}"
         app_data['next_id'] += 1
         parent.setdefault('children', []).append({
-            'id': nid,
-            'name': f"new item {app_data['next_id'] - 1}",
+            'name': nid,
+            'label': f"new item {app_data['next_id'] - 1}",
             'visible': True,
             'locked': False,
             'pos': [0.0, 0.0, 0.0],
             'children': [],
         })
         app_data['selected_id'] = nid
-        ui_state['status'] = f"added {nid} under {parent['name']}."
+        ui_state['status'] = (
+            f"added {nid} under {parent.get('label', parent['name'])}."
+        )
 
     def draw_ui(layout: pyggy.Layout) -> None:
         # Top edge-to-edge menu bar
@@ -289,9 +290,10 @@ def main() -> None:
                             sel, 'locked', label='lock item',
                             widget='checkbox',
                         )
+                        sel.setdefault('label', sel['name'])
                         fields = p.column()
                         fields.enabled = not sel['locked']
-                        fields.prop(sel, 'name')
+                        fields.prop(sel, 'label', label='name')
                         fields.prop(sel, 'pos', label='position', step=0.1)
                         fields.prop(sel, 'visible', widget='checkbox')
                         can_reset = (

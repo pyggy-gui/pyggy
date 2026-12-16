@@ -183,20 +183,19 @@ def build_demo() -> tuple[dict[str, Any], Any]:
     ]
     tree_nodes = [
         {
-            'id': 'seq010',
             'name': 'seq010',
             'icon': ico['folder'],
             'children': [
-                {'id': 'sh010', 'name': 'sh010_comp', 'icon': ico['file']},
-                {'id': 'sh020', 'name': 'sh020_play', 'icon': ico['play']},
+                {'name': 'sh010', 'label': 'sh010_comp', 'icon': ico['file']},
+                {'name': 'sh020', 'label': 'sh020_play', 'icon': ico['play']},
             ],
         },
         {
-            'id': 'shared',
-            'name': 'shared_assets',
+            'name': 'shared',
+            'label': 'shared_assets',
             'icon': ico['folder'],
             'children': [
-                {'id': 'logo', 'name': 'pyggy_icon', 'icon': ico['logo']},
+                {'name': 'logo', 'label': 'pyggy_icon', 'icon': ico['logo']},
             ],
         },
     ]

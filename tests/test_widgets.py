@@ -104,11 +104,11 @@ class TestNavigationAndWidgets(unittest.TestCase):
             'selected': 'root',
             'tree': [
                 {
-                    'id': 'root',
-                    'name': 'Root',
+                    'name': 'root',
+                    'label': 'Root',
                     'children': [
-                        {'id': 'c1', 'name': 'Child 1', 'children': []},
-                        {'id': 'c2', 'name': 'Child 2', 'children': []},
+                        {'name': 'c1', 'label': 'Child 1', 'children': []},
+                        {'name': 'c2', 'label': 'Child 2', 'children': []},
                     ],
                 },
             ],
@@ -1122,11 +1122,11 @@ class TestNavigationAndWidgets(unittest.TestCase):
             ],
             'tree': [
                 {
-                    'id': 'root',
-                    'name': 'sequence',
+                    'name': 'root',
+                    'label': 'sequence',
                     'icon': ico_a,
                     'children': [
-                        {'id': 'leaf', 'name': 'shot_010', 'icon': ico_b},
+                        {'name': 'leaf', 'label': 'shot_010', 'icon': ico_b},
                     ],
                 },
             ],
@@ -1242,14 +1242,14 @@ class TestNavigationAndWidgets(unittest.TestCase):
         items = [f'item_{i}' for i in range(12)]
         tree = [
             {
-                'id': 'grp1',
-                'name': 'group 1',
+                'name': 'grp1',
+                'label': 'group 1',
                 'children': [
-                    {'id': 'a', 'name': 'alpha'},
-                    {'id': 'b', 'name': 'beta'},
+                    {'name': 'a', 'label': 'alpha'},
+                    {'name': 'b', 'label': 'beta'},
                 ],
             },
-            {'id': 'grp2', 'name': 'group 2', 'children': []},
+            {'name': 'grp2', 'label': 'group 2', 'children': []},
         ]
         data: dict[str, Any] = {'list_idx': 0, 'tree_id': 'grp1'}
 
@@ -1341,6 +1341,42 @@ class TestNavigationAndWidgets(unittest.TestCase):
         # Click empty area below last row deselects tree_view
         click_at(ctx, draw_ui, tx + 32.0, ty + row_h * 5.0)
         self.assertIsNone(data['tree_id'])
+
+    def test_tree_view_checkboxes_and_space_toggle(self) -> None:
+        from pyggy import common
+
+        ctx, _ = make_headless_ui(320.0, 220.0)
+        nodes = [
+            {
+                'label': '2026',
+                'children': [
+                    {'label': 'best', 'checked': True},
+                    {'label': 'best', 'checked': False},
+                ],
+            },
+        ]
+        data: dict[str, Any] = {'active': (0, 0)}
+
+        def draw_ui(layout: Any) -> None:
+            layout.tree_view(nodes, data, 'active', height=160.0)
+
+        ctx.build(draw_ui)
+        tv_key = next(
+            k for k in ctx.rects if isinstance(k, tuple) and 'tree' in k
+        )
+        tx, ty, _tw, _th = ctx.rects[tv_key]
+        row_h = ctx.theme['row_height']
+
+        # Click checkbox of row 2 (second 'best', depth=1 -> distinct (0, 1))
+        click_at(ctx, draw_ui, tx + 44.0, ty + 2.0 + row_h * 2.5)
+        self.assertTrue(nodes[0]['children'][1]['checked'])
+        self.assertEqual(data['active'], (0, 1))
+
+        # Press Space toggles only (0, 1) back off; (0, 0) stays checked
+        ctx.on_key_press(common.KEY_SPACE, 0)
+        ctx.build(draw_ui)
+        self.assertFalse(nodes[0]['children'][1]['checked'])
+        self.assertTrue(nodes[0]['children'][0]['checked'])
 
 
 if __name__ == '__main__':
