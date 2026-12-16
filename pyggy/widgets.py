@@ -1627,6 +1627,59 @@ def _render_enum_dropdown(
     )
 
 
+def _tab_rects(
+    ui: Any,
+    rect: Rect,
+    items: list[tuple[Any, str, Any]],
+    expand: bool,
+) -> list[Rect]:
+    """Compute per-tab Top-Left rects (compact Qt-style or full-width)."""
+    x, y, w, h = rect
+    count = len(items)
+    if count == 0:
+        return []
+    border = ui.theme['border_width']
+    if expand:
+        step_w = (w + border * (count - 1)) / count
+        return [
+            (
+                x + idx * (step_w - border),
+                y,
+                (x + w - (x + idx * (step_w - border)))
+                if idx == count - 1
+                else step_w,
+                h,
+            )
+            for idx in range(count)
+        ]
+
+    widths: list[float] = []
+    for _val, lbl, ico in items:
+        tw = ui.text_width(lbl) if lbl else 0.0
+        ico_w = (
+            max(10.0, h - 8.0) + (6.0 if lbl else 0.0)
+            if ico is not None
+            else 0.0
+        )
+        min_w = 48.0 if lbl else (h + 8.0)
+        widths.append(max(min_w, tw + ico_w + 26.0))
+
+    total_w = sum(widths) - border * max(0, count - 1)
+    if total_w > w and sum(widths) > 0.0:
+        avail = max(1.0, w + border * max(0, count - 1))
+        scale = avail / sum(widths)
+        widths = [max(24.0, tw * scale) for tw in widths]
+
+    rects: list[Rect] = []
+    cx = x
+    for idx, tw in enumerate(widths):
+        if idx == count - 1 and cx + tw > x + w:
+            tw = max(16.0, x + w - cx)
+        rects.append((cx, y, tw, h))
+        cx += tw - border
+    return rects
+
+
 def interact_tabs(
     ui: Any,
     widget_id: Any,
@@ -1634,20 +1687,17 @@ def interact_tabs(
     data: Any,
     key: str,
     items: list[tuple[Any, str, Any]],
+    expand: bool = False,
 ) -> Any:
     """Handle clicks on a horizontal tab bar and return current active tab."""
     current = prop.get_prop(data, key)
     if rect is None or not items:
         return current
-    x, y, w, h = rect
-    count = len(items)
-    border = ui.theme['border_width']
-    step_w = (w + border * (count - 1)) / count
-    for idx, (val, _lbl, _ico) in enumerate(items):
-        tx = x + idx * (step_w - border)
-        tw = (x + w - tx) if idx == count - 1 else step_w
+    for idx, ((val, _lbl, _ico), tab_rect) in enumerate(
+        zip(items, _tab_rects(ui, rect, items, expand)),
+    ):
         tab_id = (widget_id, 'tab', idx)
-        hovered = ui.hit_test((tx, y, tw, h), tab_id)
+        hovered = ui.hit_test(tab_rect, tab_id)
         if hovered:
             ui.hot_id = tab_id
         if ui.handle_button_click(tab_id, hovered):
@@ -1665,23 +1715,28 @@ def render_tabs(
     data: Any,
     key: str,
     items: list[tuple[Any, str, Any]],
+    expand: bool = False,
 ) -> None:
-    """Render a Blender-style top-rounded tab bar with active accent strip."""
+    """Render a compact Qt/Blender-style top-rounded tab bar."""
     if not items:
         return
     theme = ui.theme
     current = prop.get_prop(data, key)
     x, y, w, h = rect
-    count = len(items)
     border = theme['border_width']
     r = theme['corner_radius']
-    step_w = (w + border * (count - 1)) / count
     content_layer = ui.layer(graphics.LAYER_CONTENT)
+    rects = _tab_rects(ui, rect, items, expand)
 
-    for idx, (val, lbl, ico) in enumerate(items):
-        tx = x + idx * (step_w - border)
-        tw = (x + w - tx) if idx == count - 1 else step_w
-        tab_rect = (tx, y, tw, h)
+    if not expand:
+        base_rect = (x, y + h - border, w, border)
+        ui.draw_rect(
+            (widget_id, 'base'), base_rect, theme['border'],
+            ui.layer(graphics.LAYER_WIDGET),
+        )
+
+    for idx, ((val, lbl, ico), tab_rect) in enumerate(zip(items, rects)):
+        tx, _ty, tw, _th = tab_rect
         tab_id = (widget_id, 'tab', idx)
         ui.store_rect(tab_id, tab_rect)
         active = val == current

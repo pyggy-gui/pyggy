@@ -415,6 +415,22 @@ def _measure_height(node: dict[str, Any], w: float, ui: Any) -> float:
     return 0.0
 
 
+def _has_fill_height(node: dict[str, Any]) -> bool:
+    """Return True if node (or a flow descendant) stretches vertically."""
+    kind = node['kind']
+    if kind in ('leaf', 'frame', 'canvas'):
+        return not node.get('absolute') and node.get('height') is None
+    if kind == 'column':
+        if node.get('height') is not None:
+            return False
+        if node.get('weights') is not None or node.get('resizable'):
+            return True
+        return any(_has_fill_height(c) for c in node.get('children', ()))
+    if kind == 'row':
+        return any(_has_fill_height(c) for c in node.get('children', ()))
+    return False
+
+
 def _solve_children_column(
     children: list[dict[str, Any]],
     x: float,
@@ -438,9 +454,24 @@ def _solve_children_column(
         bottom = (y + avail_h) if avail_h is not None else None
         for idx, child in enumerate(flow):
             mask = _child_mask(corner_mask, align, False, idx, total)
-            child_avail = (
-                max(40.0, bottom - cy) if bottom is not None else None
-            )
+            after = flow[idx + 1:]
+            if after and _has_fill_height(child) and not any(
+                _has_fill_height(c) for c in after
+            ):
+                reserve = (
+                    sum(_measure_height(c, w, ui) for c in after)
+                    + gap * len(after)
+                )
+                base_avail = (
+                    (bottom - cy)
+                    if bottom is not None
+                    else _fill_height(cy, ui)
+                )
+                child_avail: float | None = max(40.0, base_avail - reserve)
+            else:
+                child_avail = (
+                    max(40.0, bottom - cy) if bottom is not None else None
+                )
             ch = solve_node(
                 child, x, cy, w, mask, box_depth, ui, avail_h=child_avail,
             )
@@ -1440,6 +1471,7 @@ class Layout:
         key: str,
         items: list[Any] | tuple[Any, ...],
         height: float | None = None,
+        expand: bool = False,
         enabled: bool = True,
     ) -> Any:
         """Display a horizontal tab bar bound to data[key] and return value."""
@@ -1459,6 +1491,7 @@ class Layout:
                 target,
                 lambda: widgets.interact_tabs(
                     self.ui, wid, self.ui.rects.get(wid), data, key, norm,
+                    expand=expand,
                 ),
             )
         else:
@@ -1468,7 +1501,7 @@ class Layout:
             wid,
             h,
             lambda rect, _rad: widgets.render_tabs(
-                self.ui, wid, rect, data, key, norm,
+                self.ui, wid, rect, data, key, norm, expand=expand,
             ),
             enabled=is_en,
         )

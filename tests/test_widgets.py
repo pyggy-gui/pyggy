@@ -93,8 +93,14 @@ class TestNavigationAndWidgets(unittest.TestCase):
         ctx.build(draw_ui)
         self.assertEqual(active_seen[-1], 'General')
 
-        # Click third tab ("Export"): right third of [8..392], y_tl=20
-        click_at(ctx, draw_ui, 340.0, 20.0)
+        # Compact tabs do not stretch across the whole 400px width
+        tab2_id = next(
+            k for k in ctx.rects
+            if isinstance(k, tuple) and len(k) == 3 and k[1:] == ('tab', 2)
+        )
+        t2x, t2y, t2w, t2h = ctx.rects[tab2_id]
+        self.assertLess(t2x + t2w, 360.0)
+        click_at(ctx, draw_ui, t2x + t2w * 0.5, t2y + t2h * 0.5)
         self.assertEqual(data['tab'], 'Export')
         self.assertEqual(active_seen[-1], 'Export')
 
@@ -1377,6 +1383,23 @@ class TestNavigationAndWidgets(unittest.TestCase):
         ctx.build(draw_ui)
         self.assertFalse(nodes[0]['children'][1]['checked'])
         self.assertTrue(nodes[0]['children'][0]['checked'])
+
+    def test_trailing_footer_reserved_under_fill_height(self) -> None:
+        ctx, _ = make_headless_ui(400.0, 300.0)
+        data = {'active': 0}
+
+        def draw_ui(layout: Any) -> None:
+            layout.list_view(['a', 'b'], data, 'active', height=None)
+            layout.button('footer')
+
+        ctx.build(draw_ui)
+        btn_id = next(
+            k for k in ctx.rects if isinstance(k, tuple) and 'btn' in k
+        )
+        _bx, by, _bw, bh = ctx.rects[btn_id]
+        # Footer stays cleanly inside the 300px window above bottom padding
+        self.assertLessEqual(by + bh, 300.0)
+        self.assertGreater(by, 240.0)
 
 
 if __name__ == '__main__':
