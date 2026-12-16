@@ -89,9 +89,8 @@ def draw_icon_label(
     order: int,
 ) -> None:
     """Render a centered label, centered icon, or icon+label pair in rect."""
-    theme = ui.theme
     x, y, w, h = rect
-    gl_y = ui.win_height - y - h * 0.5
+    cy = y + h * 0.5
     drew_ico = False
 
     if icon is not None:
@@ -118,33 +117,15 @@ def draw_icon_label(
                 order, parent=ui.current_clip,
             )
             if drew_ico:
-                ui.cache.label(
-                    (widget_id, 'lbl'),
-                    text,
-                    start_x + ico_sz + gap,
-                    gl_y,
-                    fg,
-                    theme['font_name'],
-                    theme['font_size'],
-                    'left',
-                    'center',
-                    order,
-                    parent=ui.current_clip,
+                ui.draw_text(
+                    (widget_id, 'lbl'), text, start_x + ico_sz + gap, cy,
+                    fg, order,
                 )
 
     if text and not drew_ico:
-        ui.cache.label(
-            (widget_id, 'lbl'),
-            text,
-            x + w * 0.5,
-            gl_y,
-            fg,
-            theme['font_name'],
-            theme['font_size'],
-            'center',
-            'center',
-            order,
-            parent=ui.current_clip,
+        ui.draw_text(
+            (widget_id, 'lbl'), text, x + w * 0.5, cy,
+            fg, order, align='center',
         )
 
 
@@ -213,33 +194,20 @@ def render_menu_bar_item(
     if is_open or hovered:
         bg = theme['accent'] if is_open else theme['widget_hot']
         fg = theme['text_on_accent'] if is_open else theme['text']
-        ui.cache.rect(
+        ui.draw_rect(
             (item_id, 'mb_bg'),
-            graphics.to_gl_rect(
-                (rect[0] + 1.0, rect[1] + 2.0, rect[2] - 2.0, rect[3] - 4.0),
-                ui.win_height,
-            ),
+            (rect[0] + 1.0, rect[1] + 2.0, rect[2] - 2.0, rect[3] - 4.0),
             bg,
             ui.layer(graphics.LAYER_WIDGET_FG),
-            parent=ui.current_clip,
             radii=(r, r, r, r),
         )
     else:
         fg = theme['text']
 
-    gl_y = ui.win_height - rect[1] - rect[3] * 0.5
-    ui.cache.label(
-        (item_id, 'mb_lbl'),
-        title,
-        rect[0] + rect[2] * 0.5,
-        gl_y,
-        fg,
-        theme['font_name'],
-        theme['font_size'],
-        'center',
-        'center',
-        ui.layer(graphics.LAYER_CONTENT),
-        parent=ui.current_clip,
+    ui.draw_text(
+        (item_id, 'mb_lbl'), title,
+        rect[0] + rect[2] * 0.5, rect[1] + rect[3] * 0.5,
+        fg, ui.layer(graphics.LAYER_CONTENT), align='center',
     )
 
 
@@ -317,15 +285,10 @@ def draw_menu_overlay(ui: Any) -> None:
 
     mid = menu['id']
     r = theme['corner_radius']
-    ui.cache.bordered_rect(
-        (mid, 'ov_bg'),
-        graphics.to_gl_rect(menu_rect, ui.win_height),
-        theme['overlay_bg'],
-        theme['overlay_border'],
-        theme['border_width'],
-        graphics.LAYER_OVERLAY_BG,
-        parent=None,
-        radii=(r, r, r, r),
+    ui.draw_box(
+        (mid, 'ov_bg'), menu_rect, theme['overlay_bg'],
+        theme['overlay_border'], graphics.LAYER_OVERLAY_BG,
+        radii=(r, r, r, r), parent=None,
     )
 
     current = (
@@ -390,12 +353,9 @@ def draw_menu_overlay(ui: Any) -> None:
                 menu_x + 6.0, cy + _SEP_HEIGHT * 0.5,
                 max(1.0, menu_w - 12.0), 1.0,
             )
-            ui.cache.rect(
-                (mid, 'ov_sep', idx),
-                graphics.to_gl_rect(line_rect, ui.win_height),
-                theme['separator'],
-                graphics.LAYER_OVERLAY_WIDGET,
-                parent=None,
+            ui.draw_rect(
+                (mid, 'ov_sep', idx), line_rect, theme['separator'],
+                graphics.LAYER_OVERLAY_WIDGET, parent=None,
             )
             cy += _SEP_HEIGHT
             continue
@@ -411,13 +371,10 @@ def draw_menu_overlay(ui: Any) -> None:
 
         if highlighted or selected:
             col = theme['overlay_hot'] if highlighted else theme['widget_bg']
-            ui.cache.rect(
-                (mid, 'ov_item', idx),
-                graphics.to_gl_rect(item_rect, ui.win_height),
-                col,
+            ui.draw_rect(
+                (mid, 'ov_item', idx), item_rect, col,
                 graphics.LAYER_OVERLAY_WIDGET,
-                parent=None,
-                radii=(item_r, item_r, item_r, item_r),
+                radii=(item_r, item_r, item_r, item_r), parent=None,
             )
 
         if highlighted:
@@ -439,19 +396,10 @@ def draw_menu_overlay(ui: Any) -> None:
                 graphics.LAYER_OVERLAY_CONTENT, parent=None,
             )
 
-        gl_y = ui.win_height - item_rect[1] - row_h * 0.5
-        ui.cache.label(
-            (mid, 'ov_lbl', idx),
-            item_lbl,
-            menu_x + 2.0 + t_pad + ico_pad,
-            gl_y,
-            lbl_col,
-            theme['font_name'],
-            theme['font_size'],
-            'left',
-            'center',
-            graphics.LAYER_OVERLAY_CONTENT,
-            parent=None,
+        ui.draw_text(
+            (mid, 'ov_lbl', idx), item_lbl,
+            menu_x + 2.0 + t_pad + ico_pad, item_rect[1] + row_h * 0.5,
+            lbl_col, graphics.LAYER_OVERLAY_CONTENT, parent=None,
         )
 
         if hovered and ui.mouse_pressed:
@@ -486,27 +434,13 @@ def draw_tooltip_overlay(ui: Any) -> None:
 
     tip_rect = (tx, ty, est_w, est_h)
     r = theme['corner_radius']
-    ui.cache.bordered_rect(
-        ('tooltip', 'bg'),
-        graphics.to_gl_rect(tip_rect, ui.win_height),
-        theme['tooltip_bg'],
-        theme['tooltip_border'],
-        theme['border_width'],
-        graphics.LAYER_TOOLTIP_BG,
-        parent=None,
-        radii=(r, r, r, r),
+    ui.draw_box(
+        ('tooltip', 'bg'), tip_rect, theme['tooltip_bg'],
+        theme['tooltip_border'], graphics.LAYER_TOOLTIP_BG,
+        radii=(r, r, r, r), parent=None,
     )
-    gl_y = ui.win_height - ty - est_h * 0.5
-    ui.cache.label(
-        ('tooltip', 'lbl'),
-        text,
-        tx + pad_x,
-        gl_y,
-        theme['text'],
-        theme['font_name'],
-        font_size,
-        'left',
-        'center',
-        graphics.LAYER_TOOLTIP_CONTENT,
-        parent=None,
+    ui.draw_text(
+        ('tooltip', 'lbl'), text, tx + pad_x, ty + est_h * 0.5,
+        theme['text'], graphics.LAYER_TOOLTIP_CONTENT,
+        size=font_size, parent=None,
     )

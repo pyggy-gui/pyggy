@@ -10,6 +10,7 @@ from typing import Any
 from pyggy import common, layout as layout_mod, theme as theme_mod, widgets
 
 Rect = tuple[float, float, float, float]
+_UNSET = object()
 DrawFunc = Callable[[layout_mod.Layout], None]
 
 _CLIPBOARD_FALLBACK: list[str] = ['']
@@ -219,6 +220,80 @@ class UiContext:
     def layer(self, base_order: int) -> int:
         """Return layer order adjusted for active overlay popups."""
         return base_order + self.layer_offset
+
+    def draw_rect(
+        self,
+        key: Any,
+        rect: Rect,
+        color: common.Color,
+        order: int,
+        radii: common.Radii = (0.0, 0.0, 0.0, 0.0),
+        parent: Any = _UNSET,
+    ) -> Any:
+        """Draw a filled rectangle using Top-Left screen coordinates."""
+        par = self.current_clip if parent is _UNSET else parent
+        return self.cache.rect(
+            key, common.to_gl_rect(rect, self.win_height), color, order,
+            parent=par, radii=radii,
+        )
+
+    def draw_box(
+        self,
+        key: Any,
+        rect: Rect,
+        bg: common.Color,
+        border_color: common.Color,
+        order: int,
+        border: float | None = None,
+        radii: common.Radii = (0.0, 0.0, 0.0, 0.0),
+        parent: Any = _UNSET,
+    ) -> Any:
+        """Draw a bordered rectangle using Top-Left screen coordinates."""
+        par = self.current_clip if parent is _UNSET else parent
+        bw = self.theme['border_width'] if border is None else border
+        return self.cache.bordered_rect(
+            key, common.to_gl_rect(rect, self.win_height), bg, border_color,
+            bw, order, parent=par, radii=radii,
+        )
+
+    def draw_text(
+        self,
+        key: Any,
+        content: str,
+        x: float,
+        y: float,
+        color: common.Color,
+        order: int,
+        align: str = 'left',
+        anchor_y: str = 'center',
+        size: float | None = None,
+        parent: Any = _UNSET,
+    ) -> Any:
+        """Draw themed text at Top-Left coordinates (x, y)."""
+        par = self.current_clip if parent is _UNSET else parent
+        theme = self.theme
+        return self.cache.label(
+            key, content, x, self.win_height - y, color,
+            theme['font_name'],
+            theme['font_size'] if size is None else size,
+            align, anchor_y, order, parent=par,
+        )
+
+    def scissor(
+        self,
+        key: Any,
+        rect: Rect,
+        order: int,
+        parent: Any = _UNSET,
+    ) -> Any:
+        """Create or update a cached clip region from a Top-Left rect."""
+        par = self.current_clip if parent is _UNSET else parent
+        return self.cache.get_scissor(
+            key,
+            common.to_gl_scissor(rect, self.win_height, self.pixel_ratio),
+            order=order,
+            parent=par,
+        )
 
     def set_cursor(self, name: str) -> None:
         """Request a contextual pointer cursor for the current frame."""

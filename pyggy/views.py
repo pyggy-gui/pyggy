@@ -92,26 +92,18 @@ def handle_scrollbar_v(
         thumb_rect = (tx, thumb_y, sb_w, thumb_h)
 
     r = sb_w * 0.5
-    ui.cache.rect(
-        (scroll_id, 'sb_track'),
-        graphics.to_gl_rect(track_rect, ui.win_height),
-        theme['scrollbar_track'],
-        ui.layer(graphics.LAYER_CONTENT + 2),
-        parent=ui.current_clip,
-        radii=(r, r, r, r),
+    ui.draw_rect(
+        (scroll_id, 'sb_track'), track_rect, theme['scrollbar_track'],
+        ui.layer(graphics.LAYER_CONTENT + 2), radii=(r, r, r, r),
     )
     thumb_col = (
         theme['scrollbar_thumb_hot']
         if (hovered_thumb or dragging)
         else theme['scrollbar_thumb']
     )
-    ui.cache.rect(
-        (scroll_id, 'sb_thumb'),
-        graphics.to_gl_rect(thumb_rect, ui.win_height),
-        thumb_col,
-        ui.layer(graphics.LAYER_CONTENT + 3),
-        parent=ui.current_clip,
-        radii=(r, r, r, r),
+    ui.draw_rect(
+        (scroll_id, 'sb_thumb'), thumb_rect, thumb_col,
+        ui.layer(graphics.LAYER_CONTENT + 3), radii=(r, r, r, r),
     )
 
 
@@ -274,15 +266,10 @@ def render_list_view(
     row_h = theme['row_height']
     focused = ui.focused_id == widget_id
 
-    ui.cache.bordered_rect(
-        (widget_id, 'lv_bg'),
-        graphics.to_gl_rect(rect, ui.win_height),
-        theme['frame_bg'],
+    ui.draw_box(
+        (widget_id, 'lv_bg'), rect, theme['frame_bg'],
         theme['focus_border'] if focused else theme['border'],
-        theme['border_width'],
-        ui.layer(graphics.LAYER_WIDGET),
-        parent=ui.current_clip,
-        radii=rad,
+        ui.layer(graphics.LAYER_WIDGET), radii=rad,
     )
 
     content_h = len(items) * row_h
@@ -297,11 +284,8 @@ def render_list_view(
     scroll_y = scroll_state[1]
 
     clip_rect = (x + pad, y + pad, item_w, view_h)
-    clip_group = ui.cache.get_scissor(
-        (widget_id, 'lv_clip'),
-        graphics.to_gl_scissor(clip_rect, ui.win_height, ui.pixel_ratio),
-        order=ui.layer(graphics.LAYER_WIDGET_FG),
-        parent=ui.current_clip,
+    clip_group = ui.scissor(
+        (widget_id, 'lv_clip'), clip_rect, ui.layer(graphics.LAYER_WIDGET_FG),
     )
 
     raw_cur = prop.get_prop(data, active_index_key)
@@ -320,15 +304,12 @@ def render_list_view(
         bg, fg = _row_bg_fg(theme, selected, hovered, idx)
 
         if bg is not None:
-            ui.cache.rect(
-                (widget_id, 'lv_row', idx),
-                graphics.to_gl_rect(item_rect, ui.win_height),
-                bg,
-                0,
-                parent=clip_group,
+            ui.draw_rect(
+                (widget_id, 'lv_row', idx), item_rect, bg, 0,
                 radii=(item_r, item_r, item_r, item_r) if selected else (
                     0.0, 0.0, 0.0, 0.0
                 ),
+                parent=clip_group,
             )
 
         if label_fn is not None:
@@ -360,19 +341,9 @@ def render_list_view(
             ):
                 lbl_x += ico_sz + 6.0
 
-        gl_y = ui.win_height - iy - row_h * 0.5
-        ui.cache.label(
-            (widget_id, 'lv_lbl', idx),
-            caption,
-            lbl_x,
-            gl_y,
-            fg,
-            theme['font_name'],
-            theme['font_size'],
-            'left',
-            'center',
-            1,
-            parent=clip_group,
+        ui.draw_text(
+            (widget_id, 'lv_lbl', idx), caption, lbl_x, iy + row_h * 0.5,
+            fg, 1, parent=clip_group,
         )
 
 
@@ -598,15 +569,10 @@ def render_tree_view(
     row_h = theme['row_height']
     focused = ui.focused_id == widget_id
 
-    ui.cache.bordered_rect(
-        (widget_id, 'tv_bg'),
-        graphics.to_gl_rect(rect, ui.win_height),
-        theme['frame_bg'],
+    ui.draw_box(
+        (widget_id, 'tv_bg'), rect, theme['frame_bg'],
         theme['focus_border'] if focused else theme['border'],
-        theme['border_width'],
-        ui.layer(graphics.LAYER_WIDGET),
-        parent=ui.current_clip,
-        radii=rad,
+        ui.layer(graphics.LAYER_WIDGET), radii=rad,
     )
 
     rows = _flatten_tree(
@@ -625,11 +591,8 @@ def render_tree_view(
     scroll_y = scroll_state[1]
 
     clip_rect = (x + pad, y + pad, item_w, view_h)
-    clip_group = ui.cache.get_scissor(
-        (widget_id, 'tv_clip'),
-        graphics.to_gl_scissor(clip_rect, ui.win_height, ui.pixel_ratio),
-        order=ui.layer(graphics.LAYER_WIDGET_FG),
-        parent=ui.current_clip,
+    clip_group = ui.scissor(
+        (widget_id, 'tv_clip'), clip_rect, ui.layer(graphics.LAYER_WIDGET_FG),
     )
 
     current_id = prop.get_prop(data, active_id_key)
@@ -651,24 +614,21 @@ def render_tree_view(
         )
 
         if bg is not None:
-            ui.cache.rect(
-                (widget_id, 'tv_row', idx),
-                graphics.to_gl_rect(item_rect, ui.win_height),
-                bg,
-                0,
-                parent=clip_group,
+            ui.draw_rect(
+                (widget_id, 'tv_row', idx), item_rect, bg, 0,
                 radii=(item_r, item_r, item_r, item_r) if selected else (
                     0.0, 0.0, 0.0, 0.0
                 ),
+                parent=clip_group,
             )
 
         indent = depth * 16.0
-        gl_y = ui.win_height - iy - row_h * 0.5
+        cy = iy + row_h * 0.5
         if has_kids:
             ui.cache.chevron(
                 (widget_id, 'tv_ch', idx),
                 x + pad + indent + 10.0,
-                gl_y,
+                ui.win_height - cy,
                 6.0,
                 'down' if is_open else 'right',
                 chev_col,
@@ -686,18 +646,9 @@ def render_tree_view(
             ):
                 lbl_x += ico_sz + 5.0
 
-        ui.cache.label(
-            (widget_id, 'tv_lbl', idx),
-            lbl,
-            lbl_x,
-            gl_y,
-            fg,
-            theme['font_name'],
-            theme['font_size'],
-            'left',
-            'center',
-            1,
-            parent=clip_group,
+        ui.draw_text(
+            (widget_id, 'tv_lbl', idx), lbl, lbl_x, cy,
+            fg, 1, parent=clip_group,
         )
 
 
@@ -1315,20 +1266,14 @@ def _render_table_header(
     hx, y_hdr, hdr_w, hdr_h = hdr_rect
     t_pad = theme['text_padding']
 
-    ui.cache.rect(
-        (widget_id, 'tb_hdr'),
-        graphics.to_gl_rect(hdr_rect, ui.win_height),
-        theme['panel_header'],
+    ui.draw_rect(
+        (widget_id, 'tb_hdr'), hdr_rect, theme['panel_header'],
         ui.layer(graphics.LAYER_WIDGET) + 1,
-        parent=ui.current_clip,
         radii=(item_r, item_r, 0.0, 0.0),
     )
-    ui.cache.rect(
-        (widget_id, 'tb_hdr_sep'),
-        graphics.to_gl_rect((hx, y_body - 1.0, hdr_w, 1.0), ui.win_height),
-        theme['border'],
-        ui.layer(graphics.LAYER_WIDGET_FG) + 2,
-        parent=ui.current_clip,
+    ui.draw_rect(
+        (widget_id, 'tb_hdr_sep'), (hx, y_body - 1.0, hdr_w, 1.0),
+        theme['border'], ui.layer(graphics.LAYER_WIDGET_FG) + 2,
     )
 
     split_id = (widget_id, 't_cols')
@@ -1359,12 +1304,10 @@ def _render_table_header(
             and ui.point_in_rect(cell_rect)
         )
         if is_hot:
-            ui.cache.rect(
-                (widget_id, 'tb_hhot', idx),
-                graphics.to_gl_rect(cell_rect, ui.win_height),
+            ui.draw_rect(
+                (widget_id, 'tb_hhot', idx), cell_rect,
                 theme['panel_header_hot'],
                 ui.layer(graphics.LAYER_WIDGET) + 2,
-                parent=ui.current_clip,
                 radii=(
                     item_r if idx == 0 else 0.0,
                     item_r if idx == len(cols) - 1 else 0.0,
@@ -1376,11 +1319,9 @@ def _render_table_header(
         hclip_rect = (
             cx + 2.0, y_hdr, max(1.0, cw - 4.0 - chevron_pad), hdr_h,
         )
-        hclip = ui.cache.get_scissor(
-            (widget_id, 'tb_hclip', idx),
-            graphics.to_gl_scissor(hclip_rect, ui.win_height, ui.pixel_ratio),
-            order=ui.layer(graphics.LAYER_WIDGET_FG),
-            parent=ui.current_clip,
+        hclip = ui.scissor(
+            (widget_id, 'tb_hclip', idx), hclip_rect,
+            ui.layer(graphics.LAYER_WIDGET_FG),
         )
         if align == 'right':
             tx = cx + cw - t_pad - chevron_pad
@@ -1388,18 +1329,11 @@ def _render_table_header(
             tx = cx + (cw - chevron_pad) * 0.5
         else:
             tx = cx + t_pad
-        ui.cache.label(
-            (widget_id, 'tb_hlbl', idx),
-            col_spec['label'],
-            tx,
-            hdr_gl_y,
+        ui.draw_text(
+            (widget_id, 'tb_hlbl', idx), col_spec['label'],
+            tx, y_hdr + hdr_h * 0.5,
             theme['text'] if (is_sorted or is_hot) else theme['text_muted'],
-            theme['font_name'],
-            theme['font_size'],
-            align,
-            'center',
-            1,
-            parent=hclip,
+            1, align=align, parent=hclip,
         )
         if is_sorted:
             ui.cache.chevron(
@@ -1424,15 +1358,10 @@ def _render_table_header(
             )
             div_w = 2.0 if (div_active or div_hot) else 1.0
             div_h = max(1.0, hdr_h - 6.0)
-            ui.cache.rect(
+            ui.draw_rect(
                 (widget_id, 'tb_hdiv', idx),
-                graphics.to_gl_rect(
-                    (bx - div_w * 0.5, y_hdr + 3.0, div_w, div_h),
-                    ui.win_height,
-                ),
-                div_col,
-                ui.layer(graphics.LAYER_WIDGET_FG) + 2,
-                parent=ui.current_clip,
+                (bx - div_w * 0.5, y_hdr + 3.0, div_w, div_h),
+                div_col, ui.layer(graphics.LAYER_WIDGET_FG) + 2,
             )
 
 
@@ -1457,15 +1386,10 @@ def _render_table_edit_cell(
     edit_rect = (
         cx + 1.0, iy + 1.0, max(8.0, cw - 2.0), max(14.0, row_h - 2.0),
     )
-    ui.cache.bordered_rect(
-        (widget_id, 'tb_ebg'),
-        graphics.to_gl_rect(edit_rect, ui.win_height),
-        theme['input_bg'],
-        theme['focus_border'],
-        theme['border_width'],
-        3,
+    ui.draw_box(
+        (widget_id, 'tb_ebg'), edit_rect, theme['input_bg'],
+        theme['focus_border'], 3, radii=(item_r, item_r, item_r, item_r),
         parent=body_clip,
-        radii=(item_r, item_r, item_r, item_r),
     )
     in_rect = (
         edit_rect[0] + t_pad,
@@ -1520,15 +1444,10 @@ def _render_table_button_cell(
     btn_rect = (cx + 3.0, iy + 2.0, max(4.0, cw - 6.0), max(10.0, row_h - 4.0))
     btn_r = min(3.0, theme['corner_radius'])
     btn_hot = in_body and not ui.disabled and ui.point_in_rect(btn_rect)
-    ui.cache.bordered_rect(
-        (widget_id, 'tb_btn', col_idx, vis_idx),
-        graphics.to_gl_rect(btn_rect, ui.win_height),
+    ui.draw_box(
+        (widget_id, 'tb_btn', col_idx, vis_idx), btn_rect,
         theme['widget_hot'] if btn_hot else theme['widget_bg'],
-        theme['border'],
-        theme['border_width'],
-        1,
-        parent=cclip,
-        radii=(btn_r, btn_r, btn_r, btn_r),
+        theme['border'], 1, radii=(btn_r, btn_r, btn_r, btn_r), parent=cclip,
     )
     t_spec = col_spec['text']
     if callable(t_spec):
@@ -1537,18 +1456,10 @@ def _render_table_button_cell(
         btn_lbl = str(t_spec)
     else:
         btn_lbl = str(col_spec['label'])
-    ui.cache.label(
-        (widget_id, 'tb_blbl', col_idx, vis_idx),
-        btn_lbl,
-        btn_rect[0] + btn_rect[2] * 0.5,
-        ui.win_height - iy - row_h * 0.5,
-        theme['text'],
-        theme['font_name'],
-        theme['font_size'],
-        'center',
-        'center',
-        2,
-        parent=cclip,
+    ui.draw_text(
+        (widget_id, 'tb_blbl', col_idx, vis_idx), btn_lbl,
+        btn_rect[0] + btn_rect[2] * 0.5, iy + row_h * 0.5,
+        theme['text'], 2, align='center', parent=cclip,
     )
 
 
@@ -1581,15 +1492,10 @@ def _render_table_slider_cell(
     )
     if sl_hot:
         ui.set_cursor('size_ew')
-    ui.cache.bordered_rect(
-        (widget_id, 'tb_sl', col_idx, vis_idx),
-        graphics.to_gl_rect(sl_rect, ui.win_height),
+    ui.draw_box(
+        (widget_id, 'tb_sl', col_idx, vis_idx), sl_rect,
         theme['input_hot'] if sl_hot else theme['input_bg'],
-        theme['border'],
-        theme['border_width'],
-        1,
-        parent=cclip,
-        radii=(sl_r, sl_r, sl_r, sl_r),
+        theme['border'], 1, radii=(sl_r, sl_r, sl_r, sl_r), parent=cclip,
     )
     fill_w = max(0.0, (sl_rect[2] - 2.0) * frac)
     if fill_w > 0.5:
@@ -1598,29 +1504,19 @@ def _render_table_slider_cell(
             sl_rect[0] + 1.0, sl_rect[1] + 1.0, fill_w,
             max(1.0, sl_rect[3] - 2.0),
         )
-        ui.cache.rect(
-            (widget_id, 'tb_slf', col_idx, vis_idx),
-            graphics.to_gl_rect(fill_rect, ui.win_height),
-            theme['slider_fill'],
-            2,
-            parent=cclip,
+        ui.draw_rect(
+            (widget_id, 'tb_slf', col_idx, vis_idx), fill_rect,
+            theme['slider_fill'], 2,
             radii=(fr, fr if frac > 0.98 else 0.0,
                    fr if frac > 0.98 else 0.0, fr),
+            parent=cclip,
         )
     is_int = isinstance(val, int) and not isinstance(val, bool)
     sl_txt = prop.format_number(num, is_int, col_spec['precision'])
-    ui.cache.label(
-        (widget_id, 'tb_sll', col_idx, vis_idx),
-        sl_txt,
-        sl_rect[0] + sl_rect[2] * 0.5,
-        ui.win_height - iy - row_h * 0.5,
-        theme['text_active'],
-        theme['font_name'],
-        theme['font_size'],
-        'center',
-        'center',
-        3,
-        parent=cclip,
+    ui.draw_text(
+        (widget_id, 'tb_sll', col_idx, vis_idx), sl_txt,
+        sl_rect[0] + sl_rect[2] * 0.5, iy + row_h * 0.5,
+        theme['text_active'], 3, align='center', parent=cclip,
     )
 
 
@@ -1659,15 +1555,9 @@ def _render_table_bool_cell(
                 theme['input_hot'] if cb_hot else theme['input_bg']
             )
         )
-    ui.cache.bordered_rect(
-        (widget_id, 'tb_cb', col_idx, vis_idx),
-        graphics.to_gl_rect(cb_rect, ui.win_height),
-        cb_bg,
-        theme['border'],
-        theme['border_width'],
-        1,
-        parent=cclip,
-        radii=(cb_r, cb_r, cb_r, cb_r),
+    ui.draw_box(
+        (widget_id, 'tb_cb', col_idx, vis_idx), cb_rect, cb_bg,
+        theme['border'], 1, radii=(cb_r, cb_r, cb_r, cb_r), parent=cclip,
     )
     if val:
         ui.cache.chevron(
@@ -1716,7 +1606,7 @@ def _render_table_text_cell(
     has_dd = bool(norm_items) and _is_table_col_editable(
         editable, col_spec['key'],
     )
-    gl_y = ui.win_height - iy - row_h * 0.5
+    cy = iy + row_h * 0.5
     lbl_x = tx - 14.0 if (has_dd and align == 'right') else tx
     if cell_icon is not None and align == 'left':
         ico_sz = max(10.0, row_h - 8.0)
@@ -1727,24 +1617,15 @@ def _render_table_text_cell(
         ):
             lbl_x += ico_sz + 5.0
 
-    ui.cache.label(
-        (widget_id, 'tb_cell', col_idx, vis_idx),
-        text_val,
-        lbl_x,
-        gl_y,
-        fg,
-        theme['font_name'],
-        theme['font_size'],
-        align,
-        'center',
-        1,
-        parent=cclip,
+    ui.draw_text(
+        (widget_id, 'tb_cell', col_idx, vis_idx), text_val, lbl_x, cy,
+        fg, 1, align=align, parent=cclip,
     )
     if has_dd:
         ui.cache.chevron(
             (widget_id, 'tb_dd', col_idx, vis_idx),
             cx + cw - 9.0,
-            gl_y,
+            ui.win_height - cy,
             5.0,
             'down',
             theme['text_on_accent'] if row_sel else theme['text_muted'],
@@ -1796,15 +1677,10 @@ def render_table(
     focused_table = (
         not ui.disabled and (ui.focused_id == widget_id or is_editing_this)
     )
-    ui.cache.bordered_rect(
-        (widget_id, 'tb_bg'),
-        graphics.to_gl_rect(rect, ui.win_height),
-        theme['frame_bg'],
+    ui.draw_box(
+        (widget_id, 'tb_bg'), rect, theme['frame_bg'],
         theme['focus_border'] if focused_table else theme['border'],
-        theme['border_width'],
-        ui.layer(graphics.LAYER_WIDGET),
-        parent=ui.current_clip,
-        radii=rad,
+        ui.layer(graphics.LAYER_WIDGET), radii=rad,
     )
 
     col_weights = _table_col_weights(ui, widget_id, len(cols), weights)
@@ -1825,11 +1701,9 @@ def render_table(
     scroll_y = scroll_state[1]
 
     body_clip_rect = (x + pad, y_body, item_w, body_h)
-    body_clip = ui.cache.get_scissor(
-        (widget_id, 'tb_clip'),
-        graphics.to_gl_scissor(body_clip_rect, ui.win_height, ui.pixel_ratio),
-        order=ui.layer(graphics.LAYER_WIDGET_FG),
-        parent=ui.current_clip,
+    body_clip = ui.scissor(
+        (widget_id, 'tb_clip'), body_clip_rect,
+        ui.layer(graphics.LAYER_WIDGET_FG),
     )
 
     order = _sorted_table_indices(rows, cols, sort_col, sort_desc)
@@ -1846,15 +1720,12 @@ def render_table(
         hovered = in_body and ui.point_in_rect(row_rect)
         bg, fg = _row_bg_fg(theme, selected, hovered, vis_idx)
         if bg is not None:
-            ui.cache.rect(
-                (widget_id, 'tb_row', vis_idx),
-                graphics.to_gl_rect(row_rect, ui.win_height),
-                bg,
-                0,
-                parent=body_clip,
+            ui.draw_rect(
+                (widget_id, 'tb_row', vis_idx), row_rect, bg, 0,
                 radii=(item_r, item_r, item_r, item_r) if selected else (
                     0.0, 0.0, 0.0, 0.0
                 ),
+                parent=body_clip,
             )
         visible_rows.append((vis_idx, orig_idx, iy, fg))
 
@@ -1888,24 +1759,15 @@ def render_table(
         c_widget = col_spec['widget']
         cx, cw = spans[col_idx]
         if col_idx < len(cols) - 1:
-            ui.cache.rect(
+            ui.draw_rect(
                 (widget_id, 'tb_cdiv', col_idx),
-                graphics.to_gl_rect(
-                    (cx + cw - 0.5, y_body, 1.0, body_h), ui.win_height,
-                ),
-                theme['border'],
-                1,
-                parent=body_clip,
+                (cx + cw - 0.5, y_body, 1.0, body_h),
+                theme['border'], 1, parent=body_clip,
             )
-        cclip = ui.cache.get_scissor(
+        cclip = ui.scissor(
             (widget_id, 'tb_cclip', col_idx),
-            graphics.to_gl_scissor(
-                (cx + 2.0, y_body, max(1.0, cw - 4.0), body_h),
-                ui.win_height,
-                ui.pixel_ratio,
-            ),
-            order=2,
-            parent=body_clip,
+            (cx + 2.0, y_body, max(1.0, cw - 4.0), body_h),
+            2, parent=body_clip,
         )
         if align == 'right':
             tx = cx + cw - t_pad
@@ -1935,15 +1797,10 @@ def render_table(
                     cx + 1.0, iy + 1.0, max(4.0, cw - 2.0),
                     max(4.0, row_h - 2.0),
                 )
-                ui.cache.bordered_rect(
-                    (widget_id, 'tb_acell'),
-                    graphics.to_gl_rect(cell_hl, ui.win_height),
-                    (0.0, 0.0, 0.0, 0.11),
-                    theme['text_on_accent'],
-                    1.2,
-                    1,
-                    parent=body_clip,
-                    radii=(item_r, item_r, item_r, item_r),
+                ui.draw_box(
+                    (widget_id, 'tb_acell'), cell_hl, (0.0, 0.0, 0.0, 0.11),
+                    theme['text_on_accent'], 1, border=1.2,
+                    radii=(item_r, item_r, item_r, item_r), parent=body_clip,
                 )
 
             row_sel = current_idx is not None and orig_idx == current_idx
@@ -2252,17 +2109,11 @@ def _render_grid_preview(
     if has_img:
         img = ui.cache.resolve_image(img_src)
         if img is None:
-            ui.cache.label(
+            ui.draw_text(
                 (widget_id, 'g_load', idx),
                 '...' if img_src is None else 'no image',
-                bx + bw * 0.5,
-                ui.win_height - by - bh * 0.5,
-                theme['text_muted'],
-                theme['font_name'],
-                max(7.5, theme['font_size'] - 1.5),
-                'center',
-                'center',
-                2,
+                bx + bw * 0.5, by + bh * 0.5, theme['text_muted'], 2,
+                align='center', size=max(7.5, theme['font_size'] - 1.5),
                 parent=clip_group,
             )
             return
@@ -2279,13 +2130,8 @@ def _render_grid_preview(
         dy = by + (bh - dh) * 0.5
         spr_parent = clip_group
         if fit == 'cover':
-            spr_parent = ui.cache.get_scissor(
-                (widget_id, 'gt_clip', idx),
-                graphics.to_gl_scissor(
-                    box_rect, ui.win_height, ui.pixel_ratio,
-                ),
-                order=2,
-                parent=clip_group,
+            spr_parent = ui.scissor(
+                (widget_id, 'gt_clip', idx), box_rect, 2, parent=clip_group,
             )
         ui.cache.sprite(
             (widget_id, 'g_img', idx),
@@ -2295,15 +2141,9 @@ def _render_grid_preview(
             parent=spr_parent,
         )
     elif color is not None:
-        ui.cache.bordered_rect(
-            (widget_id, 'g_col', idx),
-            graphics.to_gl_rect(box_rect, ui.win_height),
-            color,
-            theme['border'],
-            theme['border_width'],
-            2,
-            parent=clip_group,
-            radii=radii,
+        ui.draw_box(
+            (widget_id, 'g_col', idx), box_rect, color, theme['border'], 2,
+            radii=radii, parent=clip_group,
         )
 
 
@@ -2336,15 +2176,10 @@ def _render_grid_list_row(
             )
         )
     )
-    ui.cache.bordered_rect(
-        (widget_id, 'g_tile', idx),
-        graphics.to_gl_rect(t_rect, ui.win_height),
-        row_bg,
-        theme['focus_border'] if selected else theme['border'],
-        theme['border_width'],
-        1,
-        parent=clip_group,
-        radii=tile_rad,
+    ui.draw_box(
+        (widget_id, 'g_tile', idx), t_rect, row_bg,
+        theme['focus_border'] if selected else theme['border'], 1,
+        radii=tile_rad, parent=clip_group,
     )
     text_x = tx + 8.0
     if has_visual:
@@ -2353,13 +2188,9 @@ def _render_grid_list_row(
         thumb_w = min(tw * 0.35, max(16.0, thumb_h * aspect))
         thumb_rect = (tx + 4.0, ty + 4.0, thumb_w, thumb_h)
         if has_img:
-            ui.cache.rect(
-                (widget_id, 'g_pbg', idx),
-                graphics.to_gl_rect(thumb_rect, ui.win_height),
-                theme['input_bg'],
-                1,
-                parent=clip_group,
-                radii=inner_rad,
+            ui.draw_rect(
+                (widget_id, 'g_pbg', idx), thumb_rect, theme['input_bg'], 1,
+                radii=inner_rad, parent=clip_group,
             )
         _render_grid_preview(
             ui, widget_id, idx, thumb_rect, has_img, img_src, col,
@@ -2371,27 +2202,18 @@ def _render_grid_list_row(
     fg = theme['text_on_accent'] if selected else theme['text']
     sub_fg = theme['text_on_accent'] if selected else theme['text_muted']
     if sub and th >= 36.0:
-        ui.cache.label(
-            (widget_id, 'g_lbl', idx),
-            _fit_label(ui, lbl, avail_tw, font_sz),
-            text_x, ui.win_height - (ty + th * 0.36), fg,
-            theme['font_name'], font_sz, 'left', 'center', 4,
-            parent=clip_group,
+        ui.draw_text(
+            (widget_id, 'g_lbl', idx), _fit_label(ui, lbl, avail_tw, font_sz),
+            text_x, ty + th * 0.36, fg, 4, size=font_sz, parent=clip_group,
         )
-        ui.cache.label(
-            (widget_id, 'g_sub', idx),
-            _fit_label(ui, sub, avail_tw, sub_sz),
-            text_x, ui.win_height - (ty + th * 0.68), sub_fg,
-            theme['font_name'], sub_sz, 'left', 'center', 4,
-            parent=clip_group,
+        ui.draw_text(
+            (widget_id, 'g_sub', idx), _fit_label(ui, sub, avail_tw, sub_sz),
+            text_x, ty + th * 0.68, sub_fg, 4, size=sub_sz, parent=clip_group,
         )
     elif lbl:
-        ui.cache.label(
-            (widget_id, 'g_lbl', idx),
-            _fit_label(ui, lbl, avail_tw, font_sz),
-            text_x, ui.win_height - (ty + th * 0.5), fg,
-            theme['font_name'], font_sz, 'left', 'center', 4,
-            parent=clip_group,
+        ui.draw_text(
+            (widget_id, 'g_lbl', idx), _fit_label(ui, lbl, avail_tw, font_sz),
+            text_x, ty + th * 0.5, fg, 4, size=font_sz, parent=clip_group,
         )
 
 
@@ -2433,15 +2255,10 @@ def _render_grid_tile(
             theme['separator'] if hovered else theme['border']
         )
     )
-    ui.cache.bordered_rect(
-        (widget_id, 'g_tile', idx),
-        graphics.to_gl_rect(preview_rect, ui.win_height),
-        card_bg,
-        card_bd,
-        1.5 if selected else theme['border_width'],
-        1,
-        parent=clip_group,
-        radii=tile_rad,
+    ui.draw_box(
+        (widget_id, 'g_tile', idx), preview_rect, card_bg, card_bd, 1,
+        border=1.5 if selected else theme['border_width'],
+        radii=tile_rad, parent=clip_group,
     )
 
     if has_visual:
@@ -2456,26 +2273,16 @@ def _render_grid_tile(
         if show_label == 'below' and lbl:
             lbl_rect = (tx, ty + preview_h + 2.0, tw, m['lbl_h'] - 2.0)
             if selected:
-                ui.cache.rect(
-                    (widget_id, 'g_lbg', idx),
-                    graphics.to_gl_rect(lbl_rect, ui.win_height),
-                    theme['accent'],
-                    3,
-                    parent=clip_group,
-                    radii=(pill_r, pill_r, pill_r, pill_r),
+                ui.draw_rect(
+                    (widget_id, 'g_lbg', idx), lbl_rect, theme['accent'], 3,
+                    radii=(pill_r, pill_r, pill_r, pill_r), parent=clip_group,
                 )
-            ui.cache.label(
+            ui.draw_text(
                 (widget_id, 'g_lbl', idx),
                 _fit_label(ui, lbl, tw - 6.0, sub_sz),
-                tx + tw * 0.5,
-                ui.win_height - (lbl_rect[1] + lbl_rect[3] * 0.5),
-                theme['text_on_accent'] if selected else theme['text'],
-                theme['font_name'],
-                sub_sz,
-                'center',
-                'center',
-                4,
-                parent=clip_group,
+                tx + tw * 0.5, lbl_rect[1] + lbl_rect[3] * 0.5,
+                theme['text_on_accent'] if selected else theme['text'], 4,
+                align='center', size=sub_sz, parent=clip_group,
             )
         elif lbl and (
             show_label == 'always'
@@ -2486,25 +2293,15 @@ def _render_grid_tile(
                 tx + 2.0, ty + preview_h - pill_h - 2.0,
                 max(4.0, tw - 4.0), pill_h,
             )
-            ui.cache.rect(
-                (widget_id, 'g_lbg', idx),
-                graphics.to_gl_rect(pill_rect, ui.win_height),
-                (0.06, 0.06, 0.06, 0.78),
-                3,
-                parent=clip_group,
-                radii=(0.0, 0.0, pill_r, pill_r),
+            ui.draw_rect(
+                (widget_id, 'g_lbg', idx), pill_rect, (0.06, 0.06, 0.06, 0.78),
+                3, radii=(0.0, 0.0, pill_r, pill_r), parent=clip_group,
             )
-            ui.cache.label(
+            ui.draw_text(
                 (widget_id, 'g_lbl', idx),
                 _fit_label(ui, lbl, tw - 10.0, sub_sz),
-                tx + tw * 0.5,
-                ui.win_height - (pill_rect[1] + pill_h * 0.5),
-                theme['text_active'],
-                theme['font_name'],
-                sub_sz,
-                'center',
-                'center',
-                4,
+                tx + tw * 0.5, pill_rect[1] + pill_h * 0.5,
+                theme['text_active'], 4, align='center', size=sub_sz,
                 parent=clip_group,
             )
         return
@@ -2512,27 +2309,21 @@ def _render_grid_tile(
     fg = theme['text_on_accent'] if selected else theme['text']
     sub_fg = theme['text_on_accent'] if selected else theme['text_muted']
     if sub and preview_h >= 40.0:
-        ui.cache.label(
-            (widget_id, 'g_lbl', idx),
-            _fit_label(ui, lbl, tw - 10.0, font_sz),
-            tx + tw * 0.5, ui.win_height - (ty + preview_h * 0.40), fg,
-            theme['font_name'], font_sz, 'center', 'center', 4,
-            parent=clip_group,
+        ui.draw_text(
+            (widget_id, 'g_lbl', idx), _fit_label(ui, lbl, tw - 10.0, font_sz),
+            tx + tw * 0.5, ty + preview_h * 0.40, fg, 4,
+            align='center', size=font_sz, parent=clip_group,
         )
-        ui.cache.label(
-            (widget_id, 'g_sub', idx),
-            _fit_label(ui, sub, tw - 10.0, sub_sz),
-            tx + tw * 0.5, ui.win_height - (ty + preview_h * 0.66), sub_fg,
-            theme['font_name'], sub_sz, 'center', 'center', 4,
-            parent=clip_group,
+        ui.draw_text(
+            (widget_id, 'g_sub', idx), _fit_label(ui, sub, tw - 10.0, sub_sz),
+            tx + tw * 0.5, ty + preview_h * 0.66, sub_fg, 4,
+            align='center', size=sub_sz, parent=clip_group,
         )
     elif lbl:
-        ui.cache.label(
-            (widget_id, 'g_lbl', idx),
-            _fit_label(ui, lbl, tw - 10.0, font_sz),
-            tx + tw * 0.5, ui.win_height - (ty + preview_h * 0.5), fg,
-            theme['font_name'], font_sz, 'center', 'center', 4,
-            parent=clip_group,
+        ui.draw_text(
+            (widget_id, 'g_lbl', idx), _fit_label(ui, lbl, tw - 10.0, font_sz),
+            tx + tw * 0.5, ty + preview_h * 0.5, fg, 4,
+            align='center', size=font_sz, parent=clip_group,
         )
 
 
@@ -2562,15 +2353,10 @@ def render_grid_view(
     count = len(items)
     m = _grid_metrics(rect, count, item_size, spacing, mode, show_label, theme)
 
-    ui.cache.bordered_rect(
-        (widget_id, 'gv_bg'),
-        graphics.to_gl_rect(rect, ui.win_height),
-        theme['frame_bg'],
+    ui.draw_box(
+        (widget_id, 'gv_bg'), rect, theme['frame_bg'],
         theme['focus_border'] if focused else theme['border'],
-        theme['border_width'],
-        ui.layer(graphics.LAYER_WIDGET),
-        parent=ui.current_clip,
-        radii=rad,
+        ui.layer(graphics.LAYER_WIDGET), radii=rad,
     )
 
     scroll_state = ui.get_scroll(widget_id)
@@ -2582,11 +2368,8 @@ def render_grid_view(
         return
 
     view_rect = m['view_rect']
-    clip_group = ui.cache.get_scissor(
-        (widget_id, 'gv_clip'),
-        graphics.to_gl_scissor(view_rect, ui.win_height, ui.pixel_ratio),
-        order=ui.layer(graphics.LAYER_WIDGET_FG),
-        parent=ui.current_clip,
+    clip_group = ui.scissor(
+        (widget_id, 'gv_clip'), view_rect, ui.layer(graphics.LAYER_WIDGET_FG),
     )
 
     raw_cur = prop.get_prop(data, active_index_key)

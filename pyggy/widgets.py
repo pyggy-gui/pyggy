@@ -39,22 +39,6 @@ def _inner_fill_radii(radii: Radii, ratio: float) -> Radii:
     )
 
 
-def _text_xy(
-    rect: Rect,
-    win_h: float,
-    align: str,
-    pad: float,
-) -> tuple[float, float, str]:
-    """Compute OpenGL (x, y) and anchor_x for a vertically centered label."""
-    x, y, w, h = rect
-    gl_y = win_h - y - h * 0.5
-    if align == 'center':
-        return (x + w * 0.5, gl_y, 'center')
-    if align == 'right':
-        return (x + w - pad, gl_y, 'right')
-    return (x + pad, gl_y, 'left')
-
-
 def _split_ctrl_rect(
     rect: Rect,
     label: str,
@@ -109,22 +93,18 @@ def draw_label(
 ) -> None:
     """Render a static single-line text label."""
     theme = ui.theme
-    gx, gy, anchor_x = _text_xy(
-        rect, ui.win_height, align, theme['text_padding'],
-    )
+    x, y, w, h = rect
+    pad = theme['text_padding']
+    if align == 'center':
+        tx, anchor_x = x + w * 0.5, 'center'
+    elif align == 'right':
+        tx, anchor_x = x + w - pad, 'right'
+    else:
+        tx, anchor_x = x + pad, 'left'
     layer = ui.layer(graphics.LAYER_CONTENT) if order is None else order
-    ui.cache.label(
-        (widget_id, 'lbl'),
-        text,
-        gx,
-        gy,
-        color or theme['text'],
-        theme['font_name'],
-        theme['font_size'],
-        anchor_x,
-        'center',
-        layer,
-        parent=ui.current_clip,
+    ui.draw_text(
+        (widget_id, 'lbl'), text, tx, y + h * 0.5,
+        color or theme['text'], layer, align=anchor_x,
     )
 
 
@@ -138,13 +118,9 @@ def draw_separator(
     if not line:
         return
     x, y, w, h = rect
-    line_rect = (x, y + h * 0.5, w, 1.0)
-    ui.cache.rect(
-        (widget_id, 'sep'),
-        graphics.to_gl_rect(line_rect, ui.win_height),
-        ui.theme['separator'],
-        ui.layer(graphics.LAYER_WIDGET),
-        parent=ui.current_clip,
+    ui.draw_rect(
+        (widget_id, 'sep'), (x, y + h * 0.5, w, 1.0),
+        ui.theme['separator'], ui.layer(graphics.LAYER_WIDGET),
     )
 
 
@@ -160,17 +136,11 @@ def draw_box_bg(
 ) -> None:
     """Render a container background card (box, frame, popup, or panel)."""
     theme = ui.theme
-    order = ui.layer(graphics.LAYER_BOX + min(depth, 8))
-    bw = theme['border_width'] if border is None else border
-    ui.cache.bordered_rect(
-        (widget_id, 'bg'),
-        graphics.to_gl_rect(rect, ui.win_height),
-        bg_color or theme['box_bg'],
+    ui.draw_box(
+        (widget_id, 'bg'), rect, bg_color or theme['box_bg'],
         border_color or theme['border'],
-        bw,
-        order,
-        parent=ui.current_clip,
-        radii=_default_radii(ui, radii),
+        ui.layer(graphics.LAYER_BOX + min(depth, 8)),
+        border=border, radii=_default_radii(ui, radii),
     )
 
 
@@ -197,15 +167,9 @@ def render_panel_header(
     r = theme['corner_radius']
     hdr_radii = (r, r, 0.0, 0.0) if is_open else (r, r, r, r)
     bg = theme['panel_header_hot'] if hovered else theme['panel_header']
-    ui.cache.bordered_rect(
-        (widget_id, 'hdr'),
-        graphics.to_gl_rect(rect, ui.win_height),
-        bg,
-        theme['border'],
-        theme['border_width'],
-        ui.layer(graphics.LAYER_WIDGET),
-        parent=ui.current_clip,
-        radii=hdr_radii,
+    ui.draw_box(
+        (widget_id, 'hdr'), rect, bg, theme['border'],
+        ui.layer(graphics.LAYER_WIDGET), radii=hdr_radii,
     )
 
     x, y, w, h = rect
@@ -255,15 +219,10 @@ def render_button(
         graphics.LAYER_WIDGET
         + (2 if focused else (1 if (pressed or active) else 0)),
     )
-    ui.cache.bordered_rect(
-        (widget_id, 'bg'),
-        graphics.to_gl_rect(rect, ui.win_height),
-        bg,
+    ui.draw_box(
+        (widget_id, 'bg'), rect, bg,
         theme['focus_border'] if focused else theme['border'],
-        theme['border_width'],
-        order,
-        parent=ui.current_clip,
-        radii=_default_radii(ui, radii),
+        order, radii=_default_radii(ui, radii),
     )
     overlays.draw_icon_label(
         ui, widget_id, rect, text, icon, fg, ui.layer(graphics.LAYER_CONTENT),
@@ -282,27 +241,18 @@ def draw_progress_bar(
     theme = ui.theme
     rad = _default_radii(ui, radii)
     clamped = max(0.0, min(1.0, value))
-    ui.cache.bordered_rect(
-        (widget_id, 'bg'),
-        graphics.to_gl_rect(rect, ui.win_height),
-        theme['progress_bg'],
-        theme['border'],
-        theme['border_width'],
-        ui.layer(graphics.LAYER_WIDGET),
-        parent=ui.current_clip,
-        radii=rad,
+    ui.draw_box(
+        (widget_id, 'bg'), rect, theme['progress_bg'], theme['border'],
+        ui.layer(graphics.LAYER_WIDGET), radii=rad,
     )
 
     x, y, w, h = rect
     inner_w = max(0.0, (w - 2.0) * clamped)
     if inner_w > 0.5:
         fill_rect = (x + 1.0, y + 1.0, inner_w, max(1.0, h - 2.0))
-        ui.cache.rect(
-            (widget_id, 'fill'),
-            graphics.to_gl_rect(fill_rect, ui.win_height),
-            theme['progress_fill'],
+        ui.draw_rect(
+            (widget_id, 'fill'), fill_rect, theme['progress_fill'],
             ui.layer(graphics.LAYER_WIDGET_FG),
-            parent=ui.current_clip,
             radii=_inner_fill_radii(rad, clamped),
         )
 
@@ -370,14 +320,10 @@ def render_prop_bool(
     bg = theme['accent'] if value else (
         theme['input_hot'] if hovered else theme['input_bg']
     )
-    ui.cache.bordered_rect(
-        (widget_id, 'cb_bg'),
-        graphics.to_gl_rect(box_rect, ui.win_height),
-        bg,
+    ui.draw_box(
+        (widget_id, 'cb_bg'), box_rect, bg,
         theme['focus_border'] if focused else theme['border'],
-        theme['border_width'],
         ui.layer(graphics.LAYER_WIDGET + (2 if focused else 0)),
-        parent=ui.current_clip,
         radii=(cb_r, cb_r, cb_r, cb_r),
     )
 
@@ -428,15 +374,8 @@ def _render_text_box(
     border_col = theme['focus_border'] if focused else theme['border']
     order = ui.layer(graphics.LAYER_WIDGET + (2 if focused else 0))
 
-    ui.cache.bordered_rect(
-        (widget_id, 'bg'),
-        graphics.to_gl_rect(ctrl_rect, ui.win_height),
-        bg,
-        border_col,
-        theme['border_width'],
-        order,
-        parent=ui.current_clip,
-        radii=radii,
+    ui.draw_box(
+        (widget_id, 'bg'), ctrl_rect, bg, border_col, order, radii=radii,
     )
 
     pad = theme['text_padding']
@@ -505,24 +444,11 @@ def _render_text_box(
     if placeholder and not active_text:
         mr, mg, mb, ma = theme['text_muted']
         ph_col = (mr, mg, mb, ma * 0.68)
-        if multiline:
-            ph_y = ui.win_height - (cy + vpad)
-            ph_ay = 'top'
-        else:
-            ph_y = ui.win_height - (cy + ch * 0.5)
-            ph_ay = 'center'
-        ui.cache.label(
-            (widget_id, 'ph'),
-            placeholder,
-            cx + pad,
-            ph_y,
-            ph_col,
-            theme['font_name'],
-            theme['font_size'],
-            'left',
-            ph_ay,
+        ph_y = (cy + vpad) if multiline else (cy + ch * 0.5)
+        ui.draw_text(
+            (widget_id, 'ph'), placeholder, cx + pad, ph_y, ph_col,
             ui.layer(graphics.LAYER_CONTENT),
-            parent=ui.current_clip,
+            anchor_y='top' if multiline else 'center',
         )
 
     # Subtle vertical scroll indicator when multiline text overflows
@@ -537,13 +463,11 @@ def _render_text_box(
             max_vy = max(1.0, content_h - view_h)
             ratio = max(0.0, min(1.0, -txt_lay.view_y / max_vy))
             thumb_y = cy + 4.0 + ratio * max(0.0, track_h - thumb_h)
-            ind_rect = (cx + cw - sb_w - 3.0, thumb_y, sb_w, thumb_h)
-            ui.cache.rect(
+            ui.draw_rect(
                 (widget_id, 'ta_sb'),
-                graphics.to_gl_rect(ind_rect, ui.win_height),
+                (cx + cw - sb_w - 3.0, thumb_y, sb_w, thumb_h),
                 theme['scrollbar_thumb'],
                 ui.layer(graphics.LAYER_CONTENT),
-                parent=ui.current_clip,
                 radii=(2.0, 2.0, 2.0, 2.0),
             )
 
@@ -730,15 +654,9 @@ def render_prop_number(
     bg = theme['widget_hot'] if (hovered or is_dragging) else (
         theme['widget_bg']
     )
-    ui.cache.bordered_rect(
-        (widget_id, 'bg'),
-        graphics.to_gl_rect(rect, ui.win_height),
-        bg,
-        theme['border'],
-        theme['border_width'],
-        ui.layer(graphics.LAYER_WIDGET),
-        parent=ui.current_clip,
-        radii=rad,
+    ui.draw_box(
+        (widget_id, 'bg'), rect, bg, theme['border'],
+        ui.layer(graphics.LAYER_WIDGET), radii=rad,
     )
 
     if widget == 'slider' and min_val is not None and max_val is not None:
@@ -750,12 +668,9 @@ def render_prop_number(
         fill_w = max(0.0, (w - 2.0) * ratio)
         if fill_w > 0.5:
             fill_rect = (x + 1.0, y + 1.0, fill_w, max(1.0, h - 2.0))
-            ui.cache.rect(
-                (widget_id, 'fill'),
-                graphics.to_gl_rect(fill_rect, ui.win_height),
-                theme['slider_fill'],
+            ui.draw_rect(
+                (widget_id, 'fill'), fill_rect, theme['slider_fill'],
                 ui.layer(graphics.LAYER_WIDGET_FG),
-                parent=ui.current_clip,
                 radii=_inner_fill_radii(rad, ratio),
             )
 
@@ -883,15 +798,9 @@ def _render_number_edit_mode(
 ) -> None:
     """Render an active keyboard-editing numeric field."""
     theme = ui.theme
-    ui.cache.bordered_rect(
-        (widget_id, 'bg'),
-        graphics.to_gl_rect(rect, ui.win_height),
-        theme['input_hot'],
-        theme['focus_border'],
-        theme['border_width'],
-        ui.layer(graphics.LAYER_WIDGET + 2),
-        parent=ui.current_clip,
-        radii=radii,
+    ui.draw_box(
+        (widget_id, 'bg'), rect, theme['input_hot'], theme['focus_border'],
+        ui.layer(graphics.LAYER_WIDGET + 2), radii=radii,
     )
     pad = theme['text_padding']
     x, y, w, h = rect
@@ -1335,15 +1244,11 @@ def render_prop_color(
             )
         rad = _default_radii(ui, radii)
         hovered = ui.hit_test(ctrl_rect, widget_id)
-        ui.cache.bordered_rect(
-            (widget_id, 'swatch'),
-            graphics.to_gl_rect(ctrl_rect, ui.win_height),
+        ui.draw_box(
+            (widget_id, 'swatch'), ctrl_rect,
             (rgba[0], rgba[1], rgba[2], 1.0),
             theme['focus_border'] if hovered else theme['border'],
-            border,
-            ui.layer(graphics.LAYER_WIDGET),
-            parent=ui.current_clip,
-            radii=rad,
+            ui.layer(graphics.LAYER_WIDGET), border=border, radii=rad,
         )
         if count >= 4:
             ax, ay, aw, ah = ctrl_rect
@@ -1351,15 +1256,11 @@ def render_prop_color(
             alpha_w = max(
                 1.0, (aw - 2.0) * max(0.0, min(1.0, float(seq[3]))),
             )
-            ui.cache.rect(
+            ui.draw_rect(
                 (widget_id, 'alpha'),
-                graphics.to_gl_rect(
-                    (ax + 1.0, ay + ah - bar_h - 1.0, alpha_w, bar_h),
-                    ui.win_height,
-                ),
+                (ax + 1.0, ay + ah - bar_h - 1.0, alpha_w, bar_h),
                 (0.922, 0.922, 0.922, 1.0),
                 ui.layer(graphics.LAYER_WIDGET_FG),
-                parent=ui.current_clip,
             )
         return
 
@@ -1400,15 +1301,10 @@ def render_prop_color(
     dot_d = 9.0
     dot_r = dot_d * 0.5
     dot_rect = (dot_x - dot_r, dot_y - dot_r, dot_d, dot_d)
-    ui.cache.bordered_rect(
-        (widget_id, 'w_dot'),
-        graphics.to_gl_rect(dot_rect, ui.win_height),
-        (0.98, 0.98, 0.98, 0.95),
-        (0.06, 0.06, 0.06, 0.95),
-        1.5,
-        ui.layer(graphics.LAYER_CONTENT),
-        parent=ui.current_clip,
-        radii=(dot_r, dot_r, dot_r, dot_r),
+    ui.draw_box(
+        (widget_id, 'w_dot'), dot_rect, (0.98, 0.98, 0.98, 0.95),
+        (0.06, 0.06, 0.06, 0.95), ui.layer(graphics.LAYER_CONTENT),
+        border=1.5, radii=(dot_r, dot_r, dot_r, dot_r),
     )
 
     # --- 2. Infinite Relative Value Bar with scrolling ticks ---
@@ -1440,14 +1336,9 @@ def render_prop_color(
         t_norm = (ty - vy) / max(1.0, vh)
         lum = top_v * (1.0 - t_norm) + bot_v * t_norm
         t_col = (0.0, 0.0, 0.0, 0.42) if lum > 0.45 else (1.0, 1.0, 1.0, 0.28)
-        ui.cache.rect(
-            (widget_id, 'vt', t_idx),
-            graphics.to_gl_rect(
-                (tick_x, round(ty), tick_w, 1.0), ui.win_height,
-            ),
-            t_col,
-            ui.layer(graphics.LAYER_WIDGET_FG),
-            parent=ui.current_clip,
+        ui.draw_rect(
+            (widget_id, 'vt', t_idx), (tick_x, round(ty), tick_w, 1.0),
+            t_col, ui.layer(graphics.LAYER_WIDGET_FG),
         )
         t_idx += 1
         ty += tick_step
@@ -1657,14 +1548,9 @@ def _render_enum_radio(
             icon=item_ico,
         )
     if ui.focused_id == widget_id:
-        ui.cache.bordered_rect(
-            (widget_id, 'rad_focus'),
-            graphics.to_gl_rect(rect, ui.win_height),
-            (0, 0, 0, 0),
-            ui.theme['focus_border'],
-            ui.theme['border_width'],
-            ui.layer(graphics.LAYER_WIDGET + 2),
-            parent=ui.current_clip,
+        ui.draw_box(
+            (widget_id, 'rad_focus'), rect, (0, 0, 0, 0),
+            ui.theme['focus_border'], ui.layer(graphics.LAYER_WIDGET + 2),
             radii=radii,
         )
 
@@ -1695,14 +1581,10 @@ def _render_enum_dropdown(
         theme['widget_hot'] if hovered else theme['widget_bg']
     )
     fg = theme['text_on_accent'] if is_open else theme['text']
-    ui.cache.bordered_rect(
-        (widget_id, 'dd_bg'),
-        graphics.to_gl_rect(rect, ui.win_height),
-        bg,
+    ui.draw_box(
+        (widget_id, 'dd_bg'), rect, bg,
         theme['focus_border'] if (is_open or focused) else theme['border'],
-        theme['border_width'],
         ui.layer(graphics.LAYER_WIDGET + (2 if (is_open or focused) else 0)),
-        parent=ui.current_clip,
         radii=radii,
     )
 
@@ -1816,24 +1698,15 @@ def render_tabs(
             fg = theme['text_muted']
 
         order = ui.layer(graphics.LAYER_WIDGET + (1 if active else 0))
-        ui.cache.bordered_rect(
-            (tab_id, 'bg'),
-            graphics.to_gl_rect(tab_rect, ui.win_height),
-            bg,
-            theme['border'],
-            border,
-            order,
-            parent=ui.current_clip,
-            radii=(r, r, 0.0, 0.0),
+        ui.draw_box(
+            (tab_id, 'bg'), tab_rect, bg, theme['border'], order,
+            border=border, radii=(r, r, 0.0, 0.0),
         )
         if active:
             bar_rect = (tx + 1.0, y + h - 2.0, max(1.0, tw - 2.0), 2.0)
-            ui.cache.rect(
-                (tab_id, 'ind'),
-                graphics.to_gl_rect(bar_rect, ui.win_height),
-                theme['accent'],
+            ui.draw_rect(
+                (tab_id, 'ind'), bar_rect, theme['accent'],
                 ui.layer(graphics.LAYER_WIDGET_FG),
-                parent=ui.current_clip,
             )
         overlays.draw_icon_label(
             ui, tab_id, tab_rect, lbl, ico, fg, content_layer,
@@ -1856,32 +1729,17 @@ def render_image_widget(
     x, y, w, h = rect
 
     if border:
-        ui.cache.bordered_rect(
-            (widget_id, 'img_bg'),
-            graphics.to_gl_rect(rect, ui.win_height),
-            theme['input_bg'],
-            theme['border'],
-            theme['border_width'],
-            ui.layer(graphics.LAYER_WIDGET),
-            parent=ui.current_clip,
-            radii=rad,
+        ui.draw_box(
+            (widget_id, 'img_bg'), rect, theme['input_bg'], theme['border'],
+            ui.layer(graphics.LAYER_WIDGET), radii=rad,
         )
 
     img = ui.cache.resolve_image(source)
     if img is None:
-        gl_y = ui.win_height - y - h * 0.5
-        ui.cache.label(
-            (widget_id, 'img_miss'),
-            'No Image',
-            x + w * 0.5,
-            gl_y,
-            theme['text_muted'],
-            theme['font_name'],
-            theme['font_size'],
-            'center',
-            'center',
-            ui.layer(graphics.LAYER_CONTENT),
-            parent=ui.current_clip,
+        ui.draw_text(
+            (widget_id, 'img_miss'), 'No Image', x + w * 0.5, y + h * 0.5,
+            theme['text_muted'], ui.layer(graphics.LAYER_CONTENT),
+            align='center',
         )
         return
 
@@ -1901,13 +1759,9 @@ def render_image_widget(
 
     dx = vx + (vw - dw) * 0.5
     dy = vy + (vh - dh) * 0.5
-    clip_group = ui.cache.get_scissor(
-        (widget_id, 'img_clip'),
-        graphics.to_gl_scissor(
-            (vx, vy, vw, vh), ui.win_height, ui.pixel_ratio,
-        ),
-        order=ui.layer(graphics.LAYER_WIDGET_FG),
-        parent=ui.current_clip,
+    clip_group = ui.scissor(
+        (widget_id, 'img_clip'), (vx, vy, vw, vh),
+        ui.layer(graphics.LAYER_WIDGET_FG),
     )
     ui.cache.sprite(
         (widget_id, 'img_spr'),
