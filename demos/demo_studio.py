@@ -165,10 +165,11 @@ def main() -> None:
     app_data = make_default_data()
     theme = pyggy.make_theme()
     ui_state: dict[str, Any] = {
-        'status': 'use the top menu bar, outliner tree, tabs, or canvas.',
+        'status': 'drag sidebar to edge to collapse (or press t).',
         'tex_tint': None,
         'tex_img': None,
         'reset_canvas': False,
+        'panes': [True, True],
     }
     app_ref: dict[str, pyggy.App | None] = {'app': None}
 
@@ -230,14 +231,21 @@ def main() -> None:
             app_data['tint'] = [0.9, 0.9, 0.9]
             ui_state['status'] = 'reset image tint.'
 
+        if layout.shortcut('t'):
+            ui_state['panes'][0] = not ui_state['panes'][0]
+
         view_act = mb.menu(
             'view',
             [
+                'toggle sidebar',
+                '---',
                 'fit: contain', 'fit: cover', 'fit: stretch',
                 '---', 'reset view',
             ],
         )
-        if view_act == 'fit: contain':
+        if view_act == 'toggle sidebar':
+            ui_state['panes'][0] = not ui_state['panes'][0]
+        elif view_act == 'fit: contain':
             app_data['image_fit'] = 'contain'
         elif view_act == 'fit: cover':
             app_data['image_fit'] = 'cover'
@@ -246,69 +254,80 @@ def main() -> None:
         elif view_act == 'reset view':
             ui_state['reset_canvas'] = True
 
-        # Resizable two-pane workspace: Outliner/Inspector | Canvas
-        workspace = layout.row(weights=[0.36, 0.64], resizable=True)
+        # Resizable, collapsible workspace: Outliner/Inspector | Canvas
+        workspace = layout.row(
+            weights=[0.36, 0.64],
+            resizable=True,
+            collapsible=[True, False],
+            panes_open=ui_state['panes'],
+        )
         left = workspace.frame(scrollable=True, border=True)
 
-        if p := left.panel('outliner (tree_view)'):
-            p.tree_view(
-                app_data['tree'], app_data, 'selected_id', height=188,
-            )
-            p.tooltip('click chevron to fold, row to select, right-click menu')
-            if p.context_menu(['add child']) == 'add child':
-                add_child_to_selected()
-            if p.button('+ add child to selected'):
-                add_child_to_selected()
+        if ui_state['panes'][0]:
+            if p := left.panel('outliner (tree_view)'):
+                p.tree_view(
+                    app_data['tree'], app_data, 'selected_id', height=188,
+                )
+                p.tooltip(
+                    'click chevron to fold, row to select, right-click menu',
+                )
+                if p.context_menu(['add child']) == 'add child':
+                    add_child_to_selected()
+                if p.button('+ add child to selected'):
+                    add_child_to_selected()
 
-        if p := left.panel('inspector (tabs + image)'):
-            tab = p.tabs(app_data, 'active_tab', ['item', 'preview', 'notes'])
-            if tab == 'item':
-                sel_id = str(app_data['selected_id'])
-                sel = _find_node(app_data['tree'], sel_id)
-                if sel is not None:
-                    sel.setdefault('locked', False)
-                    p.prop(
-                        sel, 'locked', label='lock item', widget='checkbox',
-                    )
-                    fields = p.column()
-                    fields.enabled = not sel['locked']
-                    fields.prop(sel, 'name')
-                    fields.prop(sel, 'pos', label='position', step=0.1)
-                    fields.prop(sel, 'visible', widget='checkbox')
-                    can_reset = (
-                        not sel['locked']
-                        and any(float(v) != 0.0 for v in sel['pos'])
-                    )
-                    if p.button('reset position', enabled=can_reset):
-                        sel['pos'] = [0.0, 0.0, 0.0]
-                        ui_state['status'] = (
-                            f"reset position of {sel['name']}."
+            if p := left.panel('inspector (tabs + image)'):
+                tab = p.tabs(
+                    app_data, 'active_tab', ['item', 'preview', 'notes'],
+                )
+                if tab == 'item':
+                    sel_id = str(app_data['selected_id'])
+                    sel = _find_node(app_data['tree'], sel_id)
+                    if sel is not None:
+                        sel.setdefault('locked', False)
+                        p.prop(
+                            sel, 'locked', label='lock item',
+                            widget='checkbox',
                         )
-                    if not can_reset:
-                        p.tooltip('unlock item or move it from (0, 0, 0)')
-            elif tab == 'preview':
-                p.image(
-                    get_preview_image(),
-                    height=140,
-                    fit=str(app_data['image_fit']),
-                    opacity=int(app_data['opacity']),
-                )
-                p.prop(
-                    app_data, 'image_fit', label='fit', widget='enum',
-                    items=['contain', 'cover', 'stretch'], expand=True,
-                )
-                p.prop(app_data, 'tint', widget='color')
-                p.prop(
-                    app_data, 'opacity',
-                    widget='slider', min_val=30, max_val=255, step=1,
-                )
-            elif tab == 'notes':
-                p.prop(
-                    app_data, 'notes', label='',
-                    widget='text_area', height=120,
-                )
+                        fields = p.column()
+                        fields.enabled = not sel['locked']
+                        fields.prop(sel, 'name')
+                        fields.prop(sel, 'pos', label='position', step=0.1)
+                        fields.prop(sel, 'visible', widget='checkbox')
+                        can_reset = (
+                            not sel['locked']
+                            and any(float(v) != 0.0 for v in sel['pos'])
+                        )
+                        if p.button('reset position', enabled=can_reset):
+                            sel['pos'] = [0.0, 0.0, 0.0]
+                            ui_state['status'] = (
+                                f"reset position of {sel['name']}."
+                            )
+                        if not can_reset:
+                            p.tooltip('unlock item or move it from (0, 0, 0)')
+                elif tab == 'preview':
+                    p.image(
+                        get_preview_image(),
+                        height=140,
+                        fit=str(app_data['image_fit']),
+                        opacity=int(app_data['opacity']),
+                    )
+                    p.prop(
+                        app_data, 'image_fit', label='fit', widget='enum',
+                        items=['contain', 'cover', 'stretch'], expand=True,
+                    )
+                    p.prop(app_data, 'tint', widget='color')
+                    p.prop(
+                        app_data, 'opacity',
+                        widget='slider', min_val=30, max_val=255, step=1,
+                    )
+                elif tab == 'notes':
+                    p.prop(
+                        app_data, 'notes', label='',
+                        widget='text_area', height=120,
+                    )
 
-        left.box().label(ui_state['status'], muted=True)
+            left.box().label(ui_state['status'], muted=True)
 
         # Right Canvas displaying the image texture with pan/zoom
         cv = workspace.canvas(pan_zoom=True)

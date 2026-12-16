@@ -91,37 +91,162 @@ def _normalize_weights(
     return [v / total for v in vals]
 
 
+def _resolve_collapsible(
+    raw: bool | list[bool] | tuple[bool, ...] | None,
+    count: int,
+) -> list[bool]:
+    """Normalize collapsible flag into a per-pane boolean list."""
+    if not raw:
+        return [False] * count
+    if isinstance(raw, bool):
+        return [True] * count
+    flags = [bool(v) for v in raw[:count]]
+    if len(flags) < count:
+        flags.extend([False] * (count - len(flags)))
+    return flags
+
+
+def _find_open_neighbor(weights: list[float], idx: int) -> int | None:
+    """Return index of an adjacent (or any other) open pane."""
+    total = len(weights)
+    order = (
+        [idx + 1, idx - 1] if idx == 0 else [idx - 1, idx + 1]
+    ) + list(range(total))
+    for j in order:
+        if 0 <= j < total and j != idx and weights[j] > 1e-6:
+            return j
+    return None
+
+
+def _sync_panes_open(
+    node_id: Any,
+    weights: list[float],
+    defaults: list[float],
+    panes_open: list[bool] | None,
+    ui: Any,
+) -> None:
+    """Sync weights with an external panes_open list before solving."""
+    if panes_open is None or len(panes_open) != len(weights):
+        return
+    saved = ui.split_saved_weights.setdefault(node_id, {})
+    for idx in range(len(weights)):
+        is_open = weights[idx] > 1e-6
+        want_open = bool(panes_open[idx])
+        if is_open and not want_open:
+            nbr = _find_open_neighbor(weights, idx)
+            if nbr is not None:
+                saved[idx] = weights[idx]
+                weights[nbr] += weights[idx]
+                weights[idx] = 0.0
+        elif not is_open and want_open:
+            nbr = _find_open_neighbor(weights, idx)
+            if nbr is not None:
+                restore = saved.get(idx, defaults[idx])
+                take = max(0.05, min(restore, weights[nbr] * 0.6))
+                weights[idx] = take
+                weights[nbr] = max(0.05, weights[nbr] - take)
+
+
 def _update_split_drag(
     node_id: Any,
     weights: list[float],
+    defaults: list[float],
     hit_rects: list[Rect],
     span: float,
     horizontal: bool,
     ui: Any,
+    collapsible: list[bool] | None = None,
+    panes_open: list[bool] | None = None,
 ) -> tuple[int, int]:
     """Handle splitter divider drag/hover and return (drag_idx, hover_idx)."""
     drag = ui.split_drag
     drag_idx = -1
     hover_idx = -1
     mouse_pos = ui.mouse_x if horizontal else ui.mouse_y
+    saved = ui.split_saved_weights.setdefault(node_id, {})
 
     if drag is not None and drag['id'] == node_id:
         idx = drag['index']
-        if 0 <= idx < len(weights) - 1 and ui.mouse_down:
-            drag_idx = idx
-            delta = (mouse_pos - drag['start_mouse']) / max(1.0, drag['span'])
+        if 0 <= idx < len(weights) - 1:
+            can_a = bool(collapsible and collapsible[idx])
+            can_b = bool(collapsible and collapsible[idx + 1])
             sw = drag['start_weights']
             pair = sw[idx] + sw[idx + 1]
-            min_f = min(pair * 0.45, 48.0 / max(1.0, drag['span']))
-            new_a = max(min_f, min(pair - min_f, sw[idx] + delta))
-            new_b = pair - new_a
-            if (
-                abs(new_a - weights[idx]) > 1e-6
-                or abs(new_b - weights[idx + 1]) > 1e-6
+            min_px = 64.0 if (can_a or can_b) else 48.0
+            min_f = min(pair * 0.45, min_px / max(1.0, drag['span']))
+            snap_f = min_f * 0.55
+
+            if ui.mouse_down:
+                drag_idx = idx
+                delta = (mouse_pos - drag['start_mouse']) / max(
+                    1.0, drag['span'],
+                )
+                raw_a = sw[idx] + delta
+                raw_b = pair - raw_a
+                was_a_open = weights[idx] > 1e-6
+                was_b_open = weights[idx + 1] > 1e-6
+
+                if can_a and raw_a <= snap_f:
+                    if was_a_open:
+                        saved[idx] = max(
+                            min_f,
+                            sw[idx] if sw[idx] > 1e-6 else defaults[idx],
+                        )
+                    new_a, new_b = 0.0, pair
+                elif can_b and raw_b <= snap_f:
+                    if was_b_open:
+                        saved[idx + 1] = max(
+                            min_f,
+                            sw[idx + 1]
+                            if sw[idx + 1] > 1e-6
+                            else defaults[idx + 1],
+                        )
+                    new_a, new_b = pair, 0.0
+                else:
+                    new_a = max(min_f, min(pair - min_f, raw_a))
+                    new_b = pair - new_a
+
+                if (
+                    abs(new_a - weights[idx]) > 1e-6
+                    or abs(new_b - weights[idx + 1]) > 1e-6
+                ):
+                    weights[idx] = new_a
+                    weights[idx + 1] = new_b
+                    now_a_open = new_a > 1e-6
+                    now_b_open = new_b > 1e-6
+                    if panes_open is not None and len(panes_open) == len(
+                        weights,
+                    ):
+                        panes_open[idx] = now_a_open
+                        panes_open[idx + 1] = now_b_open
+                    if now_a_open != was_a_open or now_b_open != was_b_open:
+                        ui.request_redraw()
+                ui.set_cursor('size_ew' if horizontal else 'size_ns')
+            elif (
+                ui.mouse_released
+                and abs(mouse_pos - drag['start_mouse']) < 4.0
             ):
-                weights[idx] = new_a
-                weights[idx + 1] = new_b
-            ui.set_cursor('size_ew' if horizontal else 'size_ns')
+                # Pure click on a collapsed edge handle restores the pane
+                if sw[idx] <= 1e-6 and can_a:
+                    restore = saved.get(idx, defaults[idx])
+                    new_a = max(min_f, min(pair - min_f, restore))
+                    weights[idx] = new_a
+                    weights[idx + 1] = pair - new_a
+                    if panes_open is not None and len(panes_open) == len(
+                        weights,
+                    ):
+                        panes_open[idx] = True
+                    ui.request_redraw()
+                elif sw[idx + 1] <= 1e-6 and can_b:
+                    restore = saved.get(idx + 1, defaults[idx + 1])
+                    new_b = max(min_f, min(pair - min_f, restore))
+                    weights[idx + 1] = new_b
+                    weights[idx] = pair - new_b
+                    if panes_open is not None and len(panes_open) == len(
+                        weights,
+                    ):
+                        panes_open[idx + 1] = True
+                    ui.request_redraw()
         return drag_idx, hover_idx
 
     if ui.disabled or ui.split_drag is not None:
@@ -151,20 +276,38 @@ def _draw_split_handles(
     drag_idx: int,
     hover_idx: int,
     ui: Any,
+    collapsed_gaps: list[bool] | None = None,
 ) -> None:
     """Render subtle draggable divider grips inside resizable gaps."""
     theme = ui.theme
     for idx, (gx, gy, gw, gh) in enumerate(gaps):
         active = idx == drag_idx
         hot = idx == hover_idx
+        is_col = bool(collapsed_gaps and collapsed_gaps[idx])
         col = (
             theme['accent']
             if active
-            else (theme['scrollbar_thumb_hot'] if hot else theme['separator'])
+            else (
+                theme['scrollbar_thumb_hot']
+                if hot
+                else (
+                    theme['scrollbar_thumb']
+                    if is_col
+                    else theme['separator']
+                )
+            )
         )
-        thick = 2.0 if (active or hot) else 1.0
+        thick = 2.0 if (active or hot or is_col) else 1.0
         if horizontal:
-            bar_h = gh if (active or hot) else min(36.0, gh * 0.35)
+            bar_h = (
+                gh
+                if (active or hot)
+                else (
+                    min(54.0, gh * 0.45)
+                    if is_col
+                    else min(36.0, gh * 0.35)
+                )
+            )
             bar_rect = (
                 gx + (gw - thick) * 0.5,
                 gy + (gh - bar_h) * 0.5,
@@ -172,7 +315,15 @@ def _draw_split_handles(
                 max(2.0, bar_h),
             )
         else:
-            bar_w = gw if (active or hot) else min(36.0, gw * 0.35)
+            bar_w = (
+                gw
+                if (active or hot)
+                else (
+                    min(54.0, gw * 0.45)
+                    if is_col
+                    else min(36.0, gw * 0.35)
+                )
+            )
             bar_rect = (
                 gx + (gw - bar_w) * 0.5,
                 gy + (gh - thick) * 0.5,
@@ -628,6 +779,10 @@ def _solve_column(
     weights = (
         ui.get_split_weights(node['id'], defaults) if resizable else defaults
     )
+    col_flags = _resolve_collapsible(node.get('collapsible'), total)
+    panes_open = node.get('panes_open')
+    if resizable:
+        _sync_panes_open(node['id'], weights, defaults, panes_open, ui)
     drag_idx = -1
     hover_idx = -1
     if resizable and total > 1:
@@ -638,18 +793,24 @@ def _solve_column(
             hit_rects.append((x, hy - 2.0, w, gap + 4.0))
             hy += gap
         drag_idx, hover_idx = _update_split_drag(
-            node['id'], weights, hit_rects, span, False, ui,
+            node['id'], weights, defaults, hit_rects, span, False, ui,
+            collapsible=col_flags, panes_open=panes_open,
         )
+    open_ids = [i for i in range(total) if weights[i] > 1e-6]
+    last_open = open_ids[-1] if open_ids else -1
     cy = y
     gaps: list[Rect] = []
     for idx, child in enumerate(flow):
-        ch = (
-            max(1.0, y + total_h - cy)
-            if idx == total - 1
-            else max(1.0, span * weights[idx])
-        )
-        mask = _child_mask(corner_mask, node['align'], False, idx, total)
-        solve_node(child, x, cy, w, mask, box_depth, ui, avail_h=ch)
+        if weights[idx] <= 1e-6:
+            ch = 0.0
+        else:
+            if idx == last_open:
+                trailing = (total - 1 - idx) * gap
+                ch = max(1.0, y + total_h - trailing - cy)
+            else:
+                ch = max(1.0, span * weights[idx])
+            mask = _child_mask(corner_mask, node['align'], False, idx, total)
+            solve_node(child, x, cy, w, mask, box_depth, ui, avail_h=ch)
         cy += ch
         if idx < total - 1:
             gaps.append((x, cy, w, gap))
@@ -658,8 +819,13 @@ def _solve_column(
         solve_node(child, x, y, w, _ALL_CORNERS, 0, ui)
     ui.store_rect(node['id'], (x, y, w, total_h))
     if resizable and gaps:
+        col_gaps = [
+            weights[i] <= 1e-6 or weights[i + 1] <= 1e-6
+            for i in range(len(gaps))
+        ]
         _draw_split_handles(
             node['id'], gaps, False, drag_idx, hover_idx, ui,
+            collapsed_gaps=col_gaps,
         )
     return total_h
 
@@ -758,6 +924,10 @@ def _solve_row(
     weights = (
         ui.get_split_weights(node['id'], defaults) if resizable else defaults
     )
+    col_flags = _resolve_collapsible(node.get('collapsible'), total)
+    panes_open = node.get('panes_open')
+    if resizable:
+        _sync_panes_open(node['id'], weights, defaults, panes_open, ui)
     drag_idx = -1
     hover_idx = -1
     if resizable and total > 1:
@@ -774,20 +944,28 @@ def _solve_row(
             hit_rects.append((hx - 2.0, y, gap + 4.0, est_h))
             hx += gap
         drag_idx, hover_idx = _update_split_drag(
-            node['id'], weights, hit_rects, span, True, ui,
+            node['id'], weights, defaults, hit_rects, span, True, ui,
+            collapsible=col_flags, panes_open=panes_open,
         )
+    open_ids = [i for i in range(total) if weights[i] > 1e-6]
+    last_open = open_ids[-1] if open_ids else -1
     cx = x
     max_h = 0.0
     gap_xs: list[float] = []
     for idx, child in enumerate(children):
-        cw = (
-            max(1.0, x + w - cx)
-            if idx == total - 1
-            else max(1.0, span * weights[idx])
-        )
-        mask = _child_mask(corner_mask, node['align'], True, idx, total)
-        ch = solve_node(child, cx, y, cw, mask, box_depth, ui, avail_h=avail_h)
-        max_h = max(max_h, ch)
+        if weights[idx] <= 1e-6:
+            cw = 0.0
+        else:
+            if idx == last_open:
+                trailing = (total - 1 - idx) * gap
+                cw = max(1.0, x + w - trailing - cx)
+            else:
+                cw = max(1.0, span * weights[idx])
+            mask = _child_mask(corner_mask, node['align'], True, idx, total)
+            ch = solve_node(
+                child, cx, y, cw, mask, box_depth, ui, avail_h=avail_h,
+            )
+            max_h = max(max_h, ch)
         cx += cw
         if idx < total - 1:
             gap_xs.append(cx)
@@ -795,7 +973,14 @@ def _solve_row(
     ui.store_rect(node['id'], (x, y, w, max_h))
     if resizable and gap_xs:
         gaps = [(gx, y, gap, max_h) for gx in gap_xs]
-        _draw_split_handles(node['id'], gaps, True, drag_idx, hover_idx, ui)
+        col_gaps = [
+            weights[i] <= 1e-6 or weights[i + 1] <= 1e-6
+            for i in range(len(gaps))
+        ]
+        _draw_split_handles(
+            node['id'], gaps, True, drag_idx, hover_idx, ui,
+            collapsed_gaps=col_gaps,
+        )
     return max_h
 
 
@@ -1387,6 +1572,8 @@ class Layout:
         enabled: bool = True,
         weights: list[float] | tuple[float, ...] | None = None,
         resizable: bool = False,
+        collapsible: bool | list[bool] | tuple[bool, ...] = False,
+        panes_open: list[bool] | None = None,
         height: float | None = None,
     ) -> 'Layout':
         """Create a vertical sub-layout (optionally weighted/resizable)."""
@@ -1406,6 +1593,8 @@ class Layout:
             'enabled': is_en,
             'weights': list(weights) if weights is not None else None,
             'resizable': resizable,
+            'collapsible': collapsible,
+            'panes_open': panes_open,
             'height': height,
             'child_index': 0,
             'children': [],
@@ -1427,6 +1616,8 @@ class Layout:
         enabled: bool = True,
         weights: list[float] | tuple[float, ...] | None = None,
         resizable: bool = False,
+        collapsible: bool | list[bool] | tuple[bool, ...] = False,
+        panes_open: list[bool] | None = None,
     ) -> 'Layout':
         """Create a horizontal sub-layout (optionally weighted/resizable)."""
         target = self._target()
@@ -1446,6 +1637,8 @@ class Layout:
             'enabled': is_en,
             'weights': list(weights) if weights is not None else None,
             'resizable': resizable,
+            'collapsible': collapsible,
+            'panes_open': panes_open,
             'child_index': 0,
             'children': [],
         }
@@ -1465,6 +1658,8 @@ class Layout:
         align: bool = False,
         enabled: bool = True,
         resizable: bool = False,
+        collapsible: bool | list[bool] | tuple[bool, ...] = False,
+        panes_open: list[bool] | None = None,
     ) -> 'Layout':
         """Shortcut for a two-column weighted row."""
         f = max(0.05, min(0.95, factor))
@@ -1474,6 +1669,8 @@ class Layout:
             enabled=enabled,
             weights=[f, 1.0 - f],
             resizable=resizable,
+            collapsible=collapsible,
+            panes_open=panes_open,
         )
 
     def box(

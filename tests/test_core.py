@@ -698,6 +698,68 @@ class TestLayoutAndWidgets(unittest.TestCase):
         ]
         self.assertIn('Reloaded', txt_entries)
 
+    def test_collapsible_split_row_drag_and_restore(self) -> None:
+        ctx, _ = make_headless_ui(600.0, 300.0)
+        panes = [True, True, True]
+
+        def draw_ui(layout: Any) -> None:
+            ws = layout.row(
+                weights=[0.20, 0.60, 0.20],
+                resizable=True,
+                collapsible=[True, False, True],
+                panes_open=panes,
+            )
+            c0 = ws.column()
+            if panes[0]:
+                c0.button('Left')
+            c1 = ws.column()
+            c1.button('Center')
+            c2 = ws.column()
+            if panes[2]:
+                c2.button('Right')
+
+        ctx.build(draw_ui)
+        self.assertEqual(panes, [True, True, True])
+
+        # Find divider 0 x position (between pane 0 and pane 1)
+        row_id = next(iter(ctx.split_states))
+        rx, ry, rw, _ = ctx.rects[row_id]
+        span = rw - 12.0
+        div0_x = rx + span * 0.20 + 3.0
+        gl_y = ctx.win_height - (ry + 12.0)
+
+        # Drag divider 0 all the way left -> left pane auto-collapses
+        ctx.on_mouse_press(div0_x, gl_y, mouse.LEFT, 0)
+        ctx.build(draw_ui)
+        ctx.on_mouse_drag(rx + 2.0, gl_y, -(div0_x - rx), 0.0, mouse.LEFT, 0)
+        ctx.build(draw_ui)
+        ctx.on_mouse_release(rx + 2.0, gl_y, mouse.LEFT, 0)
+        ctx.build(draw_ui)
+        self.assertEqual(panes, [False, True, True])
+        self.assertEqual(ctx.split_states[row_id][0], 0.0)
+
+        # Pure click on the collapsed left edge handle restores pane 0
+        click_at(ctx, draw_ui, rx + 3.0, ry + 12.0)
+        self.assertEqual(panes, [True, True, True])
+        self.assertGreater(ctx.split_states[row_id][0], 0.15)
+
+        # Drag divider 1 all the way right -> right pane auto-collapses
+        w_sum = ctx.split_states[row_id][0] + ctx.split_states[row_id][1]
+        div1_x = rx + span * w_sum + 9.0
+        ctx.on_mouse_press(div1_x, gl_y, mouse.LEFT, 0)
+        ctx.build(draw_ui)
+        ctx.on_mouse_drag(rx + rw - 2.0, gl_y, 200.0, 0.0, mouse.LEFT, 0)
+        ctx.build(draw_ui)
+        ctx.on_mouse_release(rx + rw - 2.0, gl_y, mouse.LEFT, 0)
+        ctx.build(draw_ui)
+        self.assertEqual(panes, [True, True, False])
+        self.assertEqual(ctx.split_states[row_id][2], 0.0)
+
+        # Programmatic toggle via panes_open restores right pane
+        panes[2] = True
+        ctx.build(draw_ui)
+        self.assertGreater(ctx.split_states[row_id][2], 0.15)
+
 
 if __name__ == '__main__':
     unittest.main()

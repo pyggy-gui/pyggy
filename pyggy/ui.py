@@ -150,6 +150,7 @@ class UiContext:
         self.scroll_states: dict[Any, list[float]] = {}
         self.scroll_drag: dict[str, Any] | None = None
         self.split_states: dict[Any, list[float]] = {}
+        self.split_saved_weights: dict[Any, dict[int, float]] = {}
         self.split_drag: dict[str, Any] | None = None
         self.table_sort_states: dict[Any, tuple[int | None, bool]] = {}
         self.table_active_col: dict[Any, int] = {}
