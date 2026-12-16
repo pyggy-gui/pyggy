@@ -394,17 +394,10 @@ def _solve_frame(
     # Push nested ScissorGroup and Top-Left clip rect
     prev_clip = ui.current_clip
     prev_clip_rect = ui.current_clip_rect
-    scissor_px = graphics.to_gl_scissor(
-        view_rect, ui.win_height, ui.pixel_ratio,
-    )
     clip_order = ui.layer(graphics.LAYER_WIDGET + min(box_depth, 8))
-    clip_group = ui.cache.get_scissor(
-        (node['id'], 'clip'),
-        scissor_px,
-        order=clip_order,
-        parent=prev_clip,
+    ui.current_clip = ui.scissor(
+        (node['id'], 'clip'), view_rect, clip_order, parent=prev_clip,
     )
-    ui.current_clip = clip_group
     ui.current_clip_rect = _intersect_rects(prev_clip_rect, view_rect)
 
     inner_x = fx + pad
@@ -496,11 +489,9 @@ def solve_popup(node: dict[str, Any], ui: Any) -> Rect:
             )
 
     if node.get('backdrop', False):
-        ui.cache.rect(
+        ui.draw_rect(
             (node['id'], 'backdrop'),
-            graphics.to_gl_rect(
-                (0.0, 0.0, ui.win_width, ui.win_height), ui.win_height,
-            ),
+            (0.0, 0.0, ui.win_width, ui.win_height),
             theme['overlay_backdrop'],
             ui.layer(graphics.LAYER_BG),
             parent=None,
@@ -547,6 +538,302 @@ def solve_node(
     )
 
 
+def _solve_menu_bar(
+    node: dict[str, Any],
+    x: float,
+    y: float,
+    w: float,
+    corner_mask: CornerMask,
+    box_depth: int,
+    ui: Any,
+) -> float:
+    """Resolve and render a horizontal menu_bar and its top-level items."""
+    theme = ui.theme
+    r = theme['corner_radius']
+    bh = node['height']
+    full = node['full_width']
+    bx = 0.0 if full else x
+    by = 0.0 if full else y
+    bw = ui.win_width if full else w
+    bar_rect = (bx, by, bw, bh)
+    ui.store_rect(node['id'], bar_rect)
+    widgets.draw_box_bg(
+        ui,
+        node['id'],
+        bar_rect,
+        depth=box_depth,
+        bg_color=theme['panel_header'],
+        radii=(0.0, 0.0, 0.0, 0.0) if full else _mask_to_radii(
+            corner_mask, r,
+        ),
+    )
+    cx = bx + 4.0
+    for child in node['children']:
+        iw = child['width']
+        irect = (cx, by, iw, bh)
+        ui.store_rect(child['id'], irect)
+        if not child.get('enabled', True) and not ui.disabled:
+            prev_d = ui.disabled
+            prev_a = getattr(ui.cache, 'alpha_scale', 1.0)
+            ui.disabled = True
+            ui.cache.alpha_scale = ui.theme['disabled_alpha']
+            try:
+                overlays.render_menu_bar_item(
+                    ui, child['id'], irect, child['title'],
+                )
+            finally:
+                ui.disabled = prev_d
+                ui.cache.alpha_scale = prev_a
+        else:
+            overlays.render_menu_bar_item(
+                ui, child['id'], irect, child['title'],
+            )
+        cx += iw + 2.0
+    return bh if not full else max(0.0, bh - y)
+
+
+def _solve_column(
+    node: dict[str, Any],
+    x: float,
+    y: float,
+    w: float,
+    corner_mask: CornerMask,
+    box_depth: int,
+    ui: Any,
+    avail_h: float | None = None,
+) -> float:
+    """Resolve a plain, weighted, or resizable vertical column."""
+    children = node['children']
+    raw_w = node.get('weights')
+    resizable = node.get('resizable', False)
+    if raw_w is None and not resizable:
+        return _solve_children_column(
+            children, x, y, w, node['spacing'], node['align'],
+            corner_mask, box_depth, ui, avail_h=avail_h,
+        )
+    flow = [c for c in children if not c.get('absolute')]
+    absolute = [c for c in children if c.get('absolute')]
+    total = len(flow)
+    if total == 0:
+        return 0.0
+    gap = node['spacing']
+    exp_h = node.get('height')
+    total_h = (
+        exp_h
+        if exp_h is not None
+        else (avail_h if avail_h is not None else _fill_height(y, ui))
+    )
+    span = max(1.0, total_h - gap * max(0, total - 1))
+    defaults = _normalize_weights(raw_w, total)
+    weights = (
+        ui.get_split_weights(node['id'], defaults) if resizable else defaults
+    )
+    drag_idx = -1
+    hover_idx = -1
+    if resizable and total > 1:
+        hit_rects: list[Rect] = []
+        hy = y
+        for idx in range(total - 1):
+            hy += span * weights[idx]
+            hit_rects.append((x, hy - 2.0, w, gap + 4.0))
+            hy += gap
+        drag_idx, hover_idx = _update_split_drag(
+            node['id'], weights, hit_rects, span, False, ui,
+        )
+    cy = y
+    gaps: list[Rect] = []
+    for idx, child in enumerate(flow):
+        ch = (
+            max(1.0, y + total_h - cy)
+            if idx == total - 1
+            else max(1.0, span * weights[idx])
+        )
+        mask = _child_mask(corner_mask, node['align'], False, idx, total)
+        solve_node(child, x, cy, w, mask, box_depth, ui, avail_h=ch)
+        cy += ch
+        if idx < total - 1:
+            gaps.append((x, cy, w, gap))
+            cy += gap
+    for child in absolute:
+        solve_node(child, x, y, w, _ALL_CORNERS, 0, ui)
+    ui.store_rect(node['id'], (x, y, w, total_h))
+    if resizable and gaps:
+        _draw_split_handles(
+            node['id'], gaps, False, drag_idx, hover_idx, ui,
+        )
+    return total_h
+
+
+def _solve_stretch_row(
+    node: dict[str, Any],
+    x: float,
+    y: float,
+    w: float,
+    gap: float,
+    corner_mask: CornerMask,
+    box_depth: int,
+    ui: Any,
+    avail_h: float | None = None,
+) -> float:
+    """Resolve a horizontal row containing one or more flexible stretchers."""
+    children = node['children']
+    stretches = [c for c in children if c['kind'] == 'stretch']
+    non_stretch = [c for c in children if c['kind'] != 'stretch']
+    ns_total = len(non_stretch)
+    ns_widths = [c.get('hint_w') or 100.0 for c in non_stretch]
+    fixed_w = sum(ns_widths) + gap * max(0, ns_total - 1)
+    if fixed_w > w and sum(ns_widths) > 0.0:
+        scale = max(0.1, (w - gap * max(0, ns_total - 1))) / sum(ns_widths)
+        ns_widths = [max(16.0, nw * scale) for nw in ns_widths]
+        fixed_w = sum(ns_widths) + gap * max(0, ns_total - 1)
+    slack = max(0.0, w - fixed_w)
+    w_sum = sum(c.get('weight', 1.0) for c in stretches)
+    cx = x
+    max_h = 0.0
+    ns_idx = 0
+    for idx, child in enumerate(children):
+        if child['kind'] == 'stretch':
+            cx += slack * (child.get('weight', 1.0) / w_sum)
+            continue
+        cw = ns_widths[ns_idx]
+        if node['align']:
+            ptl, ptr, pbr, pbl = corner_mask
+            first = idx == 0 or children[idx - 1]['kind'] == 'stretch'
+            last = (
+                idx + 1 >= len(children)
+                or children[idx + 1]['kind'] == 'stretch'
+            )
+            mask = (ptl and first, ptr and last, pbr and last, pbl and first)
+        else:
+            mask = _ALL_CORNERS
+        ch = solve_node(child, cx, y, cw, mask, box_depth, ui, avail_h=avail_h)
+        max_h = max(max_h, ch)
+        cx += cw
+        ns_idx += 1
+        if ns_idx < ns_total:
+            cx += gap
+    return max_h
+
+
+def _solve_row(
+    node: dict[str, Any],
+    x: float,
+    y: float,
+    w: float,
+    corner_mask: CornerMask,
+    box_depth: int,
+    ui: Any,
+    avail_h: float | None = None,
+) -> float:
+    """Resolve an equal-column, stretched, weighted, or resizable row."""
+    children = node['children']
+    total = len(children)
+    if total == 0:
+        return 0.0
+    gap = node['spacing']
+    raw_w = node.get('weights')
+    resizable = node.get('resizable', False)
+    if raw_w is None and not resizable:
+        if any(c['kind'] == 'stretch' for c in children):
+            return _solve_stretch_row(
+                node, x, y, w, gap, corner_mask, box_depth, ui,
+                avail_h=avail_h,
+            )
+        cols = max(total, node['columns'] or total)
+        item_w = max(1.0, (w - gap * (cols - 1)) / cols)
+        cx = x
+        max_h = 0.0
+        for idx, child in enumerate(children):
+            cw = max(1.0, x + w - cx) if idx == cols - 1 else item_w
+            mask = _child_mask(corner_mask, node['align'], True, idx, total)
+            ch = solve_node(
+                child, cx, y, cw, mask, box_depth, ui, avail_h=avail_h,
+            )
+            cx += item_w + gap
+            max_h = max(max_h, ch)
+        return max_h
+
+    span = max(1.0, w - gap * max(0, total - 1))
+    defaults = _normalize_weights(raw_w, total)
+    weights = (
+        ui.get_split_weights(node['id'], defaults) if resizable else defaults
+    )
+    drag_idx = -1
+    hover_idx = -1
+    if resizable and total > 1:
+        prev_r = ui.rects.get(node['id'])
+        est_h = (
+            prev_r[3]
+            if prev_r is not None
+            else (avail_h if avail_h is not None else _fill_height(y, ui))
+        )
+        hit_rects: list[Rect] = []
+        hx = x
+        for idx in range(total - 1):
+            hx += span * weights[idx]
+            hit_rects.append((hx - 2.0, y, gap + 4.0, est_h))
+            hx += gap
+        drag_idx, hover_idx = _update_split_drag(
+            node['id'], weights, hit_rects, span, True, ui,
+        )
+    cx = x
+    max_h = 0.0
+    gap_xs: list[float] = []
+    for idx, child in enumerate(children):
+        cw = (
+            max(1.0, x + w - cx)
+            if idx == total - 1
+            else max(1.0, span * weights[idx])
+        )
+        mask = _child_mask(corner_mask, node['align'], True, idx, total)
+        ch = solve_node(child, cx, y, cw, mask, box_depth, ui, avail_h=avail_h)
+        max_h = max(max_h, ch)
+        cx += cw
+        if idx < total - 1:
+            gap_xs.append(cx)
+            cx += gap
+    ui.store_rect(node['id'], (x, y, w, max_h))
+    if resizable and gap_xs:
+        gaps = [(gx, y, gap, max_h) for gx in gap_xs]
+        _draw_split_handles(node['id'], gaps, True, drag_idx, hover_idx, ui)
+    return max_h
+
+
+def _solve_panel(
+    node: dict[str, Any],
+    x: float,
+    y: float,
+    w: float,
+    box_depth: int,
+    ui: Any,
+) -> float:
+    """Resolve and render a collapsible panel header and optional body."""
+    theme = ui.theme
+    r = theme['corner_radius']
+    hdr_h = theme['panel_header_height']
+    hdr_rect = (x, y, w, hdr_h)
+    ui.store_rect(node['id'], hdr_rect)
+    is_open = node['is_open']
+    widgets.render_panel_header(
+        ui, node['id'], hdr_rect, node['title'], is_open,
+    )
+    if not is_open:
+        return hdr_h
+    pad = theme['padding']
+    border = theme['border_width']
+    body_y = y + hdr_h - border
+    inner_h = _solve_children_column(
+        node['children'], x + pad, body_y + pad, max(1.0, w - 2.0 * pad),
+        node['spacing'], False, _ALL_CORNERS, box_depth + 1, ui,
+    )
+    body_h = inner_h + 2.0 * pad
+    widgets.draw_box_bg(
+        ui, (node['id'], 'body'), (x, body_y, w, body_h),
+        depth=box_depth, bg_color=theme['panel_bg'], radii=(0.0, 0.0, r, r),
+    )
+    return hdr_h + body_h - border
+
+
 def _solve_node_inner(
     node: dict[str, Any],
     x: float,
@@ -557,20 +844,17 @@ def _solve_node_inner(
     ui: Any,
     avail_h: float | None = None,
 ) -> float:
-    """Inner solver for solve_node."""
-    theme = ui.theme
-    r = theme['corner_radius']
+    """Inner solver dispatching each layout node kind."""
+    r = ui.theme['corner_radius']
     kind = node['kind']
 
     if kind == 'stretch':
         return 0.0
-
     if kind == 'leaf':
         raw_h = node['height']
         if raw_h is None:
             h = (
-                max(40.0, avail_h)
-                if avail_h is not None
+                max(40.0, avail_h) if avail_h is not None
                 else _fill_height(y, ui)
             )
         else:
@@ -579,12 +863,10 @@ def _solve_node_inner(
         ui.store_rect(node['id'], rect)
         node['render'](rect, _mask_to_radii(corner_mask, r))
         return h
-
     if kind == 'frame':
         return _solve_frame(
             node, x, y, w, corner_mask, box_depth, ui, avail_h=avail_h,
         )
-
     if kind == 'canvas':
         cv = node['canvas']
         is_abs = node['absolute']
@@ -600,306 +882,30 @@ def _solve_node_inner(
             rect = (x, y, w, ch)
         cv.commit(rect, _mask_to_radii(corner_mask, r), box_depth)
         return 0.0 if is_abs else rect[3]
-
     if kind == 'menu_bar':
-        bh = node['height']
-        full = node['full_width']
-        bx = 0.0 if full else x
-        by = 0.0 if full else y
-        bw = ui.win_width if full else w
-        bar_rect = (bx, by, bw, bh)
-        ui.store_rect(node['id'], bar_rect)
-        widgets.draw_box_bg(
-            ui,
-            node['id'],
-            bar_rect,
-            depth=box_depth,
-            bg_color=theme['panel_header'],
-            radii=(0.0, 0.0, 0.0, 0.0) if full else _mask_to_radii(
-                corner_mask, r,
-            ),
-        )
-        cx = bx + 4.0
-        for child in node['children']:
-            iw = child['width']
-            irect = (cx, by, iw, bh)
-            ui.store_rect(child['id'], irect)
-            if not child.get('enabled', True) and not ui.disabled:
-                prev_d = ui.disabled
-                prev_a = getattr(ui.cache, 'alpha_scale', 1.0)
-                ui.disabled = True
-                ui.cache.alpha_scale = ui.theme['disabled_alpha']
-                try:
-                    overlays.render_menu_bar_item(
-                        ui, child['id'], irect, child['title'],
-                    )
-                finally:
-                    ui.disabled = prev_d
-                    ui.cache.alpha_scale = prev_a
-            else:
-                overlays.render_menu_bar_item(
-                    ui, child['id'], irect, child['title'],
-                )
-            cx += iw + 2.0
-        return bh if not full else max(0.0, bh - y)
-
+        return _solve_menu_bar(node, x, y, w, corner_mask, box_depth, ui)
     if kind == 'column':
-        children = node['children']
-        raw_w = node.get('weights')
-        resizable = node.get('resizable', False)
-        if raw_w is None and not resizable:
-            return _solve_children_column(
-                children,
-                x,
-                y,
-                w,
-                node['spacing'],
-                node['align'],
-                corner_mask,
-                box_depth,
-                ui,
-                avail_h=avail_h,
-            )
-        flow = [c for c in children if not c.get('absolute')]
-        absolute = [c for c in children if c.get('absolute')]
-        total = len(flow)
-        if total == 0:
-            return 0.0
-        gap = node['spacing']
-        exp_h = node.get('height')
-        total_h = (
-            exp_h
-            if exp_h is not None
-            else (avail_h if avail_h is not None else _fill_height(y, ui))
+        return _solve_column(
+            node, x, y, w, corner_mask, box_depth, ui, avail_h=avail_h,
         )
-        span = max(1.0, total_h - gap * max(0, total - 1))
-        defaults = _normalize_weights(raw_w, total)
-        weights = (
-            ui.get_split_weights(node['id'], defaults)
-            if resizable
-            else defaults
-        )
-        drag_idx = -1
-        hover_idx = -1
-        if resizable and total > 1:
-            hit_rects: list[Rect] = []
-            hy = y
-            for idx in range(total - 1):
-                hy += span * weights[idx]
-                hit_rects.append((x, hy - 2.0, w, gap + 4.0))
-                hy += gap
-            drag_idx, hover_idx = _update_split_drag(
-                node['id'], weights, hit_rects, span, False, ui,
-            )
-        cy = y
-        gaps: list[Rect] = []
-        for idx, child in enumerate(flow):
-            ch = (
-                max(1.0, y + total_h - cy)
-                if idx == total - 1
-                else max(1.0, span * weights[idx])
-            )
-            mask = _child_mask(corner_mask, node['align'], False, idx, total)
-            solve_node(child, x, cy, w, mask, box_depth, ui, avail_h=ch)
-            cy += ch
-            if idx < total - 1:
-                gaps.append((x, cy, w, gap))
-                cy += gap
-        for child in absolute:
-            solve_node(child, x, y, w, _ALL_CORNERS, 0, ui)
-        ui.store_rect(node['id'], (x, y, w, total_h))
-        if resizable and gaps:
-            _draw_split_handles(
-                node['id'], gaps, False, drag_idx, hover_idx, ui,
-            )
-        return total_h
-
     if kind == 'row':
-        children = node['children']
-        total = len(children)
-        if total == 0:
-            return 0.0
-        gap = node['spacing']
-        raw_w = node.get('weights')
-        resizable = node.get('resizable', False)
-        if raw_w is None and not resizable:
-            stretches = [c for c in children if c['kind'] == 'stretch']
-            if stretches:
-                non_stretch = [c for c in children if c['kind'] != 'stretch']
-                ns_total = len(non_stretch)
-                ns_widths = [
-                    c.get('hint_w') or 100.0 for c in non_stretch
-                ]
-                fixed_w = sum(ns_widths) + gap * max(0, ns_total - 1)
-                if fixed_w > w and sum(ns_widths) > 0.0:
-                    scale = max(0.1, (w - gap * max(0, ns_total - 1))) / sum(
-                        ns_widths,
-                    )
-                    ns_widths = [max(16.0, nw * scale) for nw in ns_widths]
-                    fixed_w = sum(ns_widths) + gap * max(0, ns_total - 1)
-                slack = max(0.0, w - fixed_w)
-                w_sum = sum(c.get('weight', 1.0) for c in stretches)
-                cx = x
-                max_h = 0.0
-                ns_idx = 0
-                for idx, child in enumerate(children):
-                    if child['kind'] == 'stretch':
-                        cx += slack * (child.get('weight', 1.0) / w_sum)
-                        continue
-                    cw = ns_widths[ns_idx]
-                    if node['align']:
-                        ptl, ptr, pbr, pbl = corner_mask
-                        first = (
-                            idx == 0
-                            or children[idx - 1]['kind'] == 'stretch'
-                        )
-                        last = (
-                            idx + 1 >= len(children)
-                            or children[idx + 1]['kind'] == 'stretch'
-                        )
-                        mask = (
-                            ptl and first,
-                            ptr and last,
-                            pbr and last,
-                            pbl and first,
-                        )
-                    else:
-                        mask = _ALL_CORNERS
-                    ch = solve_node(
-                        child, cx, y, cw, mask, box_depth, ui, avail_h=avail_h,
-                    )
-                    max_h = max(max_h, ch)
-                    cx += cw
-                    ns_idx += 1
-                    if ns_idx < ns_total:
-                        cx += gap
-                return max_h
-
-            cols = max(total, node['columns'] or total)
-            item_w = max(1.0, (w - gap * (cols - 1)) / cols)
-            cx = x
-            max_h = 0.0
-            for idx, child in enumerate(children):
-                cw = max(1.0, x + w - cx) if idx == cols - 1 else item_w
-                mask = _child_mask(
-                    corner_mask, node['align'], True, idx, total,
-                )
-                ch = solve_node(
-                    child, cx, y, cw, mask, box_depth, ui, avail_h=avail_h,
-                )
-                cx += item_w + gap
-                max_h = max(max_h, ch)
-            return max_h
-
-        span = max(1.0, w - gap * max(0, total - 1))
-        defaults = _normalize_weights(raw_w, total)
-        weights = (
-            ui.get_split_weights(node['id'], defaults)
-            if resizable
-            else defaults
+        return _solve_row(
+            node, x, y, w, corner_mask, box_depth, ui, avail_h=avail_h,
         )
-        drag_idx = -1
-        hover_idx = -1
-        if resizable and total > 1:
-            prev_r = ui.rects.get(node['id'])
-            est_h = (
-                prev_r[3]
-                if prev_r is not None
-                else (avail_h if avail_h is not None else _fill_height(y, ui))
-            )
-            hit_rects = []
-            hx = x
-            for idx in range(total - 1):
-                hx += span * weights[idx]
-                hit_rects.append((hx - 2.0, y, gap + 4.0, est_h))
-                hx += gap
-            drag_idx, hover_idx = _update_split_drag(
-                node['id'], weights, hit_rects, span, True, ui,
-            )
-        cx = x
-        max_h = 0.0
-        gap_xs: list[float] = []
-        for idx, child in enumerate(children):
-            cw = (
-                max(1.0, x + w - cx)
-                if idx == total - 1
-                else max(1.0, span * weights[idx])
-            )
-            mask = _child_mask(corner_mask, node['align'], True, idx, total)
-            ch = solve_node(
-                child, cx, y, cw, mask, box_depth, ui, avail_h=avail_h,
-            )
-            max_h = max(max_h, ch)
-            cx += cw
-            if idx < total - 1:
-                gap_xs.append(cx)
-                cx += gap
-        ui.store_rect(node['id'], (x, y, w, max_h))
-        if resizable and gap_xs:
-            gaps = [(gx, y, gap, max_h) for gx in gap_xs]
-            _draw_split_handles(
-                node['id'], gaps, True, drag_idx, hover_idx, ui,
-            )
-        return max_h
-
     if kind == 'box':
         pad = node['padding']
         inner_h = _solve_children_column(
-            node['children'],
-            x + pad,
-            y + pad,
-            max(1.0, w - 2.0 * pad),
-            node['spacing'],
-            False,
-            _ALL_CORNERS,
-            box_depth + 1,
-            ui,
+            node['children'], x + pad, y + pad, max(1.0, w - 2.0 * pad),
+            node['spacing'], False, _ALL_CORNERS, box_depth + 1, ui,
         )
         total_h = inner_h + 2.0 * pad
         widgets.draw_box_bg(
-            ui,
-            node['id'],
-            (x, y, w, total_h),
-            depth=box_depth,
-            radii=_mask_to_radii(corner_mask, r),
+            ui, node['id'], (x, y, w, total_h),
+            depth=box_depth, radii=_mask_to_radii(corner_mask, r),
         )
         return total_h
-
     if kind == 'panel':
-        hdr_h = theme['panel_header_height']
-        hdr_rect = (x, y, w, hdr_h)
-        ui.store_rect(node['id'], hdr_rect)
-        is_open = node['is_open']
-        widgets.render_panel_header(
-            ui, node['id'], hdr_rect, node['title'], is_open,
-        )
-        if not is_open:
-            return hdr_h
-        pad = theme['padding']
-        border = theme['border_width']
-        body_y = y + hdr_h - border
-        inner_h = _solve_children_column(
-            node['children'],
-            x + pad,
-            body_y + pad,
-            max(1.0, w - 2.0 * pad),
-            node['spacing'],
-            False,
-            _ALL_CORNERS,
-            box_depth + 1,
-            ui,
-        )
-        body_h = inner_h + 2.0 * pad
-        widgets.draw_box_bg(
-            ui,
-            (node['id'], 'body'),
-            (x, body_y, w, body_h),
-            depth=box_depth,
-            bg_color=theme['panel_bg'],
-            radii=(0.0, 0.0, r, r),
-        )
-        return hdr_h + body_h - border
-
+        return _solve_panel(node, x, y, w, box_depth, ui)
     return 0.0
 
 
@@ -1035,6 +1041,14 @@ class Layout:
             return fn()
         finally:
             self.ui.in_overlay = prev
+
+    def _interact(
+        self, target: 'Layout', enabled: bool, fn: Callable[[], Any],
+    ) -> bool:
+        """Run a boolean widget interaction when enabled, else return False."""
+        if not enabled:
+            return False
+        return bool(self._run_in_target_context(target, fn))
 
     def frame(
         self,
@@ -1295,25 +1309,22 @@ class Layout:
             return False
         wid = self._next_id(target, 'tree', id(data), active_id_key)
         is_en = self._is_enabled(target, enabled)
-        changed = (
-            self._run_in_target_context(
-                target,
-                lambda: views.interact_tree_view(
-                    self.ui,
-                    wid,
-                    self.ui.rects.get(wid),
-                    nodes,
-                    data,
-                    active_id_key,
-                    id_key=id_key,
-                    label_key=label_key,
-                    children_key=children_key,
-                    default_open=default_open,
-                    on_activate=on_activate,
-                ),
-            )
-            if is_en
-            else False
+        changed = self._interact(
+            target,
+            is_en,
+            lambda: views.interact_tree_view(
+                self.ui,
+                wid,
+                self.ui.rects.get(wid),
+                nodes,
+                data,
+                active_id_key,
+                id_key=id_key,
+                label_key=label_key,
+                children_key=children_key,
+                default_open=default_open,
+                on_activate=on_activate,
+            ),
         )
         self._add_leaf(
             target,
@@ -1508,15 +1519,12 @@ class Layout:
         cid = self._next_id(target, 'panel', title)
         is_en = self._is_enabled(target, enabled)
         is_open = self.ui.get_panel_open(cid, default_open)
-        clicked = (
-            self._run_in_target_context(
-                target,
-                lambda: widgets.interact_click(
-                    self.ui, cid, self.ui.rects.get(cid),
-                ),
-            )
-            if is_en
-            else False
+        clicked = self._interact(
+            target,
+            is_en,
+            lambda: widgets.interact_click(
+                self.ui, cid, self.ui.rects.get(cid),
+            ),
         )
         if clicked:
             is_open = not is_open
@@ -1755,15 +1763,12 @@ class Layout:
         wid = self._next_id(target, 'btn', text)
         is_en = self._is_enabled(target, enabled)
         h = self.ui.theme['row_height'] if height is None else height
-        clicked = (
-            self._run_in_target_context(
-                target,
-                lambda: widgets.interact_click(
-                    self.ui, wid, self.ui.rects.get(wid),
-                ),
-            )
-            if is_en
-            else False
+        clicked = self._interact(
+            target,
+            is_en,
+            lambda: widgets.interact_click(
+                self.ui, wid, self.ui.rects.get(wid),
+            ),
         )
         if width is not None:
             hint_w = width
@@ -1829,21 +1834,18 @@ class Layout:
             return False
         wid = self._next_id(target, 'list', id(data), active_index_key)
         is_en = self._is_enabled(target, enabled)
-        changed = (
-            self._run_in_target_context(
-                target,
-                lambda: views.interact_list_view(
-                    self.ui,
-                    wid,
-                    self.ui.rects.get(wid),
-                    items,
-                    data,
-                    active_index_key,
-                    on_activate=on_activate,
-                ),
-            )
-            if is_en
-            else False
+        changed = self._interact(
+            target,
+            is_en,
+            lambda: views.interact_list_view(
+                self.ui,
+                wid,
+                self.ui.rects.get(wid),
+                items,
+                data,
+                active_index_key,
+                on_activate=on_activate,
+            ),
         )
         self._add_leaf(
             target,
@@ -1889,25 +1891,22 @@ class Layout:
             return False
         wid = self._next_id(target, 'grid', id(data), active_index_key)
         is_en = self._is_enabled(target, enabled)
-        changed = (
-            self._run_in_target_context(
-                target,
-                lambda: views.interact_grid_view(
-                    self.ui,
-                    wid,
-                    self.ui.rects.get(wid),
-                    items,
-                    data,
-                    active_index_key,
-                    item_size=item_size,
-                    spacing=spacing,
-                    mode=mode,
-                    show_label=show_label,
-                    on_activate=on_activate,
-                ),
-            )
-            if is_en
-            else False
+        changed = self._interact(
+            target,
+            is_en,
+            lambda: views.interact_grid_view(
+                self.ui,
+                wid,
+                self.ui.rects.get(wid),
+                items,
+                data,
+                active_index_key,
+                item_size=item_size,
+                spacing=spacing,
+                mode=mode,
+                show_label=show_label,
+                on_activate=on_activate,
+            ),
         )
         self._add_leaf(
             target,
@@ -1954,25 +1953,22 @@ class Layout:
             return False
         wid = self._next_id(target, 'table', id(data), active_index_key)
         is_en = self._is_enabled(target, enabled)
-        changed = (
-            self._run_in_target_context(
-                target,
-                lambda: views.interact_table(
-                    self.ui,
-                    wid,
-                    self.ui.rects.get(wid),
-                    columns,
-                    rows,
-                    data,
-                    active_index_key,
-                    weights=weights,
-                    resizable=resizable,
-                    sortable=sortable,
-                    editable=editable,
-                ),
-            )
-            if is_en
-            else False
+        changed = self._interact(
+            target,
+            is_en,
+            lambda: views.interact_table(
+                self.ui,
+                wid,
+                self.ui.rects.get(wid),
+                columns,
+                rows,
+                data,
+                active_index_key,
+                weights=weights,
+                resizable=resizable,
+                sortable=sortable,
+                editable=editable,
+            ),
         )
         self._add_leaf(
             target,
@@ -2027,20 +2023,14 @@ class Layout:
         prev_rect = self.ui.rects.get(wid)
 
         if kind in ('toggle', 'checkbox'):
-            changed = (
-                self._run_in_target_context(
-                    target,
-                    lambda: widgets.interact_prop_bool(
-                        self.ui, wid, prev_rect, data, key,
-                    ),
-                )
-                if is_en
-                else False
+            changed = self._interact(
+                target, is_en,
+                lambda: widgets.interact_prop_bool(
+                    self.ui, wid, prev_rect, data, key,
+                ),
             )
             self._add_leaf(
-                target,
-                wid,
-                h,
+                target, wid, h,
                 lambda rect, rad: widgets.render_prop_bool(
                     self.ui, wid, rect, data, key, lbl, kind, radii=rad,
                 ),
@@ -2048,66 +2038,39 @@ class Layout:
             )
             return changed
 
-        if kind == 'str':
-            self._add_leaf(
-                target,
-                wid,
-                h,
-                lambda rect, rad: widgets.render_prop_str(
-                    self.ui,
-                    wid,
-                    rect,
-                    data,
-                    key,
-                    lbl,
-                    radii=rad,
-                    placeholder=placeholder,
-                ),
-                enabled=is_en,
+        if kind in ('str', 'text_area'):
+            is_area = kind == 'text_area'
+            render_fn = (
+                widgets.render_prop_text_area if is_area
+                else widgets.render_prop_str
             )
-            return self.ui.was_modified(wid) if is_en else False
-
-        if kind == 'text_area':
-            ta_h = 110.0 if height is None else height
+            leaf_h = (
+                (110.0 if is_area else row_h) if height is None else height
+            )
             self._add_leaf(
-                target,
-                wid,
-                ta_h,
-                lambda rect, rad: widgets.render_prop_text_area(
-                    self.ui,
-                    wid,
-                    rect,
-                    data,
-                    key,
-                    lbl,
-                    radii=rad,
-                    placeholder=placeholder,
+                target, wid, leaf_h,
+                lambda rect, rad: render_fn(
+                    self.ui, wid, rect, data, key, lbl,
+                    radii=rad, placeholder=placeholder,
                 ),
                 enabled=is_en,
             )
             return self.ui.was_modified(wid) if is_en else False
 
         if kind in ('int', 'float', 'slider'):
-            is_int = isinstance(value, int) and not isinstance(value, bool)
-            if kind == 'int':
-                is_int = True
-            elif kind == 'float':
-                is_int = False
-            changed = (
-                self._run_in_target_context(
-                    target,
-                    lambda: widgets.interact_prop_number(
-                        self.ui, wid, prev_rect, data, key, is_int, kind,
-                        min_val, max_val, step, precision,
-                    ),
-                )
-                if is_en
-                else False
+            is_int = (
+                isinstance(value, int) and not isinstance(value, bool)
+                if kind == 'slider' else (kind == 'int')
+            )
+            changed = self._interact(
+                target, is_en,
+                lambda: widgets.interact_prop_number(
+                    self.ui, wid, prev_rect, data, key, is_int, kind,
+                    min_val, max_val, step, precision,
+                ),
             )
             self._add_leaf(
-                target,
-                wid,
-                h,
+                target, wid, h,
                 lambda rect, rad: widgets.render_prop_number(
                     self.ui, wid, rect, data, key, lbl, is_int, kind,
                     min_val=min_val, max_val=max_val, precision=precision,
@@ -2118,21 +2081,15 @@ class Layout:
             return changed
 
         if kind == 'vec':
-            changed = (
-                self._run_in_target_context(
-                    target,
-                    lambda: widgets.interact_prop_vec(
-                        self.ui, wid, prev_rect, data, key, lbl,
-                        min_val, max_val, step, precision,
-                    ),
-                )
-                if is_en
-                else False
+            changed = self._interact(
+                target, is_en,
+                lambda: widgets.interact_prop_vec(
+                    self.ui, wid, prev_rect, data, key, lbl,
+                    min_val, max_val, step, precision,
+                ),
             )
             self._add_leaf(
-                target,
-                wid,
-                h,
+                target, wid, h,
                 lambda rect, rad: widgets.render_prop_vec(
                     self.ui, wid, rect, data, key, lbl,
                     min_val=min_val, max_val=max_val, precision=precision,
@@ -2146,24 +2103,17 @@ class Layout:
             count = min(4, len(value))
             col_h = (
                 widgets.color_expanded_height(count, lbl, row_h, height)
-                if expand
-                else row_h
+                if expand else row_h
             )
-            changed = (
-                self._run_in_target_context(
-                    target,
-                    lambda: widgets.interact_prop_color(
-                        self.ui, wid, prev_rect, data, key, lbl, expand,
-                        wheel_h=height,
-                    ),
-                )
-                if is_en
-                else False
+            changed = self._interact(
+                target, is_en,
+                lambda: widgets.interact_prop_color(
+                    self.ui, wid, prev_rect, data, key, lbl, expand,
+                    wheel_h=height,
+                ),
             )
             self._add_leaf(
-                target,
-                wid,
-                col_h,
+                target, wid, col_h,
                 lambda rect, rad: widgets.render_prop_color(
                     self.ui, wid, rect, data, key, lbl,
                     expand=expand, radii=rad, wheel_h=height,
@@ -2179,21 +2129,15 @@ class Layout:
             return changed or self.ui.was_modified(wid)
 
         if kind == 'enum':
-            changed = (
-                self._run_in_target_context(
-                    target,
-                    lambda: widgets.interact_prop_enum(
-                        self.ui, wid, prev_rect, data, key, lbl, items,
-                        expand=expand,
-                    ),
-                )
-                if is_en
-                else False
+            changed = self._interact(
+                target, is_en,
+                lambda: widgets.interact_prop_enum(
+                    self.ui, wid, prev_rect, data, key, lbl, items,
+                    expand=expand,
+                ),
             )
             self._add_leaf(
-                target,
-                wid,
-                h,
+                target, wid, h,
                 lambda rect, rad: widgets.render_prop_enum(
                     self.ui, wid, rect, data, key, lbl, items,
                     expand=expand, radii=rad,
