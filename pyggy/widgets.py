@@ -1903,12 +1903,10 @@ def render_tabs(
                 theme['widget_hot'], ui.layer(graphics.LAYER_WIDGET_FG),
                 radii=(3.0, 3.0, 3.0, 3.0),
             )
-        cx = close_rect[0] + close_rect[2] * 0.5
-        cy = close_rect[1] + close_rect[3] * 0.5
-        ui.draw_text(
-            (close_id, 'x'), '\u2715', cx, cy,
+        overlays.draw_glyph(
+            ui, (close_id, 'x'), close_rect, 'close',
             theme['text'] if close_hot else theme['text_muted'],
-            content_layer, align='center', size=theme['font_size'] * 0.8,
+            content_layer, parent=ui.current_clip,
         )
 
 

@@ -79,6 +79,72 @@ def draw_icon(
     return True
 
 
+# Icons drawn with lines, so they look the same whatever the font
+glyph_names = ('plus', 'close', 'left', 'right', 'up', 'down')
+
+
+def draw_glyph(
+    ui: Any,
+    key: Any,
+    rect: Rect,
+    name: str,
+    color: graphics.Color,
+    order: int,
+    parent: Any = None,
+) -> None:
+    """Draw a built-in line icon centered in rect."""
+    x, y, w, h = rect
+    cx = x + w * 0.5
+    cy = y + h * 0.5
+    # Half size follows the text size, like a font glyph would
+    r = min(w, h, ui.theme['font_size'] * 0.8) * 0.5
+    thickness = 1.5
+
+    def gl(px: float, py: float) -> tuple[float, float]:
+        return (px, ui.win_height - py)
+
+    if name == 'plus':
+        segments = [
+            [gl(cx - r, cy), gl(cx + r, cy)],
+            [gl(cx, cy - r), gl(cx, cy + r)],
+        ]
+    elif name == 'close':
+        d = r * 0.8
+        segments = [
+            [gl(cx - d, cy - d), gl(cx + d, cy + d)],
+            [gl(cx - d, cy + d), gl(cx + d, cy - d)],
+        ]
+    else:
+        a = r * 0.5
+        points = {
+            'left': [(a, -r), (-a, 0.0), (a, r)],
+            'right': [(-a, -r), (a, 0.0), (-a, r)],
+            'up': [(-r, a), (0.0, -a), (r, a)],
+            'down': [(-r, -a), (0.0, a), (r, -a)],
+        }[name]
+        # Two separate strokes, so the tip gets end caps in every backend
+        tip = [gl(cx + px, cy + py) for px, py in points]
+        segments = [tip[:2], tip[1:]]
+    for idx, segment in enumerate(segments):
+        ui.cache.polyline(
+            (key, idx), segment, thickness, color, order, parent=parent,
+        )
+
+
+def _draw_icon_or_glyph(
+    ui: Any,
+    key: Any,
+    rect: Rect,
+    icon: Any,
+    color: graphics.Color,
+    order: int,
+) -> bool:
+    if isinstance(icon, str) and icon in glyph_names:
+        draw_glyph(ui, key, rect, icon, color, order, parent=ui.current_clip)
+        return True
+    return draw_icon(ui, key, rect, icon, order, parent=ui.current_clip)
+
+
 def draw_icon_label(
     ui: Any,
     widget_id: Any,
@@ -102,9 +168,8 @@ def draw_icon_label(
                 ico_sz,
                 ico_sz,
             )
-            drew_ico = draw_icon(
-                ui, (widget_id, 'ico'), ico_rect, icon,
-                order, parent=ui.current_clip,
+            drew_ico = _draw_icon_or_glyph(
+                ui, (widget_id, 'ico'), ico_rect, icon, fg, order,
             )
         else:
             gap = 5.0
@@ -112,9 +177,8 @@ def draw_icon_label(
             grp_w = min(w - 10.0, ico_sz + gap + est_tw)
             start_x = x + max(5.0, (w - grp_w) * 0.5)
             ico_rect = (start_x, y + (h - ico_sz) * 0.5, ico_sz, ico_sz)
-            drew_ico = draw_icon(
-                ui, (widget_id, 'ico'), ico_rect, icon,
-                order, parent=ui.current_clip,
+            drew_ico = _draw_icon_or_glyph(
+                ui, (widget_id, 'ico'), ico_rect, icon, fg, order,
             )
             if drew_ico:
                 ui.draw_text(

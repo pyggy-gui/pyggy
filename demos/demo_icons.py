@@ -234,6 +234,14 @@ def build_demo() -> tuple[dict[str, Any], Any]:
             ],
         )
 
+        # Built-in line icons, drawn without fonts or images
+        glyphs = layout.row(align=True)
+        for name in ('left', 'right', 'up', 'down', 'plus', 'close'):
+            if glyphs.button(icon=name, width=28):
+                state['status'] = f'clicked: {name}'
+            glyphs.tooltip(f"icon='{name}'")
+        glyphs.stretch()
+
         layout.prop(
             state, 'format', label='format', widget='enum',
             items=[

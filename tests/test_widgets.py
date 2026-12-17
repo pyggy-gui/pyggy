@@ -1251,6 +1251,24 @@ class TestNavigationAndWidgets(unittest.TestCase):
         self.assertEqual(boxes['two']['border_color'], ctx.theme['text'])
         self.assertGreater(boxes['two']['order'], boxes['one']['order'])
 
+    def test_button_builtin_line_icons(self) -> None:
+        ctx, cache = make_headless_ui(300.0, 100.0)
+
+        def draw_ui(layout: Any) -> None:
+            row = layout.row(align=True)
+            row.button(icon='plus', width=28)
+            row.button(icon='left', width=28)
+
+        ctx.build(draw_ui)
+        lines = [
+            entry['state'] for entry in cache.entries.values()
+            if entry['kind'] == 'polyline'
+        ]
+        # Two strokes for the plus and two for the chevron, in the text color
+        self.assertEqual([len(line['pts']) for line in lines], [2, 2, 2, 2])
+        for line in lines:
+            self.assertEqual(line['color'], ctx.theme['text'])
+
     def test_button_color_and_text_color(self) -> None:
         ctx, cache = make_headless_ui(480.0, 120.0)
 

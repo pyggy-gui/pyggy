@@ -419,6 +419,11 @@ def _polyline_quads(
         else:
             inv = half / length
             nx, ny = -dy * inv, dx * inv
+            # Square caps on the polyline ends, about as long as Qt round caps
+            if i == 0:
+                x1, y1 = x1 - dx * inv, y1 - dy * inv
+            if i == segs - 1:
+                x2, y2 = x2 + dx * inv, y2 + dy * inv
         verts.extend((
             x1 - nx, y1 - ny,
             x1 + nx, y1 + ny,

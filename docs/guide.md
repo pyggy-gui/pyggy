@@ -468,6 +468,10 @@ Icons work across buttons, lists, trees, tabs, enums (dropdown and radio), menus
 layout.button(icon=play_icon)
 layout.button('Play', icon=play_icon)
 
+# Built-in line icons, drawn without fonts or images so they look the same
+# with every font: 'left', 'right', 'up', 'down', 'plus', 'close'
+layout.button(icon='plus')
+
 # 3-tuples (value, label, icon) or dicts work in tabs, enum, menu, context_menu
 layout.tabs(app_data, 'tab', [
     ('files', 'Files', folder_icon),
