@@ -14,6 +14,7 @@ Rect = tuple[float, float, float, float]
 # reloaded, while open widgets keep the old default argument values
 _UNSET = ...
 DrawFunc = Callable[[layout_mod.Layout], None]
+FileDropFunc = Callable[[list[str]], None]
 
 _CLIPBOARD_FALLBACK: list[str] = ['']
 _CLIPBOARD_CACHE: dict[str, list[str] | None] = {}
@@ -105,6 +106,7 @@ class UiContext:
         clipboard_get_fn: Callable[[], str] | None = None,
         clipboard_set_fn: Callable[[str], Any] | None = None,
         cursor_hook: Callable[[str], None] | None = None,
+        file_drop_hook: FileDropFunc | None = None,
     ) -> None:
         self.win_width = float(width)
         self.win_height = float(height)
@@ -127,6 +129,7 @@ class UiContext:
         self.layout = layout_mod.Layout(self)
         self._redraw_hook = redraw_hook
         self._cursor_hook = cursor_hook
+        self._file_drop_hook = file_drop_hook
         self.cursor = 'default'
         self._applied_cursor = 'default'
 
@@ -1198,6 +1201,18 @@ class UiContext:
         self.request_redraw()
         return True
 
+    def on_file_drop(
+        self, x: float, y: float, paths: list[str],
+    ) -> bool:
+        """Deliver OS file drop paths and update pointer coordinates"""
+        self.mouse_x = float(x)
+        self.mouse_y = self.win_height - float(y)
+        if not paths or self._file_drop_hook is None:
+            return False
+        self._file_drop_hook(list(paths))
+        self.request_redraw()
+        return True
+
     def delete(self) -> None:
         """Release all timers and Pyglet GPU resources."""
         self._stop_caret_timer()
@@ -1217,6 +1232,7 @@ class App:
         resizable: bool = True,
         theme: dict[str, Any] | None = None,
         icon: str | Path | Any | None = None,
+        on_file_drop: FileDropFunc | None = None,
     ) -> None:
         import pyglet
         from pyglet import clock, event, gl
@@ -1240,7 +1256,10 @@ class App:
             height=height,
             caption=title,
             resizable=resizable,
+            file_drops=on_file_drop is not None,
         )
+        if on_file_drop is not None:
+            _patch_xlib_xdnd(self.window)
         self._orig_window_close = self.window.close
         setattr(self.window, 'close', self._safe_window_close)
         if icon is not None:
@@ -1251,6 +1270,7 @@ class App:
             theme=theme,
             redraw_hook=self._schedule_redraw,
             cursor_hook=self._apply_cursor,
+            file_drop_hook=on_file_drop,
         )
         self.ui.pixel_ratio = float(self.window.get_pixel_ratio())
         self._bind_events()
@@ -1368,6 +1388,10 @@ class App:
             return event.EVENT_UNHANDLED
 
         @win.event
+        def on_file_drop(x: int, y: int, paths: list[str]) -> None:
+            self.ui.on_file_drop(x, y, paths)
+
+        @win.event
         def on_close() -> None:
             self._closed = True
             clock.unschedule(self._do_redraw)
@@ -1466,6 +1490,126 @@ class App:
         self._pyglet.app.run(interval=None)
 
 
+def _patch_xlib_xdnd(win: Any) -> None:
+    """Fix Pyglet Xlib XDND bugs (inline <=3 MIME types and XdndFinished)"""
+    if not (hasattr(win, '_xdnd_atoms') and hasattr(win, '_event_drag_enter')):
+        return
+    from ctypes import POINTER, byref, cast, create_string_buffer, memmove
+    from pyglet.window import xlib as pg_xlib
+
+    xlib = pg_xlib.xlib
+
+    def _event_drag_enter(ev: Any) -> None:
+        win._xdnd_source = ev.xclient.data.l[0]
+        win._xdnd_version = ev.xclient.data.l[1] >> 24
+        win._xdnd_format = None
+        if win._xdnd_version > pg_xlib.XDND_VERSION:
+            return
+        uri_atom = win._xdnd_atoms['text/uri-list']
+        if ev.xclient.data.l[1] & 1:
+            raw, count, _ = win.get_single_property(
+                win._xdnd_source,
+                win._xdnd_atoms['XdndTypeList'],
+                pg_xlib.XA_ATOM,
+            )
+            if raw:
+                atoms = cast(raw, POINTER(xlib.Atom))
+                for i in range(count):
+                    if atoms[i] == uri_atom:
+                        win._xdnd_format = uri_atom
+                        break
+                xlib.XFree(raw)
+        else:
+            for i in range(2, 5):
+                if ev.xclient.data.l[i] == uri_atom:
+                    win._xdnd_format = uri_atom
+                    break
+
+    def _send_xdnd_finished(accepted: bool) -> None:
+        e = xlib.XEvent()
+        e.xclient.type = xlib.ClientMessage
+        e.xclient.message_type = win._xdnd_atoms['XdndFinished']
+        e.xclient.display = cast(win._x_display, POINTER(xlib.Display))
+        e.xclient.window = win._xdnd_source
+        e.xclient.format = 32
+        e.xclient.data.l[0] = win._window
+        e.xclient.data.l[1] = 1 if accepted else 0
+        e.xclient.data.l[2] = (
+            win._xdnd_atoms['XdndActionCopy'] if accepted else 0
+        )
+        xlib.XSendEvent(
+            win._x_display,
+            win._xdnd_source,
+            False,
+            xlib.NoEventMask,
+            byref(e),
+        )
+        xlib.XFlush(win._x_display)
+
+    def _event_drag_drop(ev: Any) -> None:
+        if win._xdnd_version > pg_xlib.XDND_VERSION:
+            return
+        time_val = (
+            ev.xclient.data.l[2]
+            if win._xdnd_version >= 1
+            else xlib.CurrentTime
+        )
+        if win._xdnd_format:
+            xlib.XConvertSelection(
+                win._x_display,
+                win._xdnd_atoms['XdndSelection'],
+                win._xdnd_format,
+                win._xdnd_atoms['XdndSelection'],
+                win._window,
+                time_val,
+            )
+            xlib.XFlush(win._x_display)
+        elif win._xdnd_version >= 2:
+            _send_xdnd_finished(False)
+
+    def _event_selection_notification(ev: Any) -> None:
+        if (
+            ev.xselection.property == 0
+            or ev.xselection.selection != win._xdnd_atoms['XdndSelection']
+            or not win._xdnd_format
+        ):
+            return
+        raw, count, _ = win.get_single_property(
+            ev.xselection.requestor,
+            ev.xselection.property,
+            ev.xselection.target,
+        )
+        paths: list[str] = []
+        if raw:
+            if count > 0:
+                buf = create_string_buffer(count)
+                memmove(buf, raw, count)
+                text = buf.raw[:count].rstrip(b'\x00').decode(
+                    'utf-8', errors='replace',
+                )
+                lines = [
+                    ln for ln in text.splitlines()
+                    if ln and not ln.startswith('#')
+                ]
+                paths = win.parse_filenames('\n'.join(lines))
+            xlib.XFree(raw)
+        _send_xdnd_finished(bool(paths))
+        if paths:
+            win.dispatch_event(
+                'on_file_drop',
+                win._xdnd_position[0],
+                win._height - win._xdnd_position[1],
+                paths,
+            )
+
+    win._event_drag_enter = _event_drag_enter
+    win._event_drag_drop = _event_drag_drop
+    win._event_selection_notification = _event_selection_notification
+    handlers = getattr(win, '_event_handlers', None)
+    if isinstance(handlers, dict):
+        handlers[xlib.SelectionNotify] = _event_selection_notification
+
+
 def run(
     draw_fn: DrawFunc,
     title: str = 'pyggy',
@@ -1474,6 +1618,7 @@ def run(
     resizable: bool = True,
     theme: dict[str, Any] | None = None,
     icon: str | Path | Any | None = None,
+    on_file_drop: FileDropFunc | None = None,
 ) -> None:
     """Create and run an event-driven pyggy application window."""
     app = App(
@@ -1484,5 +1629,6 @@ def run(
         resizable=resizable,
         theme=theme,
         icon=icon,
+        on_file_drop=on_file_drop,
     )
     app.run()

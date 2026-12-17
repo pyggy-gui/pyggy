@@ -84,6 +84,7 @@ pyggy.run(
     width=460,
     height=420,
     icon='assets/pyggy_icon.png',
+    on_file_drop=lambda paths: print('Dropped:', paths),
 )
 ```
 
@@ -97,7 +98,7 @@ from pyggy.qt import PyggyWidget
 
 qt_app = QtWidgets.QApplication([])
 win = QtWidgets.QMainWindow()
-view = PyggyWidget(draw_ui)
+view = PyggyWidget(draw_ui, on_file_drop=lambda paths: print('Dropped:', paths))
 win.setCentralWidget(view)
 win.show()
 qt_app.exec()
@@ -172,6 +173,7 @@ python3 demos/demo_grid.py  # Virtualized grid_view: images, colors, text cards,
 python3 demos/demo_grid_pyside6.py  # PySide6 QPixmap grid_view with sliders and double-click preview
 python3 demos/demo_icons.py  # Icons across buttons, list_view, tree_view, tabs, enum, and menus
 python3 demos/demo_glyphs.py  # Browse all 36 built-in line icons and copy name to clipboard
+python3 demos/demo_file_drop.py  # OS file drag-and-drop demo (Pyglet, or pass --qt for PySide)
 python3 demos/demo_tree_check.py  # Minimal label-only checkable tree_view demo
 python3 demos/demo_pyside6.py  # Pure QPainter PySide6 integration (pyggy.qt, zero OpenGL/pyglet)
 

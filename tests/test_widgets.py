@@ -1680,6 +1680,138 @@ class TestNavigationAndWidgets(unittest.TestCase):
         self.assertLessEqual(by + bh, 300.0)
         self.assertGreater(by, 240.0)
 
+    def test_on_file_drop_core(self) -> None:
+        dropped: list[list[str]] = []
+        ctx, _ = make_headless_ui(400.0, 300.0)
+
+        # No hook registered
+        ctx.needs_redraw = False
+        self.assertFalse(ctx.on_file_drop(120.0, 80.0, ['/tmp/a.png']))
+        self.assertEqual((ctx.mouse_x, ctx.mouse_y), (120.0, 220.0))
+        self.assertFalse(ctx.needs_redraw)
+
+        # Hook registered, empty paths ignored
+        ctx._file_drop_hook = dropped.append
+        self.assertFalse(ctx.on_file_drop(50.0, 60.0, []))
+        self.assertEqual(dropped, [])
+
+        # Hook receives a copy of paths and triggers a redraw
+        src = ['/tmp/a.png', '/tmp/b.jpg']
+        self.assertTrue(ctx.on_file_drop(50.0, 60.0, src))
+        self.assertEqual(dropped, [['/tmp/a.png', '/tmp/b.jpg']])
+        self.assertIsNot(dropped[0], src)
+        self.assertEqual((ctx.mouse_x, ctx.mouse_y), (50.0, 240.0))
+        self.assertTrue(ctx.needs_redraw)
+
+    def test_qt_file_drop(self) -> None:
+        os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
+        try:
+            from pyggy import qt as qt_mod
+        except ImportError:
+            self.skipTest('PySide6/PySide2 not installed')
+
+        app = qt_mod.QtWidgets.QApplication.instance()
+        if app is None:
+            app = qt_mod.QtWidgets.QApplication([])
+
+        QtCore = qt_mod.QtCore
+        QtGui = qt_mod.QtGui
+        copy_act = qt_mod._enum(QtCore.Qt, 'DropAction', 'CopyAction')
+        no_btn = qt_mod._enum(QtCore.Qt, 'MouseButton', 'NoButton')
+        no_mod = qt_mod._enum(QtCore.Qt, 'KeyboardModifier', 'NoModifier')
+
+        dropped: list[list[str]] = []
+        plain = qt_mod.PyggyWidget(lambda _l: None)
+        self.assertFalse(plain.acceptDrops())
+        plain.set_on_file_drop(dropped.append)
+        self.assertTrue(plain.acceptDrops())
+        plain.set_on_file_drop(None)
+        self.assertFalse(plain.acceptDrops())
+
+        widget = qt_mod.PyggyWidget(
+            lambda _l: None, on_file_drop=dropped.append,
+        )
+        widget.resize(400, 300)
+        widget.grab()
+        self.assertTrue(widget.acceptDrops())
+
+        # Non-local URLs should be ignored
+        web_mime = QtCore.QMimeData()
+        web_mime.setUrls([QtCore.QUrl('https://example.com/a.png')])
+        pt = (
+            QtCore.QPointF(100.0, 75.0)
+            if qt_mod.QT_BINDING == 'PySide6'
+            else QtCore.QPoint(100, 75)
+        )
+        enter_web = QtGui.QDragEnterEvent(
+            pt, copy_act, web_mime, no_btn, no_mod,
+        )
+        widget.dragEnterEvent(enter_web)
+        self.assertFalse(enter_web.isAccepted())
+
+        # Local files accepted on enter, move, and drop
+        file_mime = QtCore.QMimeData()
+        file_mime.setUrls([
+            QtCore.QUrl.fromLocalFile('/tmp/one.png'),
+            QtCore.QUrl('https://example.com/ignored'),
+            QtCore.QUrl.fromLocalFile('/tmp/two.jpg'),
+        ])
+        enter_ok = QtGui.QDragEnterEvent(
+            pt, copy_act, file_mime, no_btn, no_mod,
+        )
+        widget.dragEnterEvent(enter_ok)
+        self.assertTrue(enter_ok.isAccepted())
+
+        move_ok = QtGui.QDragMoveEvent(
+            pt, copy_act, file_mime, no_btn, no_mod,
+        )
+        widget.dragMoveEvent(move_ok)
+        self.assertTrue(move_ok.isAccepted())
+
+        drop_ev = QtGui.QDropEvent(
+            pt, copy_act, file_mime, no_btn, no_mod,
+        )
+        widget.dropEvent(drop_ev)
+        self.assertTrue(drop_ev.isAccepted())
+        self.assertEqual(dropped, [['/tmp/one.png', '/tmp/two.jpg']])
+        self.assertEqual((widget.ui.mouse_x, widget.ui.mouse_y), (100.0, 75.0))
+        self.assertIsNotNone(app)
+
+    def test_xlib_xdnd_inline_atoms_patch(self) -> None:
+        import ctypes
+        from types import SimpleNamespace
+        from pyggy import ui as ui_mod
+
+        try:
+            from pyglet.window import xlib as pg_xlib  # noqa: F401
+        except Exception:
+            self.skipTest('pyglet xlib not available')
+
+        win = SimpleNamespace(
+            _xdnd_atoms={
+                'text/uri-list': 42,
+                'XdndTypeList': 43,
+                'XdndFinished': 44,
+                'XdndActionCopy': 45,
+                'XdndSelection': 46,
+            },
+            _xdnd_source=0,
+            _xdnd_version=0,
+            _xdnd_format=None,
+            _event_drag_enter=lambda _ev: None,
+            _event_handlers={},
+        )
+        ui_mod._patch_xlib_xdnd(win)
+
+        arr = (ctypes.c_long * 5)(999, 5 << 24, 11, 42, 0)
+        ev = SimpleNamespace(
+            xclient=SimpleNamespace(data=SimpleNamespace(l=arr)),
+        )
+        win._event_drag_enter(ev)
+        self.assertEqual(win._xdnd_source, 999)
+        self.assertEqual(win._xdnd_version, 5)
+        self.assertEqual(win._xdnd_format, 42)
+
 
 if __name__ == '__main__':
     unittest.main()

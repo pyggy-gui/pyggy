@@ -54,6 +54,7 @@ pyggy.run(
     height=200,
     resizable=True,
     icon='assets/pyggy_icon.png',  # optional PNG/ICO path or image object
+    on_file_drop=lambda paths: print('Dropped:', paths),
 )
 ```
 
@@ -69,9 +70,12 @@ app = pyggy.App(
     resizable=True,
     theme=theme,
     icon='assets/pyggy_icon.png',
+    on_file_drop=lambda paths: print('Dropped:', paths),
 )
 app.run()
 ```
+
+Pass `on_file_drop=callback` (receiving `list[str]` of local OS paths) to enable drag-and-drop from the desktop/file manager on both Pyglet and Qt backends. Before the callback runs, `ui.mouse_x` and `ui.mouse_y` are updated to the drop location and a redraw is scheduled automatically.
 
 ### Embedded in Qt / PySide6 / PySide2 - `pyggy.qt.PyggyWidget`
 
@@ -917,6 +921,7 @@ qt_app.exec()
 
 - Call `view.refresh()` after mutating `app_data` from Qt callbacks.
 - Call `view.invalidate()` after replacing/reloading `app_data`.
+- Pass `on_file_drop=callback` to `PyggyWidget(...)` (or call `view.set_on_file_drop(callback)`) to accept local file drops from the OS.
 - Multiple `PyggyWidget` instances can coexist freely inside the same Qt window or DCC docks.
 - See [demo_pyside6.py](../demos/demo_pyside6.py) for a full bidirectional Qt ↔ `pyggy` example.
 
@@ -927,4 +932,4 @@ qt_app.exec()
 - **Keep `draw_ui` fast and deterministic**: `draw_ui` runs only on user events (0% idle CPU), and widget IDs are derived from the layout path plus `(id(data), key)`.
 - **Keep `app_data` separate from `ui_state`**: Put persistent domain data in `app_data` and ephemeral flags (drag state, status messages, cached textures) in `ui_state`.
 - **Prefer flat sub-layouts**: `col = p.column(align=True)` keeps code concise and easy to read; use `if p := layout.panel('...'):` when you want to skip computing data for a collapsed panel.
-- **Check the demos**: See [demo_core.py](../demos/demo_core.py), [demo_overlays.py](../demos/demo_overlays.py), [demo_canvas.py](../demos/demo_canvas.py), [demo_studio.py](../demos/demo_studio.py), [demo_dialog.py](../demos/demo_dialog.py), [demo_table.py](../demos/demo_table.py), [demo_color.py](../demos/demo_color.py), [demo_timeline.py](../demos/demo_timeline.py), [demo_grid.py](../demos/demo_grid.py), [demo_grid_pyside6.py](../demos/demo_grid_pyside6.py), [demo_icons.py](../demos/demo_icons.py), [demo_glyphs.py](../demos/demo_glyphs.py), [demo_tree_check.py](../demos/demo_tree_check.py), [demo_multiview.py](../demos/demo_multiview.py), and [demo_pyside6.py](../demos/demo_pyside6.py) for complete runnable examples.
+- **Check the demos**: See [demo_core.py](../demos/demo_core.py), [demo_overlays.py](../demos/demo_overlays.py), [demo_canvas.py](../demos/demo_canvas.py), [demo_studio.py](../demos/demo_studio.py), [demo_dialog.py](../demos/demo_dialog.py), [demo_table.py](../demos/demo_table.py), [demo_color.py](../demos/demo_color.py), [demo_timeline.py](../demos/demo_timeline.py), [demo_grid.py](../demos/demo_grid.py), [demo_grid_pyside6.py](../demos/demo_grid_pyside6.py), [demo_icons.py](../demos/demo_icons.py), [demo_glyphs.py](../demos/demo_glyphs.py), [demo_file_drop.py](../demos/demo_file_drop.py), [demo_tree_check.py](../demos/demo_tree_check.py), [demo_multiview.py](../demos/demo_multiview.py), and [demo_pyside6.py](../demos/demo_pyside6.py) for complete runnable examples.

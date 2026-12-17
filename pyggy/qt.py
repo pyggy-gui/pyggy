@@ -13,7 +13,7 @@ from typing import Any
 
 from pyggy import common, overlays, theme as theme_mod
 from pyggy.layout import Layout
-from pyggy.ui import UiContext
+from pyggy.ui import FileDropFunc, UiContext
 
 try:
     from PySide6 import QtCore, QtGui, QtWidgets
@@ -162,6 +162,13 @@ def _event_xy(event: Any) -> tuple[float, float]:
     else:
         pt = event.pos()
     return (float(pt.x()), float(pt.y()))
+
+
+def _local_drop_paths(event: Any) -> list[str]:
+    mime = event.mimeData()
+    if mime is None or not mime.hasUrls():
+        return []
+    return [u.toLocalFile() for u in mime.urls() if u.isLocalFile()]
 
 
 def _qcolor(rgba: common.Color) -> Any:
@@ -1272,6 +1279,7 @@ class PyggyWidget(QtWidgets.QWidget):
         draw_fn: Callable[[Layout], None],
         theme: dict[str, Any] | None = None,
         parent: Any = None,
+        on_file_drop: FileDropFunc | None = None,
     ) -> None:
         super().__init__(parent)
         self._draw_fn = draw_fn
@@ -1290,9 +1298,11 @@ class PyggyWidget(QtWidgets.QWidget):
             clipboard_get_fn=self._qt_clipboard_get,
             clipboard_set_fn=self._qt_clipboard_set,
             cursor_hook=self._apply_cursor,
+            file_drop_hook=on_file_drop,
         )
         self.setMouseTracking(True)
         self.setFocusPolicy(_STRONG_FOCUS)
+        self.setAcceptDrops(on_file_drop is not None)
 
     def _apply_cursor(self, name: str) -> None:
         shape = _QT_CURSORS.get(name, _QT_CURSORS['default'])
@@ -1359,6 +1369,11 @@ class PyggyWidget(QtWidgets.QWidget):
         """Replace the draw_ui callback and request a redraw."""
         self._draw_fn = draw_fn
         self.refresh()
+
+    def set_on_file_drop(self, callback: FileDropFunc | None) -> None:
+        """Register or clear the OS file drop callback"""
+        self.ui._file_drop_hook = callback
+        self.setAcceptDrops(callback is not None)
 
     def refresh(self) -> None:
         """Request a redraw after mutating app_data outside pyggy."""
@@ -1481,6 +1496,32 @@ class PyggyWidget(QtWidgets.QWidget):
             self.ui.on_key_release(
                 _QT_KEY_TO_SYMBOL[qt_k], _qt_mods(event.modifiers()),
             )
+
+    def dragEnterEvent(self, event: Any) -> None:  # noqa: N802
+        if self.ui._file_drop_hook is not None and _local_drop_paths(event):
+            event.acceptProposedAction()
+        else:
+            event.ignore()
+
+    def dragMoveEvent(self, event: Any) -> None:  # noqa: N802
+        if self.ui._file_drop_hook is not None and _local_drop_paths(event):
+            event.acceptProposedAction()
+        else:
+            event.ignore()
+
+    def dropEvent(self, event: Any) -> None:  # noqa: N802
+        paths = (
+            _local_drop_paths(event)
+            if self.ui._file_drop_hook is not None
+            else []
+        )
+        if not paths:
+            event.ignore()
+            return
+        gx, gy = self._gl_pos(event)
+        self._last_pos = (gx, gy)
+        self.ui.on_file_drop(gx, gy, paths)
+        event.acceptProposedAction()
 
     def closeEvent(self, event: Any) -> None:  # noqa: N802
         self.ui.delete()
