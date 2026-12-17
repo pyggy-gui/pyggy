@@ -511,6 +511,14 @@ elif tab == 'Notes':
     layout.prop(app_data, 'notes', widget='text_area', height=120)
 ```
 
+Pass `on_close` to show a close cross on each tab. Clicking it calls `on_close(value)` and does not change the active tab, so pick a new one when the active tab is closed:
+
+```python
+tab = layout.tabs(app_data, 'active_doc', docs, on_close=docs.remove)
+if tab not in docs and docs:
+    app_data['active_doc'] = tab = docs[0]
+```
+
 ### `list_view`
 
 Scrollable selectable list bound to an integer active index:

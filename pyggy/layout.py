@@ -1473,8 +1473,13 @@ class Layout:
         height: float | None = None,
         expand: bool = False,
         enabled: bool = True,
+        on_close: Callable[[Any], None] | None = None,
     ) -> Any:
-        """Display a horizontal tab bar bound to data[key] and return value."""
+        """Display a horizontal tab bar bound to data[key] and return value.
+
+        With on_close, each tab shows a close cross: clicking it calls
+        on_close(value) and does not change the active tab.
+        """
         target = self._target()
         if target._suppressed:
             return prop.get_prop(data, key)
@@ -1491,7 +1496,7 @@ class Layout:
                 target,
                 lambda: widgets.interact_tabs(
                     self.ui, wid, self.ui.rects.get(wid), data, key, norm,
-                    expand=expand,
+                    expand=expand, on_close=on_close,
                 ),
             )
         else:
@@ -1502,6 +1507,7 @@ class Layout:
             h,
             lambda rect, _rad: widgets.render_tabs(
                 self.ui, wid, rect, data, key, norm, expand=expand,
+                closable=on_close is not None,
             ),
             enabled=is_en,
         )

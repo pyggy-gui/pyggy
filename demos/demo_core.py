@@ -42,6 +42,7 @@ def main() -> None:
     render_cfg = RenderConfig()
     theme = pyggy.make_theme()
     status = {'message': 'ready (0% idle cpu event-driven loop)'}
+    docs = {'names': ['shot_010', 'shot_020', 'shot_030'], 'active': 'shot_010'}
     app_ref: dict[str, pyggy.App | None] = {'app': None}
 
     def set_preset(
@@ -181,6 +182,26 @@ def main() -> None:
                 f"frames={app_data['frames']}  "
                 f"enabled={app_data['enabled']}  engine={render_cfg.engine}",
             )
+
+        if p := right.panel('closable tabs'):
+            names = docs['names']
+            if names:
+                tab = p.tabs(
+                    docs, 'active', names, on_close=names.remove,
+                )
+            # The tab may have just been closed, maybe the last one
+            if not names:
+                p.label('all tabs closed', muted=True)
+            else:
+                if tab not in names:
+                    docs['active'] = tab = names[0]
+                p.label(f'editing {tab}', muted=True)
+            if p.button('+ new tab'):
+                name = f'shot_{len(names) * 10 + 10:03d}'
+                while name in names:
+                    name += '_'
+                names.append(name)
+                docs['active'] = name
 
         if p := right.panel('collapsed panel', default_open=False):
             p.label('hidden primitives use zero recreation cost.')

@@ -1718,6 +1718,7 @@ def _tab_rects(
     rect: Rect,
     items: list[tuple[Any, str, Any]],
     expand: bool,
+    closable: bool = False,
 ) -> list[Rect]:
     """Compute per-tab Top-Left rects (compact Qt-style or full-width)."""
     x, y, w, h = rect
@@ -1748,7 +1749,8 @@ def _tab_rects(
             else 0.0
         )
         min_w = 48.0 if lbl else (h + 8.0)
-        widths.append(max(min_w, tw + ico_w + 26.0))
+        close_w = tab_close_size + 4.0 if closable else 0.0
+        widths.append(max(min_w, tw + ico_w + 26.0 + close_w))
 
     total_w = sum(widths) - border * max(0, count - 1)
     if total_w > w and sum(widths) > 0.0:
@@ -1766,6 +1768,16 @@ def _tab_rects(
     return rects
 
 
+tab_close_size = 16.0
+
+
+def _tab_close_rect(tab_rect: Rect) -> Rect:
+    """Return the rect of the close cross at the right of a tab."""
+    tx, ty, tw, th = tab_rect
+    size = tab_close_size
+    return (tx + tw - size - 6.0, ty + (th - size) * 0.5, size, size)
+
+
 def interact_tabs(
     ui: Any,
     widget_id: Any,
@@ -1774,16 +1786,30 @@ def interact_tabs(
     key: str,
     items: list[tuple[Any, str, Any]],
     expand: bool = False,
+    on_close: Any = None,
 ) -> Any:
-    """Handle clicks on a horizontal tab bar and return current active tab."""
+    """Handle clicks on a horizontal tab bar and return current active tab.
+
+    With on_close, each tab shows a close cross that calls on_close(value).
+    """
     current = prop.get_prop(data, key)
     if rect is None or not items:
         return current
+    closable = on_close is not None
     for idx, ((val, _lbl, _ico), tab_rect) in enumerate(
-        zip(items, _tab_rects(ui, rect, items, expand)),
+        zip(items, _tab_rects(ui, rect, items, expand, closable)),
     ):
         tab_id = (widget_id, 'tab', idx)
-        hovered = ui.hit_test(tab_rect, tab_id)
+        close_hovered = False
+        if closable:
+            close_id = (widget_id, 'close', idx)
+            close_hovered = ui.hit_test(_tab_close_rect(tab_rect), tab_id)
+            if close_hovered:
+                ui.hot_id = close_id
+            if ui.handle_button_click(close_id, close_hovered):
+                on_close(val)
+                ui.mark_modified(widget_id)
+        hovered = ui.hit_test(tab_rect, tab_id) and not close_hovered
         if hovered:
             ui.hot_id = tab_id
         if ui.handle_button_click(tab_id, hovered):
@@ -1802,6 +1828,7 @@ def render_tabs(
     key: str,
     items: list[tuple[Any, str, Any]],
     expand: bool = False,
+    closable: bool = False,
 ) -> None:
     """Render a compact Qt/Blender-style top-rounded tab bar."""
     if not items:
@@ -1812,7 +1839,7 @@ def render_tabs(
     border = theme['border_width']
     r = theme['corner_radius']
     content_layer = ui.layer(graphics.LAYER_CONTENT)
-    rects = _tab_rects(ui, rect, items, expand)
+    rects = _tab_rects(ui, rect, items, expand, closable)
 
     if not expand:
         base_rect = (x, y + h - border, w, border)
@@ -1849,8 +1876,31 @@ def render_tabs(
                 (tab_id, 'ind'), bar_rect, theme['accent'],
                 ui.layer(graphics.LAYER_WIDGET_FG),
             )
+        if not closable:
+            overlays.draw_icon_label(
+                ui, tab_id, tab_rect, lbl, ico, fg, content_layer,
+            )
+            continue
+        # Label left of the close cross
+        close_rect = _tab_close_rect(tab_rect)
+        label_rect = (tx, y, close_rect[0] - tx, h)
         overlays.draw_icon_label(
-            ui, tab_id, tab_rect, lbl, ico, fg, content_layer,
+            ui, tab_id, label_rect, lbl, ico, fg, content_layer,
+        )
+        close_id = (widget_id, 'close', idx)
+        close_hot = ui.hot_id == close_id
+        if close_hot:
+            ui.draw_box(
+                (close_id, 'bg'), close_rect, theme['widget_hot'],
+                theme['widget_hot'], ui.layer(graphics.LAYER_WIDGET_FG),
+                radii=(3.0, 3.0, 3.0, 3.0),
+            )
+        cx = close_rect[0] + close_rect[2] * 0.5
+        cy = close_rect[1] + close_rect[3] * 0.5
+        ui.draw_text(
+            (close_id, 'x'), '\u2715', cx, cy,
+            theme['text'] if close_hot else theme['text_muted'],
+            content_layer, align='center', size=theme['font_size'] * 0.8,
         )
 
 

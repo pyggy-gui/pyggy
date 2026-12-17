@@ -1203,6 +1203,33 @@ class TestNavigationAndWidgets(unittest.TestCase):
         click_at(ctx, draw_ui, x, y)
         self.assertEqual(clicks, ['bottom'])
 
+    def test_closable_tabs_call_on_close(self) -> None:
+        from pyggy import widgets
+
+        ctx, _ = make_headless_ui(400.0, 120.0)
+        data: dict[str, Any] = {'tab': 'a'}
+        tabs = ['a', 'b', 'c']
+        closed: list[str] = []
+
+        def draw_ui(layout: Any) -> None:
+            layout.tabs(data, 'tab', list(tabs), on_close=closed.append)
+
+        ctx.build(draw_ui)
+        rect = next(r for k, r in ctx.rects.items() if "'tabs'" in str(k))
+        norm = widgets.normalize_items(tabs)
+        tab_b = widgets._tab_rects(ctx, rect, norm, False, True)[1]
+
+        # Click on the cross closes the tab without selecting it
+        cx, cy, cw, ch = widgets._tab_close_rect(tab_b)
+        click_at(ctx, draw_ui, cx + cw * 0.5, cy + ch * 0.5)
+        self.assertEqual(closed, ['b'])
+        self.assertEqual(data['tab'], 'a')
+
+        # Click on the label selects the tab
+        click_at(ctx, draw_ui, tab_b[0] + 8.0, tab_b[1] + tab_b[3] * 0.5)
+        self.assertEqual(closed, ['b'])
+        self.assertEqual(data['tab'], 'b')
+
     def test_button_color_and_text_color(self) -> None:
         ctx, cache = make_headless_ui(480.0, 120.0)
 
