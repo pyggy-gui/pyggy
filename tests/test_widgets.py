@@ -1132,7 +1132,7 @@ class TestNavigationAndWidgets(unittest.TestCase):
     def test_offset_wheel_value_bar_goes_negative(self) -> None:
         from pyggy import widgets
 
-        ctx, _ = make_headless_ui(300.0, 260.0)
+        ctx, cache = make_headless_ui(300.0, 260.0)
         data: dict[str, Any] = {'add': [0.1, -0.05, 0.0]}
 
         def draw_ui(layout: Any) -> None:
@@ -1142,6 +1142,12 @@ class TestNavigationAndWidgets(unittest.TestCase):
             )
 
         ctx.build(draw_ui)
+        vbar_entry = next(
+            e['state'] for k, e in cache.entries.items()
+            if isinstance(k, tuple) and k[-1] == 'vbar_bg'
+        )
+        # Neutral offset around 0.0 shows mid-grey gradient, not pure black
+        self.assertGreater(vbar_entry['top_color'][0], 0.45)
         rect = next(r for k, r in ctx.rects.items() if "'add'" in str(k))
         _, _, vbar, _, _ = widgets._color_picker_rects(
             rect, 3, 'add', ctx.theme['row_height'],

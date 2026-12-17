@@ -1403,8 +1403,9 @@ def render_prop_color(
     vbar_id = (widget_id, 'vbar')
     vbar_hot = ui.hit_test(vbar_rect, widget_id)
     vbar_drag = ui.drag_state is not None and ui.drag_state['id'] == vbar_id
-    top_v = min(1.0, max(0.0, v))
-    bot_v = min(1.0, max(0.0, v - 1.0))
+    base_v = v if wheel == 'hsv' else (v + 0.5)
+    top_v = min(1.0, max(0.0, base_v))
+    bot_v = min(1.0, max(0.0, base_v - 1.0))
     vr = min(3.0, theme['corner_radius'])
     ui.cache.v_gradient_rect(
         (widget_id, 'vbar_bg'),
