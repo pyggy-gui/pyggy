@@ -46,6 +46,7 @@ _RIGHT_BTN = _enum(QtCore.Qt, 'MouseButton', 'RightButton')
 _MID_BTN = _enum(QtCore.Qt, 'MouseButton', 'MiddleButton')
 
 _STRONG_FOCUS = _enum(QtCore.Qt, 'FocusPolicy', 'StrongFocus')
+_POPUP_WINDOW = _enum(QtCore.Qt, 'WindowType', 'Popup')
 _QT_CURSORS = {
     'default': _enum(QtCore.Qt, 'CursorShape', 'ArrowCursor'),
     'text': _enum(QtCore.Qt, 'CursorShape', 'IBeamCursor'),
@@ -1369,6 +1370,12 @@ class PyggyWidget(QtWidgets.QWidget):
             self.ui.on_mouse_motion(gx, gy, dx, dy)
 
     def mousePressEvent(self, event: Any) -> None:  # noqa: N802
+        x, y = _event_xy(event)
+        is_outside = not (0 <= x < self.width() and 0 <= y < self.height())
+        if self.windowType() == _POPUP_WINDOW and is_outside:
+            # Qt closes a popup window clicked outside in QWidget's handler
+            super().mousePressEvent(event)
+            return
         self.setFocus()
         gx, gy = self._gl_pos(event)
         self._last_pos = (gx, gy)
@@ -1413,6 +1420,10 @@ class PyggyWidget(QtWidgets.QWidget):
         sym = _QT_KEY_TO_SYMBOL.get(qt_k)
         if sym is not None:
             if self.ui.on_key_press(sym, mods):
+                return
+            if sym == common.KEY_ESCAPE:
+                # Unused Escape: Qt closes a popup window in QWidget's handler
+                super().keyPressEvent(event)
                 return
         txt = event.text()
         if (
