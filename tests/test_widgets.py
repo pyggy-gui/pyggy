@@ -413,7 +413,7 @@ class TestNavigationAndWidgets(unittest.TestCase):
 
     def test_qt_qpainter_cache_and_caret_without_opengl(self) -> None:
         try:
-            from PySide6 import QtGui
+            from PySide6 import QtGui, QtWidgets
         except ImportError:
             self.skipTest('PySide6 not installed')
 
@@ -421,9 +421,11 @@ class TestNavigationAndWidgets(unittest.TestCase):
             'WAYLAND_DISPLAY',
         ):
             os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
-        qt_app = QtGui.QGuiApplication.instance()
+        # QApplication rather than QGuiApplication, so later tests can create
+        # widgets in the same process
+        qt_app = QtWidgets.QApplication.instance()
         if qt_app is None:
-            qt_app = QtGui.QGuiApplication([])
+            qt_app = QtWidgets.QApplication([])
 
         from pyggy import qt as qt_mod
         from pyggy.ui import UiContext
@@ -1406,6 +1408,47 @@ class TestNavigationAndWidgets(unittest.TestCase):
         pix_svg = cache.resolve_image(svg_path)
         self.assertIsNotNone(pix_svg)
         self.assertGreater(pix_svg.width(), 0)
+
+    def test_qt_text_double_click_selects_word(self) -> None:
+        os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
+        try:
+            from pyggy import qt as qt_mod
+        except ImportError:
+            self.skipTest('PySide6/PySide2 not installed')
+
+        # Keep a reference, Qt needs the application alive for widgets
+        app = qt_mod.QtWidgets.QApplication.instance()
+        if app is None:
+            app = qt_mod.QtWidgets.QApplication([])
+
+        data = {'s': 'hello big_world foo'}
+        widget = qt_mod.PyggyWidget(lambda layout: layout.prop(data, 's'))
+        widget.resize(400, 60)
+        widget.grab()
+        rect = next(
+            r for k, r in widget.ui.rects.items() if 'prop' in str(k)
+        )
+        x = rect[0] + rect[2] / 2
+        y = widget.height() - (rect[1] + rect[3] / 2)
+
+        def click() -> None:
+            widget.ui.on_mouse_press(x, y, mouse.LEFT, 0)
+            widget.ui.on_mouse_release(x, y, mouse.LEFT, 0)
+            widget.grab()
+
+        def selection() -> str:
+            caret = widget.ui.focused_editor['bundle']['caret']
+            start, end = sorted((caret.mark, caret.position))
+            return data['s'][start:end]
+
+        # The first click gives focus, then put the caret inside big_world
+        click()
+        caret = widget.ui.focused_editor['bundle']['caret']
+        caret._hit_index = lambda _x, _y: 8
+        click()
+        self.assertEqual(selection(), 'big_world')
+        click()
+        self.assertEqual(selection(), 'hello big_world foo')
 
     def test_list_and_tree_keyboard_nav_activate_and_deselect(self) -> None:
         from pyggy import common

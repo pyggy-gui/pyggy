@@ -6,6 +6,7 @@ natively via ``QtGui.QPainter`` inside a standard ``QtWidgets.QWidget``.
 Designed for both standalone PySide apps and VFX DCCs (Nuke, Maya, Houdini).
 """
 
+import time
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -315,6 +316,9 @@ class _QtCaret:
         self.mark: int | None = None
         self.visible = False
         self.blink_on = True
+        # Time and count of quick successive clicks, for word/line selection
+        self._click_time = 0.0
+        self._click_count = 0
 
     def _sync_selection(self) -> None:
         if self.mark is None:
@@ -460,7 +464,35 @@ class _QtCaret:
                 break
         return off + best
 
+    def _count_click(self) -> int:
+        now = time.monotonic()
+        interval = QtWidgets.QApplication.doubleClickInterval() / 1000.0
+        if now - self._click_time <= interval:
+            self._click_count += 1
+        else:
+            self._click_count = 1
+        self._click_time = now
+        return self._click_count
+
+    def _select_word(self, idx: int) -> None:
+        txt = self._doc.text
+        start = end = idx
+        while start > 0 and (txt[start - 1].isalnum() or txt[start - 1] == '_'):
+            start -= 1
+        while end < len(txt) and (txt[end].isalnum() or txt[end] == '_'):
+            end += 1
+        self.mark = start
+        self.position = end
+
+    def _select_line(self, idx: int) -> None:
+        txt = self._doc.text
+        self.mark = txt.rfind('\n', 0, idx) + 1
+        end = txt.find('\n', idx)
+        self.position = len(txt) if end == -1 else end
+
     def move_to_point(self, x: float, y: float) -> None:
+        # The click giving focus counts as the first click of a double click
+        self._count_click()
         self.mark = None
         self.position = self._hit_index(x, y)
         self.blink_on = True
@@ -470,10 +502,16 @@ class _QtCaret:
         self, x: float, y: float, _button: int, modifiers: int,
     ) -> None:
         idx = self._hit_index(x, y)
+        count = self._count_click()
         if modifiers & common.MOD_SHIFT:
             if self.mark is None:
                 self.mark = self.position
             self.position = idx
+        elif count == 2:
+            self._select_word(idx)
+        elif count >= 3:
+            self._select_line(idx)
+            self._click_count = 0
         else:
             self.mark = None
             self.position = idx
