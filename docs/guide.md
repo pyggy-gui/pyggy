@@ -385,6 +385,14 @@ layout.prop(app_data, 'tint', label='tint', widget='color')
 layout.prop(
     app_data, 'tint', label='tint', widget='color', expand=True, height=132,
 )
+
+# Offset wheel for color grading (add / offset knobs): the wheel shifts the
+# color around its rgb mean, the bar moves the mean, values can be negative
+# (double-click on the bar resets the mean to 0.0)
+layout.prop(
+    app_data, 'offset', label='offset', widget='color', expand=True,
+    wheel='offset',
+)
 ```
 
 ### Binding to plain Python objects

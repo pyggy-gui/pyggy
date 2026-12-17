@@ -990,6 +990,52 @@ def _rgb_to_hsv_state(
     return prev_h, prev_s, 0.0
 
 
+# Offset reached at the wheel edge, and angle of the r, g, b axes (hsv hues)
+offset_wheel_range = 0.5
+_offset_axes = (0.0, 2.0 * math.pi / 3.0, 4.0 * math.pi / 3.0)
+
+
+def _wheel_state(
+    ui: Any,
+    widget_id: Any,
+    seq: list[Any] | tuple[Any, ...],
+    wheel: str,
+) -> tuple[float, float, float]:
+    """Read (angle, radius, bar value) of a color for the wheel mode.
+
+    hsv: hue, saturation and value of the color.
+    offset: direction and amount of the color shift around the rgb mean,
+    which is the bar value and can be negative.
+    """
+    if wheel == 'hsv':
+        return _rgb_to_hsv_state(ui, widget_id, seq)
+    rgb = [float(c) for c in seq[:3]]
+    master = sum(rgb) / 3.0
+    # Project the zero-sum shift on the wheel plane
+    px = sum((c - master) * math.cos(a) for c, a in zip(rgb, _offset_axes))
+    py = sum((c - master) * math.sin(a) for c, a in zip(rgb, _offset_axes))
+    # Radius 1 is the wheel edge, a larger shift goes past it
+    s = math.hypot(px, py) * 2.0 / 3.0 / offset_wheel_range
+    prev_h, _ = ui.color_states.get(widget_id, (0.0, 0.0))
+    h = (math.atan2(py, px) / (2.0 * math.pi)) % 1.0 if s > 1e-5 else prev_h
+    ui.color_states[widget_id] = (h, s)
+    return h, s, master
+
+
+def _wheel_rgb(
+    wheel: str, h: float, s: float, v: float,
+) -> tuple[float, float, float]:
+    """Return the rgb color of a wheel position and bar value."""
+    if wheel == 'hsv':
+        return colorsys.hsv_to_rgb(h, s, v)
+    angle = h * 2.0 * math.pi
+    r, g, b = (
+        v + offset_wheel_range * s * math.cos(angle - a)
+        for a in _offset_axes
+    )
+    return r, g, b
+
+
 def _write_rgb_channels(
     data: Any,
     key: str,
@@ -1068,6 +1114,7 @@ def interact_prop_color(
     label: str,
     expand: bool,
     wheel_h: float | None = None,
+    wheel: str = 'hsv',
 ) -> bool:
     """Handle color swatch popup toggle or inline wheel + infinite V bar."""
     if rect is None:
@@ -1094,7 +1141,7 @@ def interact_prop_color(
     _, wheel_rect, vbar_rect, rgb_rects, alpha_rect = _color_picker_rects(
         rect, count, label, row_h, border, wheel_h=wheel_h,
     )
-    h, s, v = _rgb_to_hsv_state(ui, widget_id, seq)
+    h, s, v = _wheel_state(ui, widget_id, seq, wheel)
     changed = False
 
     # --- 1. Hue/Saturation Wheel ---
@@ -1130,7 +1177,7 @@ def interact_prop_color(
             'cur_x': math.cos(new_h * 2.0 * math.pi) * (new_s * inner_r),
             'cur_y': math.sin(new_h * 2.0 * math.pi) * (new_s * inner_r),
         }
-        r_out, g_out, b_out = colorsys.hsv_to_rgb(new_h, new_s, v)
+        r_out, g_out, b_out = _wheel_rgb(wheel, new_h, new_s, v)
         _write_rgb_channels(data, key, r_out, g_out, b_out)
         h, s = new_h, new_s
         changed = True
@@ -1173,8 +1220,8 @@ def interact_prop_color(
             else h
         )
         ui.color_states[widget_id] = (new_h, new_s)
-        r_out, g_out, b_out = colorsys.hsv_to_rgb(
-            new_h, new_s, drag['start_v'],
+        r_out, g_out, b_out = _wheel_rgb(
+            wheel, new_h, new_s, drag['start_v'],
         )
         _write_rgb_channels(data, key, r_out, g_out, b_out)
         h, s = new_h, new_s
@@ -1187,9 +1234,10 @@ def interact_prop_color(
         ui.set_cursor('size_ns')
     if vbar_hot and ui.mouse_pressed:
         if ui.double_clicked:
-            r_out, g_out, b_out = colorsys.hsv_to_rgb(h, s, 1.0)
+            # Reset to the neutral value: 1 for a color, 0 for an offset
+            v = 1.0 if wheel == 'hsv' else 0.0
+            r_out, g_out, b_out = _wheel_rgb(wheel, h, s, v)
             _write_rgb_channels(data, key, r_out, g_out, b_out)
-            v = 1.0
             changed = True
         else:
             ui.drag_state = {
@@ -1208,22 +1256,25 @@ def interact_prop_color(
         drag['prev_y'] = ui.mouse_y
         if dy != 0.0:
             step = 0.001 if ui.shift_down else 0.01
-            new_v = max(0.0, drag['val'] + dy * step)
+            new_v = drag['val'] + dy * step
+            if wheel == 'hsv':
+                new_v = max(0.0, new_v)
             drag['val'] = new_v
-            r_out, g_out, b_out = colorsys.hsv_to_rgb(
-                drag['h'], drag['s'], new_v,
+            r_out, g_out, b_out = _wheel_rgb(
+                wheel, drag['h'], drag['s'], new_v,
             )
             _write_rgb_channels(data, key, r_out, g_out, b_out)
             v = new_v
             changed = True
 
     # --- 3. Compact RGB numeric row + optional Alpha slider ---
+    min_rgb = 0.0 if wheel == 'hsv' else None
     for idx in range(3):
         sub_id = (widget_id, 'col', idx)
         slot = _SeqSlot(data, key, idx)
         if interact_prop_number(
             ui, sub_id, rgb_rects[idx], slot, 'val', False, 'number',
-            0.0, None, 0.01, 2,
+            min_rgb, None, 0.01, 2,
         ):
             changed = True
 
@@ -1248,6 +1299,7 @@ def render_prop_color(
     expand: bool = False,
     radii: Radii | None = None,
     wheel_h: float | None = None,
+    wheel: str = 'hsv',
 ) -> None:
     """Render a color swatch or inline HSV wheel + infinite value slider."""
     theme = ui.theme
@@ -1297,7 +1349,7 @@ def render_prop_color(
             rect, count, label, row_h, border, wheel_h=wheel_h,
         )
     )
-    h, s, v = _rgb_to_hsv_state(ui, widget_id, seq)
+    h, s, v = _wheel_state(ui, widget_id, seq, wheel)
 
     if hdr_rect is not None:
         draw_label(
@@ -1314,7 +1366,8 @@ def render_prop_color(
     ui.cache.color_wheel(
         (widget_id, 'wheel'),
         graphics.to_gl_rect(wheel_rect, ui.win_height),
-        min(1.0, v),
+        # An offset wheel shows its hues at full brightness
+        min(1.0, v) if wheel == 'hsv' else 1.0,
         theme['border'],
         border,
         ui.layer(graphics.LAYER_WIDGET),
@@ -1324,8 +1377,8 @@ def render_prop_color(
     cy = wy + wh_px * 0.5
     inner_r = max(1.0, wd * 0.5 - border - 1.0)
     angle = h * 2.0 * math.pi
-    dot_x = cx + math.cos(angle) * (s * inner_r)
-    dot_y = cy - math.sin(angle) * (s * inner_r)
+    dot_x = cx + math.cos(angle) * (min(1.0, s) * inner_r)
+    dot_y = cy - math.sin(angle) * (min(1.0, s) * inner_r)
     dot_d = 9.0
     dot_r = dot_d * 0.5
     dot_rect = (dot_x - dot_r, dot_y - dot_r, dot_d, dot_d)
@@ -1383,7 +1436,8 @@ def render_prop_color(
         render_prop_number(
             ui, sub_id, sub_rect, slot, 'val',
             '', False, 'number',
-            min_val=0.0, max_val=None, precision=2, radii=sub_rad,
+            min_val=0.0 if wheel == 'hsv' else None, max_val=None,
+            precision=2, radii=sub_rad,
         )
 
     if alpha_rect is not None:
@@ -1402,6 +1456,7 @@ def build_color_popup(
     data: Any,
     key: str,
     parent_wid: Any = None,
+    wheel: str = 'hsv',
 ) -> None:
     """Populate a floating color picker popup with HSV wheel and V bar."""
     seq = prop.get_prop(data, key)
@@ -1415,6 +1470,7 @@ def build_color_popup(
     popup_layout.label(hdr, muted=True, height=18.0)
     if popup_layout.prop(
         data, key, label='', widget='color', expand=True, height=144.0,
+        wheel=wheel,
     ):
         if parent_wid is not None:
             popup_layout.ui.modified_ids.add(parent_wid)

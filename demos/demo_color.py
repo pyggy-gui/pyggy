@@ -14,6 +14,7 @@ import pyggy  # noqa: E402
 def main() -> None:
     """Launch a color-grading demo with inline wheels and popup swatches."""
     app_data: dict[str, Any] = {
+        'offset': [-0.05, 0.0, 0.08],
         'lift': [0.25, 0.35, 0.55],
         'gamma': [0.92, 0.62, 0.45],
         'gain': [1.40, 1.10, 0.85],
@@ -29,6 +30,10 @@ def main() -> None:
                 muted=True,
             )
             cols = p.row()
+            cols.prop(
+                app_data, 'offset', label='offset (negative ok)',
+                widget='color', expand=True, height=132, wheel='offset',
+            )
             cols.prop(
                 app_data, 'lift', label='lift', widget='color',
                 expand=True, height=132,
@@ -62,6 +67,7 @@ def main() -> None:
         bar = layout.row(align=True)
         bar.stretch()
         if bar.button('reset'):
+            app_data['offset'] = [-0.05, 0.0, 0.08]
             app_data['lift'] = [0.25, 0.35, 0.55]
             app_data['gamma'] = [0.92, 0.62, 0.45]
             app_data['gain'] = [1.40, 1.10, 0.85]
@@ -70,7 +76,7 @@ def main() -> None:
     pyggy.run(
         draw_ui,
         title='pyggy - color wheel',
-        width=680,
+        width=860,
         height=470,
     )
 

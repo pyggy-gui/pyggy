@@ -1111,6 +1111,69 @@ class TestNavigationAndWidgets(unittest.TestCase):
         self.assertEqual(clicked_rows, ['sh010', 'sh020'])
         self.assertEqual(data['rows'][1]['exposure'], 0.0)
 
+    def test_offset_wheel_round_trip_keeps_mixed_signs(self) -> None:
+        from pyggy import widgets
+
+        ctx, _ = make_headless_ui()
+        colors = [
+            (-0.1, 0.0, 0.05),
+            (0.3, 0.3, 0.3),
+            (2.0, -1.0, 0.5),
+            (0.0, 0.0, 0.0),
+        ]
+        for color in colors:
+            h, s, v = widgets._wheel_state(ctx, 'w', color, 'offset')
+            rgb = widgets._wheel_rgb('offset', h, s, v)
+            for got, expected in zip(rgb, color):
+                self.assertAlmostEqual(got, expected, places=6)
+
+    def test_offset_wheel_value_bar_goes_negative(self) -> None:
+        from pyggy import widgets
+
+        ctx, _ = make_headless_ui(300.0, 260.0)
+        data: dict[str, Any] = {'add': [0.1, -0.05, 0.0]}
+
+        def draw_ui(layout: Any) -> None:
+            layout.prop(
+                data, 'add', label='add', widget='color', expand=True,
+                wheel='offset',
+            )
+
+        ctx.build(draw_ui)
+        rect = next(r for k, r in ctx.rects.items() if "'add'" in str(k))
+        _, _, vbar, _, _ = widgets._color_picker_rects(
+            rect, 3, 'add', ctx.theme['row_height'],
+            ctx.theme['border_width'],
+        )
+        x = vbar[0] + vbar[2] * 0.5
+        y = vbar[1] + vbar[3] * 0.5
+        shift = [c - sum(data['add']) / 3.0 for c in data['add']]
+        ctx.on_mouse_press(x, ctx.win_height - y, mouse.LEFT, 0)
+        ctx.build(draw_ui)
+        # Drag 30 px down: the mean goes 0.3 lower
+        ctx.on_mouse_drag(x, ctx.win_height - y - 30.0, 0.0, -30.0,
+                          mouse.LEFT, 0)
+        ctx.build(draw_ui)
+        ctx.on_mouse_release(x, ctx.win_height - y - 30.0, mouse.LEFT, 0)
+        ctx.build(draw_ui)
+
+        mean = sum(data['add']) / 3.0
+        self.assertAlmostEqual(mean, 0.05 / 3.0 - 0.3, places=3)
+        self.assertTrue(all(c < 0.0 for c in data['add']))
+        # The color shift around the mean is kept
+        for c, expected in zip(data['add'], shift):
+            self.assertAlmostEqual(c - mean, expected, places=3)
+
+    def test_color_prop_rejects_unknown_wheel(self) -> None:
+        ctx, _ = make_headless_ui()
+        data = {'tint': [0.5, 0.5, 0.5]}
+
+        def draw_ui(layout: Any) -> None:
+            layout.prop(data, 'tint', widget='color', wheel='balance')
+
+        with self.assertRaises(ValueError):
+            ctx.build(draw_ui)
+
     def test_button_color_and_text_color(self) -> None:
         ctx, cache = make_headless_ui(480.0, 120.0)
 

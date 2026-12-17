@@ -2247,8 +2247,13 @@ class Layout:
         height: float | None = None,
         enabled: bool = True,
         placeholder: str = '',
+        wheel: str = 'hsv',
     ) -> bool:
-        """Bind a data property directly to an interactive widget."""
+        """Bind a data property directly to an interactive widget.
+
+        wheel is the color wheel mode of widget='color': 'hsv' to pick a
+        color, 'offset' to shift a color around 0, negative values included.
+        """
         target = self._target()
         if target._suppressed:
             return False
@@ -2340,6 +2345,8 @@ class Layout:
             return changed
 
         if kind == 'color':
+            if wheel not in ('hsv', 'offset'):
+                raise ValueError(f"wheel must be 'hsv' or 'offset': {wheel!r}")
             count = min(4, len(value))
             col_h = (
                 widgets.color_expanded_height(count, lbl, row_h, height)
@@ -2349,21 +2356,23 @@ class Layout:
                 target, is_en,
                 lambda: widgets.interact_prop_color(
                     self.ui, wid, prev_rect, data, key, lbl, expand,
-                    wheel_h=height,
+                    wheel_h=height, wheel=wheel,
                 ),
             )
             self._add_leaf(
                 target, wid, col_h,
                 lambda rect, rad: widgets.render_prop_color(
                     self.ui, wid, rect, data, key, lbl,
-                    expand=expand, radii=rad, wheel_h=height,
+                    expand=expand, radii=rad, wheel_h=height, wheel=wheel,
                 ),
                 enabled=is_en,
             )
             if not expand and is_en:
                 pop = self.popup((wid, 'color_pop'), width=220.0)
                 if pop:
-                    widgets.build_color_popup(pop, data, key, parent_wid=wid)
+                    widgets.build_color_popup(
+                        pop, data, key, parent_wid=wid, wheel=wheel,
+                    )
             elif not expand and self.ui.is_popup_open((wid, 'color_pop')):
                 self.ui.close_popup()
             return changed or self.ui.was_modified(wid)
