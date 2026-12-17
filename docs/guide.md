@@ -438,6 +438,10 @@ if layout.button('Render', icon='assets/pyggy_icon.png') or layout.shortcut('ctr
 if layout.button(icon='assets/pyggy_icon.png'):  # compact icon-only toolbar button
     open_settings()
 
+# Custom RGB/RGBA button fill (auto-contrasting text), optional text_color & selected outline
+layout.button('Warm', color=(0.85, 0.45, 0.25), selected=True)
+layout.button('Custom', color=(0.2, 0.2, 0.2), text_color=(0.9, 0.8, 0.4, 1.0))
+
 if layout.shortcut('delete'):  # ignored automatically while typing
     delete_selected()
 

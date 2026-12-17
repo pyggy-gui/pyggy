@@ -113,7 +113,7 @@ qt_app.exec()
 - `box(padding=None, enabled=True)` & collapsible `panel(title, default_open=True, enabled=True)`
 - `frame(x, y, width, height, scrollable=False, border=True, enabled=True)` & `scroll_area(...)`
 - `menu_bar(enabled=True)` + `.menu(title, items, enabled=True)` (hover-switching, `'---'` separators)
-- `tabs(data, key, items, expand=False, enabled=True)` (compact Qt-style tabs by default, or full-width with `expand=True`)
+- `tabs(data, key, items, expand=False, on_close=None, enabled=True)` (compact Qt-style tabs by default, full-width with `expand=True`, optional close cross via `on_close(value)`)
 - `separator(height=None, line=True)` & `stretch(weight=1.0)` (flexible vertical or horizontal spacer)
 - **Disabling**: set `col.enabled = False` on any container or pass `enabled=False` to any widget; hover tooltips still trigger on disabled widgets.
 
@@ -123,18 +123,18 @@ qt_app.exec()
 - `bool`: toggle button (default) | `widget='checkbox'`
 - `int` / `float`: horizontal draggable field + click-to-type (default) | `widget='slider'`
 - `enum`: `widget='enum', items=[...]` dropdown (default) | joined radio buttons (`expand=True`)
-- `list` / `tuple` (2-4 numbers): `widget='vec'` (default) | `widget='color'` (swatch + HSV wheel popup, or inline wheel + infinite HDR value bar with `expand=True`)
+- `list` / `tuple` (2-4 numbers): `widget='vec'` (default) | `widget='color'` (swatch + HSV wheel popup, or inline wheel + infinite value bar with `expand=True`; pass `wheel='offset'` for signed color shifts around `0.0`)
 
 ### Display, Navigation, Overlays & Canvas
 
-- `label(text, align='left', muted=False)`, `button(text='', icon=None)`, `progress_bar(value)`
+- `label(text, align='left', muted=False)`, `button(text='', icon=None, color=None, text_color=None, selected=False)`, `progress_bar(value)`
 - `shortcut('ctrl+s')` + automatic `Tab` / `Shift+Tab` keyboard focus navigation across text, numeric, `bool`, and `enum` fields
 - `image(source, height=150, fit='contain'|'cover'|'stretch')` (file path including `.svg` on Qt, `QIcon`/`QPixmap`/`QImage`, or `pyglet.image`)
 - `list_view(items, data, active_index_key, height=140, icon_key='icon', icon_fn=None, on_activate=None)` (scrollable list with per-item icons, keyboard nav, double-click activation, and deselection)
 - `grid_view(items, data, active_index_key, item_size=(140, 100), spacing=6, mode='grid'|'list', show_label='below'|'hover'|'always'|'none', on_activate=None, height=260)` (virtualized selectable grid or list of images, color swatches, and text cards with arrow-key navigation)
 - `table(columns, rows, data, active_index_key, weights=None, resizable=True, sortable=True, editable=False, height=180)` (data-driven multi-column table with checkboxes, inline text/number editing, enum dropdowns, sliders, buttons, sorting, and arrow-key navigation)
 - `tree_view(nodes, data, active_key, height=180, name_key='name', label_key='label', icon_key='icon', checked_key='checked', on_activate=None)` (collapsible hierarchy on nested dicts: `label`-only nodes work out of the box with index paths, optional `name` for stable IDs, optional bool `checked` for native checkboxes + `Space` toggle, per-node icons, arrow-key navigation, and double-click activation)
-- **Icons everywhere**: pass `icon=` to `button(...)`, `icon_key`/`icon_fn` to `list_view`/`tree_view`, or `(value, label, icon)` / `{'value': ..., 'label': ..., 'icon': ...}` items to `tabs`, `enum` (dropdown/radio), `menu_bar.menu`, `context_menu`, and table enum columns.
+- **Icons everywhere**: pass `icon=` to `button(...)`, `icon_key`/`icon_fn` to `list_view`/`tree_view`, or `(value, label, icon)` / `{'value': ..., 'label': ..., 'icon': ...}` items to `tabs`, `enum` (dropdown/radio), `menu_bar.menu`, `context_menu`, and table enum columns. Built-in font-independent line icons (`'plus'`, `'close'`, `'left'`, `'right'`, `'up'`, `'down'`) work everywhere an icon is accepted.
 - `popup(popup_id, width=240, height=None, centered=False, backdrop=False, dismiss_on_outside=None)` / `open_popup(popup_id)` / `close_popup()`
 - `context_menu(items)` (right-click menu attached to previous widget) & `tooltip(text)` (delayed hover bubble)
 - `canvas(x, y, width, height, pan_zoom=True)` - clipped 2D viewport with local & world pan/zoom coords, filtered mouse events, and cached `draw_grid`, `draw_rect`, `draw_circle`, `draw_line`, `draw_bezier`, `draw_image`, `draw_text` (identical across Pyglet and `pyggy.qt`)
