@@ -1526,6 +1526,7 @@ class Layout:
         checked_key: str | None = 'checked',
         default_open: bool = True,
         on_activate: Callable[[Any, Any], None] | None = None,
+        selection_key: str | None = None,
         enabled: bool = True,
     ) -> bool:
         """Display a Blender Outliner-style collapsible tree view."""
@@ -1550,6 +1551,7 @@ class Layout:
                 checked_key=checked_key,
                 default_open=default_open,
                 on_activate=on_activate,
+                selection_key=selection_key,
             ),
         )
         self._add_leaf(
@@ -1569,6 +1571,7 @@ class Layout:
                 icon_key=icon_key,
                 checked_key=checked_key,
                 default_open=default_open,
+                selection_key=selection_key,
                 radii=rad,
             ),
             enabled=is_en,
@@ -2075,6 +2078,7 @@ class Layout:
         icon_key: str | None = 'icon',
         icon_fn: Callable[[Any], Any] | None = None,
         on_activate: Callable[[int, Any], None] | None = None,
+        selection_key: str | None = None,
         enabled: bool = True,
     ) -> bool:
         """Display a Blender UIList-style scrollable selectable list."""
@@ -2094,6 +2098,7 @@ class Layout:
                 data,
                 active_index_key,
                 on_activate=on_activate,
+                selection_key=selection_key,
             ),
         )
         self._add_leaf(
@@ -2110,6 +2115,7 @@ class Layout:
                 label_fn=label_fn,
                 icon_key=icon_key,
                 icon_fn=icon_fn,
+                selection_key=selection_key,
                 radii=rad,
             ),
             enabled=is_en,
@@ -2132,6 +2138,7 @@ class Layout:
         subtitle_key: str = 'subtitle',
         on_activate: Any = None,
         height: float | None = 260.0,
+        selection_key: str | None = None,
         enabled: bool = True,
     ) -> bool:
         """Display a virtualized selectable grid or list of tiles."""
@@ -2155,6 +2162,7 @@ class Layout:
                 mode=mode,
                 show_label=show_label,
                 on_activate=on_activate,
+                selection_key=selection_key,
             ),
         )
         self._add_leaf(
@@ -2177,6 +2185,7 @@ class Layout:
                 color_key=color_key,
                 label_key=label_key,
                 subtitle_key=subtitle_key,
+                selection_key=selection_key,
                 radii=rad,
             ),
             enabled=is_en,
@@ -2193,7 +2202,8 @@ class Layout:
         resizable: bool = True,
         sortable: bool = True,
         editable: bool | list[Any] | tuple[Any, ...] | set[Any] = False,
-        height: float = 180.0,
+        height: float | None = 180.0,
+        selection_key: str | None = None,
         enabled: bool = True,
     ) -> bool:
         """Display a sortable, resizable, editable multi-column table."""
@@ -2217,6 +2227,7 @@ class Layout:
                 resizable=resizable,
                 sortable=sortable,
                 editable=editable,
+                selection_key=selection_key,
             ),
         )
         self._add_leaf(
@@ -2235,6 +2246,7 @@ class Layout:
                 resizable=resizable,
                 sortable=sortable,
                 editable=editable,
+                selection_key=selection_key,
                 radii=rad,
             ),
             enabled=is_en,

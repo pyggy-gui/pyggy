@@ -140,6 +140,288 @@ def _row_bg_fg(
     return None, theme['text']
 
 
+def _row_sel_radii(
+    item_r: float,
+    selected: bool,
+    prev_sel: bool,
+    next_sel: bool,
+) -> Radii:
+    """Compute row highlight corner radii joining adjacent selected rows"""
+    if not selected:
+        return (0.0, 0.0, 0.0, 0.0)
+    top_r = 0.0 if prev_sel else item_r
+    bot_r = 0.0 if next_sel else item_r
+    return (top_r, top_r, bot_r, bot_r)
+
+
+def _consume_nav_key(
+    ui: Any,
+    key: int,
+    allow_shift: bool,
+) -> tuple[bool, bool]:
+    """Consume a navigation key unmodified or with Shift"""
+    if ui.consume_key(key, 0):
+        return (True, False)
+    if allow_shift and ui.consume_key(key, graphics.MOD_SHIFT):
+        return (True, True)
+    return (False, False)
+
+
+def _selection_mode(
+    data: Any,
+    key: str,
+    selection_key: str | None,
+) -> tuple[bool, bool, bool]:
+    """Return (is_multi, use_set, dual_mode) from bound data values"""
+    if selection_key is not None:
+        raw_sel = prop.get_prop(data, selection_key)
+        return (True, isinstance(raw_sel, set), True)
+    raw = prop.get_prop(data, key)
+    if isinstance(raw, (list, set)):
+        return (True, isinstance(raw, set), False)
+    return (False, False, False)
+
+
+def _read_selection(
+    ui: Any,
+    widget_id: Any,
+    data: Any,
+    key: str,
+    selection_key: str | None = None,
+    cast_int: bool = False,
+) -> dict[str, Any]:
+    """Read single or multi-selection state, active cursor, and anchor"""
+    is_multi, use_set, dual = _selection_mode(data, key, selection_key)
+    if not is_multi:
+        raw = prop.get_prop(data, key)
+        cur = (None if raw is None else int(raw)) if cast_int else raw
+        s_list = [cur] if cur is not None else []
+        return {
+            'multi': False,
+            'use_set': False,
+            'dual': False,
+            'list': s_list,
+            'set': set(s_list),
+            'cursor': cur,
+            'anchor': cur,
+        }
+    s_key = selection_key if dual else key
+    raw_sel = prop.get_prop(data, s_key)
+    seen: set[Any] = set()
+    s_list: list[Any] = []
+    if isinstance(raw_sel, (list, tuple, set)):
+        for val in raw_sel:
+            item = int(val) if cast_int else val
+            if item not in seen:
+                seen.add(item)
+                s_list.append(item)
+    st = ui.selection_states.get(widget_id, {})
+    if dual:
+        raw_act = prop.get_prop(data, key)
+        act = (
+            (None if raw_act is None else int(raw_act))
+            if cast_int
+            else raw_act
+        )
+        cursor = act if act is not None else st.get('cursor')
+    else:
+        cursor = st.get('cursor')
+        if cursor not in seen:
+            cursor = s_list[-1] if s_list else None
+    anchor = st.get('anchor')
+    if anchor is None:
+        anchor = cursor
+    return {
+        'multi': True,
+        'use_set': use_set,
+        'dual': dual,
+        'list': s_list,
+        'set': seen,
+        'cursor': cursor,
+        'anchor': anchor,
+    }
+
+
+def _write_selection(
+    ui: Any,
+    widget_id: Any,
+    data: Any,
+    key: str,
+    selection_key: str | None,
+    info: dict[str, Any],
+    new_list: list[Any],
+    new_cursor: Any,
+    new_anchor: Any,
+) -> bool:
+    """Persist selection back to app_data and update transient anchor/cursor"""
+    dedup: list[Any] = []
+    seen: set[Any] = set()
+    for val in new_list:
+        if val not in seen:
+            seen.add(val)
+            dedup.append(val)
+    ui.selection_states[widget_id] = {
+        'anchor': new_anchor,
+        'cursor': new_cursor,
+    }
+    changed = False
+    if info['multi']:
+        s_key = selection_key if info['dual'] else key
+        old_sel = prop.get_prop(data, s_key)
+        new_val: Any = set(dedup) if info['use_set'] else dedup
+        if new_val != old_sel or type(new_val) is not type(old_sel):
+            prop.set_prop(data, s_key, new_val)
+            changed = True
+        if info['dual']:
+            old_act = prop.get_prop(data, key)
+            if new_cursor != old_act:
+                prop.set_prop(data, key, new_cursor)
+                changed = True
+    else:
+        old_act = prop.get_prop(data, key)
+        if new_cursor != old_act:
+            prop.set_prop(data, key, new_cursor)
+            changed = True
+    if changed:
+        ui.mark_modified(widget_id)
+    return changed
+
+
+def _apply_click_selection(
+    ui: Any,
+    widget_id: Any,
+    order: Any,
+    hit_id: Any,
+    data: Any,
+    key: str,
+    selection_key: str | None = None,
+    cast_int: bool = False,
+) -> tuple[bool, Any]:
+    """Apply plain, Ctrl, Shift, or Ctrl+Shift click selection"""
+    info = _read_selection(ui, widget_id, data, key, selection_key, cast_int)
+    if not info['multi']:
+        if ui.ctrl_down and hit_id == info['cursor']:
+            changed = _write_selection(
+                ui, widget_id, data, key, selection_key, info, [], None, None,
+            )
+            return changed, None
+        changed = _write_selection(
+            ui, widget_id, data, key, selection_key, info,
+            [hit_id], hit_id, hit_id,
+        )
+        return changed, hit_id
+
+    if ui.shift_down and hit_id in order:
+        b_idx = order.index(hit_id)
+        if info['anchor'] in order:
+            a_idx = order.index(info['anchor'])
+        elif info['cursor'] in order:
+            a_idx = order.index(info['cursor'])
+        else:
+            a_idx = b_idx
+        lo, hi = (a_idx, b_idx) if a_idx <= b_idx else (b_idx, a_idx)
+        span = list(order[lo:hi + 1])
+        new_list = [*info['list'], *span] if ui.ctrl_down else span
+        changed = _write_selection(
+            ui, widget_id, data, key, selection_key, info,
+            new_list, hit_id, order[a_idx],
+        )
+        return changed, hit_id
+
+    if ui.ctrl_down:
+        if hit_id in info['set']:
+            new_list = [v for v in info['list'] if v != hit_id]
+            nxt_cur = new_list[-1] if new_list else None
+            changed = _write_selection(
+                ui, widget_id, data, key, selection_key, info,
+                new_list, nxt_cur, nxt_cur,
+            )
+            return changed, nxt_cur
+        new_list = [*info['list'], hit_id]
+        changed = _write_selection(
+            ui, widget_id, data, key, selection_key, info,
+            new_list, hit_id, hit_id,
+        )
+        return changed, hit_id
+
+    changed = _write_selection(
+        ui, widget_id, data, key, selection_key, info,
+        [hit_id], hit_id, hit_id,
+    )
+    return changed, hit_id
+
+
+def _apply_key_selection(
+    ui: Any,
+    widget_id: Any,
+    order: Any,
+    nxt_id: Any,
+    extend: bool,
+    data: Any,
+    key: str,
+    selection_key: str | None = None,
+    cast_int: bool = False,
+) -> bool:
+    """Apply plain or Shift-extended keyboard navigation selection"""
+    info = _read_selection(ui, widget_id, data, key, selection_key, cast_int)
+    if not info['multi'] or not extend or nxt_id not in order:
+        return _write_selection(
+            ui, widget_id, data, key, selection_key, info,
+            [nxt_id], nxt_id, nxt_id,
+        )
+    b_idx = order.index(nxt_id)
+    if info['anchor'] in order:
+        a_idx = order.index(info['anchor'])
+    elif info['cursor'] in order:
+        a_idx = order.index(info['cursor'])
+    else:
+        a_idx = b_idx
+    lo, hi = (a_idx, b_idx) if a_idx <= b_idx else (b_idx, a_idx)
+    span = list(order[lo:hi + 1])
+    return _write_selection(
+        ui, widget_id, data, key, selection_key, info,
+        span, nxt_id, order[a_idx],
+    )
+
+
+def _apply_select_all(
+    ui: Any,
+    widget_id: Any,
+    order: Any,
+    data: Any,
+    key: str,
+    selection_key: str | None = None,
+    cast_int: bool = False,
+) -> bool:
+    """Select all items in visual order (Ctrl+A in multi-select mode)"""
+    info = _read_selection(ui, widget_id, data, key, selection_key, cast_int)
+    if not info['multi'] or not order:
+        return False
+    all_ids = list(order)
+    cur = info['cursor'] if info['cursor'] in order else all_ids[-1]
+    anc = info['anchor'] if info['anchor'] in order else all_ids[0]
+    return _write_selection(
+        ui, widget_id, data, key, selection_key, info, all_ids, cur, anc,
+    )
+
+
+def _clear_selection(
+    ui: Any,
+    widget_id: Any,
+    data: Any,
+    key: str,
+    selection_key: str | None = None,
+    cast_int: bool = False,
+) -> bool:
+    """Clear current selection and reset transient anchor/cursor"""
+    info = _read_selection(ui, widget_id, data, key, selection_key, cast_int)
+    if not info['list'] and info['cursor'] is None:
+        return False
+    return _write_selection(
+        ui, widget_id, data, key, selection_key, info, [], None, None,
+    )
+
+
 # ---------------------------------------------------------------------------
 # list_view
 # ---------------------------------------------------------------------------
@@ -153,6 +435,7 @@ def interact_list_view(
     data: Any,
     active_index_key: str,
     on_activate: Callable[[int, Any], None] | None = None,
+    selection_key: str | None = None,
 ) -> bool:
     """Handle clicks, double-click activation, and key nav in list_view."""
     if rect is None:
@@ -170,8 +453,12 @@ def interact_list_view(
     view_rect = (x + pad, y + pad, item_w, view_h)
     scroll_state = ui.get_scroll(widget_id)
     scroll_y = scroll_state[1]
-    raw_cur = prop.get_prop(data, active_index_key)
-    cur_idx: int | None = None if raw_cur is None else int(raw_cur)
+    order = range(count)
+    sel_info = _read_selection(
+        ui, widget_id, data, active_index_key, selection_key, cast_int=True,
+    )
+    cur_idx: int | None = sel_info['cursor']
+    is_multi = sel_info['multi']
     changed = False
 
     if ui.hit_test(view_rect, widget_id) and ui.mouse_pressed:
@@ -186,24 +473,25 @@ def interact_list_view(
 
         if hit_idx is not None:
             ui.focus_widget(widget_id)
-            if ui.ctrl_down and hit_idx == cur_idx:
-                prop.set_prop(data, active_index_key, None)
-                ui.mark_modified(widget_id)
-                cur_idx = None
-                changed = True
-            elif hit_idx != cur_idx:
-                prop.set_prop(data, active_index_key, hit_idx)
-                ui.mark_modified(widget_id)
-                cur_idx = hit_idx
-                changed = True
-            if ui.double_clicked and on_activate is not None:
+            did, cur_idx = _apply_click_selection(
+                ui, widget_id, order, hit_idx, data,
+                active_index_key, selection_key, cast_int=True,
+            )
+            changed = changed or did
+            if (
+                ui.double_clicked
+                and not ui.ctrl_down
+                and not ui.shift_down
+                and on_activate is not None
+            ):
                 on_activate(hit_idx, items[hit_idx])
         else:
             if ui.focused_id == widget_id:
                 ui.focused_id = None
-            if cur_idx is not None:
-                prop.set_prop(data, active_index_key, None)
-                ui.mark_modified(widget_id)
+            if _clear_selection(
+                ui, widget_id, data, active_index_key, selection_key,
+                cast_int=True,
+            ):
                 cur_idx = None
                 changed = True
 
@@ -213,22 +501,41 @@ def interact_list_view(
         and ui.open_menu is None
         and count > 0
     ):
+        if is_multi and ui.consume_key(graphics.KEY_A, graphics.MOD_ACCEL):
+            if _apply_select_all(
+                ui, widget_id, order, data, active_index_key, selection_key,
+                cast_int=True,
+            ):
+                changed = True
+            return changed
+
         page = max(1, int(view_h // max(1.0, row_h)))
         base = 0 if cur_idx is None else max(0, min(count - 1, cur_idx))
         nxt: int | None = None
-        if ui.consume_key(graphics.KEY_UP):
-            nxt = max(0, base - 1) if cur_idx is not None else 0
-        elif ui.consume_key(graphics.KEY_DOWN):
-            nxt = min(count - 1, base + 1) if cur_idx is not None else 0
-        elif ui.consume_key(graphics.KEY_HOME):
-            nxt = 0
-        elif ui.consume_key(graphics.KEY_END):
-            nxt = count - 1
-        elif ui.consume_key(graphics.KEY_PAGEUP):
-            nxt = max(0, base - page) if cur_idx is not None else 0
-        elif ui.consume_key(graphics.KEY_PAGEDOWN):
-            nxt = min(count - 1, base + page) if cur_idx is not None else 0
-        elif (
+        extend = False
+        for key_code, target_idx in (
+            (graphics.KEY_UP, max(0, base - 1) if cur_idx is not None else 0),
+            (
+                graphics.KEY_DOWN,
+                min(count - 1, base + 1) if cur_idx is not None else 0,
+            ),
+            (graphics.KEY_HOME, 0),
+            (graphics.KEY_END, count - 1),
+            (
+                graphics.KEY_PAGEUP,
+                max(0, base - page) if cur_idx is not None else 0,
+            ),
+            (
+                graphics.KEY_PAGEDOWN,
+                min(count - 1, base + page) if cur_idx is not None else 0,
+            ),
+        ):
+            hit, shifted = _consume_nav_key(ui, key_code, is_multi)
+            if hit:
+                nxt = target_idx
+                extend = shifted
+                break
+        if nxt is None and (
             ui.consume_key(graphics.KEY_RETURN)
             or ui.consume_key(graphics.KEY_ENTER)
         ):
@@ -236,11 +543,13 @@ def interact_list_view(
                 if on_activate is not None:
                     on_activate(cur_idx, items[cur_idx])
 
-        if nxt is not None and nxt != cur_idx:
-            prop.set_prop(data, active_index_key, nxt)
+        if nxt is not None:
             _rows_ensure_visible(nxt, row_h, content_h, view_h, scroll_state)
-            ui.mark_modified(widget_id)
-            changed = True
+            if _apply_key_selection(
+                ui, widget_id, order, nxt, extend, data,
+                active_index_key, selection_key, cast_int=True,
+            ):
+                changed = True
 
     return changed
 
@@ -255,6 +564,7 @@ def render_list_view(
     label_fn: Callable[[Any], str] | None = None,
     icon_key: str | None = 'icon',
     icon_fn: Callable[[Any], Any] | None = None,
+    selection_key: str | None = None,
     radii: Radii | None = None,
 ) -> None:
     """Render a Blender UIList-style scrollable selectable list."""
@@ -288,8 +598,9 @@ def render_list_view(
         (widget_id, 'lv_clip'), clip_rect, ui.layer(graphics.LAYER_WIDGET_FG),
     )
 
-    raw_cur = prop.get_prop(data, active_index_key)
-    current_idx: int | None = None if raw_cur is None else int(raw_cur)
+    sel_set = _read_selection(
+        ui, widget_id, data, active_index_key, selection_key, cast_int=True,
+    )['set']
     in_view = ui.hit_test(clip_rect, widget_id)
     item_r = max(0.0, r - 1.5)
     t_pad = theme['text_padding']
@@ -299,17 +610,17 @@ def render_list_view(
         if iy + row_h < y + pad or iy > y + h - pad:
             continue
         item_rect = (x + pad, iy, item_w, row_h)
-        selected = idx == current_idx
+        selected = idx in sel_set
         hovered = in_view and ui.point_in_rect(item_rect)
         bg, fg = _row_bg_fg(theme, selected, hovered, idx)
 
         if bg is not None:
+            row_rad = _row_sel_radii(
+                item_r, selected, (idx - 1) in sel_set, (idx + 1) in sel_set,
+            )
             ui.draw_rect(
                 (widget_id, 'lv_row', idx), item_rect, bg, 0,
-                radii=(item_r, item_r, item_r, item_r) if selected else (
-                    0.0, 0.0, 0.0, 0.0
-                ),
-                parent=clip_group,
+                radii=row_rad, parent=clip_group,
             )
 
         if label_fn is not None:
@@ -438,6 +749,7 @@ def interact_tree_view(
     checked_key: str | None = 'checked',
     default_open: bool = True,
     on_activate: Callable[[Any, Any], None] | None = None,
+    selection_key: str | None = None,
 ) -> bool:
     """Handle clicks, expand/collapse, double-click, and keys in tree_view."""
     if rect is None:
@@ -447,6 +759,7 @@ def interact_tree_view(
         icon_key=None,
     )
     count = len(rows)
+    row_ids = [r[0] for r in rows]
     theme = ui.theme
     row_h = theme['row_height']
     x, y, w, h = rect
@@ -460,7 +773,11 @@ def interact_tree_view(
     view_rect = (x + pad, y + pad, item_w, view_h)
     scroll_state = ui.get_scroll(widget_id)
     scroll_y = scroll_state[1]
-    current_id = prop.get_prop(data, active_key)
+    sel_info = _read_selection(
+        ui, widget_id, data, active_key, selection_key,
+    )
+    current_id = sel_info['cursor']
+    is_multi = sel_info['multi']
     changed = False
 
     if ui.hit_test(view_rect, widget_id) and ui.mouse_pressed:
@@ -487,23 +804,22 @@ def interact_tree_view(
                 ui.toggle_tree_open(widget_id, nid, default_open)
             elif chk_val is not None and ui.point_in_rect(cb_hit):
                 prop.set_prop(node, str(checked_key), not chk_val)
-                if nid != current_id:
+                if not is_multi and nid != current_id:
                     prop.set_prop(data, active_key, nid)
                     current_id = nid
                 ui.mark_modified(widget_id)
                 changed = True
             else:
-                if ui.ctrl_down and nid == current_id:
-                    prop.set_prop(data, active_key, None)
-                    ui.mark_modified(widget_id)
-                    current_id = None
-                    changed = True
-                elif nid != current_id:
-                    prop.set_prop(data, active_key, nid)
-                    ui.mark_modified(widget_id)
-                    current_id = nid
-                    changed = True
-                if ui.double_clicked:
+                did, current_id = _apply_click_selection(
+                    ui, widget_id, row_ids, nid, data,
+                    active_key, selection_key,
+                )
+                changed = changed or did
+                if (
+                    ui.double_clicked
+                    and not ui.ctrl_down
+                    and not ui.shift_down
+                ):
                     if on_activate is not None:
                         on_activate(nid, node)
                     elif has_kids:
@@ -511,9 +827,9 @@ def interact_tree_view(
         else:
             if ui.focused_id == widget_id:
                 ui.focused_id = None
-            if current_id is not None:
-                prop.set_prop(data, active_key, None)
-                ui.mark_modified(widget_id)
+            if _clear_selection(
+                ui, widget_id, data, active_key, selection_key,
+            ):
                 current_id = None
                 changed = True
 
@@ -523,74 +839,97 @@ def interact_tree_view(
         and ui.open_menu is None
         and count > 0
     ):
+        if is_multi and ui.consume_key(graphics.KEY_A, graphics.MOD_ACCEL):
+            if _apply_select_all(
+                ui, widget_id, row_ids, data, active_key, selection_key,
+            ):
+                changed = True
+            return changed
+
         cur_i: int | None = next(
             (i for i, row in enumerate(rows) if row[0] == current_id), None,
         )
         page = max(1, int(view_h // max(1.0, row_h)))
         base = 0 if cur_i is None else cur_i
         nxt_i: int | None = None
+        extend = False
 
-        if ui.consume_key(graphics.KEY_UP):
-            nxt_i = max(0, base - 1) if cur_i is not None else 0
-        elif ui.consume_key(graphics.KEY_DOWN):
-            nxt_i = min(count - 1, base + 1) if cur_i is not None else 0
-        elif ui.consume_key(graphics.KEY_HOME):
-            nxt_i = 0
-        elif ui.consume_key(graphics.KEY_END):
-            nxt_i = count - 1
-        elif ui.consume_key(graphics.KEY_PAGEUP):
-            nxt_i = max(0, base - page) if cur_i is not None else 0
-        elif ui.consume_key(graphics.KEY_PAGEDOWN):
-            nxt_i = min(count - 1, base + page) if cur_i is not None else 0
-        elif ui.consume_key(graphics.KEY_RIGHT):
-            if cur_i is not None:
-                nid, _l, _d, has_kids, is_open, _ic, _nd, _p = rows[cur_i]
-                if has_kids and not is_open:
-                    ui.toggle_tree_open(widget_id, nid, default_open)
-                elif has_kids and is_open and cur_i + 1 < count:
-                    nxt_i = cur_i + 1
-            else:
-                nxt_i = 0
-        elif ui.consume_key(graphics.KEY_LEFT):
-            if cur_i is not None:
-                nid, _l, _d, has_kids, is_open, _ic, _nd, pid = rows[cur_i]
-                if has_kids and is_open:
-                    ui.toggle_tree_open(widget_id, nid, default_open)
-                elif pid is not None:
-                    nxt_i = next(
-                        (i for i, r in enumerate(rows) if r[0] == pid), None,
-                    )
-            else:
-                nxt_i = 0
-        elif (
-            checked_key
-            and cur_i is not None
-            and ui.consume_key(graphics.KEY_SPACE)
+        for key_code, target_i in (
+            (graphics.KEY_UP, max(0, base - 1) if cur_i is not None else 0),
+            (
+                graphics.KEY_DOWN,
+                min(count - 1, base + 1) if cur_i is not None else 0,
+            ),
+            (graphics.KEY_HOME, 0),
+            (graphics.KEY_END, count - 1),
+            (
+                graphics.KEY_PAGEUP,
+                max(0, base - page) if cur_i is not None else 0,
+            ),
+            (
+                graphics.KEY_PAGEDOWN,
+                min(count - 1, base + page) if cur_i is not None else 0,
+            ),
         ):
-            _nid, _l, _d, _hk, _op, _ic, node, _p = rows[cur_i]
-            chk_val = _node_checked(node, checked_key)
-            if chk_val is not None:
-                prop.set_prop(node, checked_key, not chk_val)
-                ui.mark_modified(widget_id)
-                changed = True
-        elif (
-            ui.consume_key(graphics.KEY_RETURN)
-            or ui.consume_key(graphics.KEY_ENTER)
-        ):
-            if cur_i is not None:
-                nid, _l, _d, has_kids, _op, _ic, node, _p = rows[cur_i]
-                if on_activate is not None:
-                    on_activate(nid, node)
-                elif has_kids:
-                    ui.toggle_tree_open(widget_id, nid, default_open)
+            hit, shifted = _consume_nav_key(ui, key_code, is_multi)
+            if hit:
+                nxt_i = target_i
+                extend = shifted
+                break
 
-        if nxt_i is not None and nxt_i != cur_i:
-            prop.set_prop(data, active_key, rows[nxt_i][0])
+        if nxt_i is None:
+            if ui.consume_key(graphics.KEY_RIGHT):
+                if cur_i is not None:
+                    nid, _l, _d, has_kids, is_open, _ic, _nd, _p = rows[cur_i]
+                    if has_kids and not is_open:
+                        ui.toggle_tree_open(widget_id, nid, default_open)
+                    elif has_kids and is_open and cur_i + 1 < count:
+                        nxt_i = cur_i + 1
+                else:
+                    nxt_i = 0
+            elif ui.consume_key(graphics.KEY_LEFT):
+                if cur_i is not None:
+                    nid, _l, _d, has_kids, is_open, _ic, _nd, pid = rows[cur_i]
+                    if has_kids and is_open:
+                        ui.toggle_tree_open(widget_id, nid, default_open)
+                    elif pid is not None:
+                        nxt_i = next(
+                            (i for i, r in enumerate(rows) if r[0] == pid),
+                            None,
+                        )
+                else:
+                    nxt_i = 0
+            elif (
+                checked_key
+                and cur_i is not None
+                and ui.consume_key(graphics.KEY_SPACE)
+            ):
+                _nid, _l, _d, _hk, _op, _ic, node, _p = rows[cur_i]
+                chk_val = _node_checked(node, checked_key)
+                if chk_val is not None:
+                    prop.set_prop(node, checked_key, not chk_val)
+                    ui.mark_modified(widget_id)
+                    changed = True
+            elif (
+                ui.consume_key(graphics.KEY_RETURN)
+                or ui.consume_key(graphics.KEY_ENTER)
+            ):
+                if cur_i is not None:
+                    nid, _l, _d, has_kids, _op, _ic, node, _p = rows[cur_i]
+                    if on_activate is not None:
+                        on_activate(nid, node)
+                    elif has_kids:
+                        ui.toggle_tree_open(widget_id, nid, default_open)
+
+        if nxt_i is not None:
             _rows_ensure_visible(
                 nxt_i, row_h, content_h, view_h, scroll_state,
             )
-            ui.mark_modified(widget_id)
-            changed = True
+            if _apply_key_selection(
+                ui, widget_id, row_ids, rows[nxt_i][0], extend, data,
+                active_key, selection_key,
+            ):
+                changed = True
 
     return changed
 
@@ -608,6 +947,7 @@ def render_tree_view(
     icon_key: str | None = 'icon',
     checked_key: str | None = 'checked',
     default_open: bool = True,
+    selection_key: str | None = None,
     radii: Radii | None = None,
 ) -> None:
     """Render a Blender Outliner-style collapsible hierarchical tree_view."""
@@ -645,7 +985,9 @@ def render_tree_view(
         (widget_id, 'tv_clip'), clip_rect, ui.layer(graphics.LAYER_WIDGET_FG),
     )
 
-    current_id = prop.get_prop(data, active_key)
+    sel_set = _read_selection(
+        ui, widget_id, data, active_key, selection_key,
+    )['set']
     in_view = ui.hit_test(clip_rect, widget_id)
     item_r = max(0.0, r - 1.5)
 
@@ -655,7 +997,7 @@ def render_tree_view(
         if iy + row_h < y + pad or iy > y + h - pad:
             continue
         item_rect = (x + pad, iy, item_w, row_h)
-        selected = nid == current_id
+        selected = nid in sel_set
         hovered = in_view and ui.point_in_rect(item_rect)
         bg, fg = _row_bg_fg(theme, selected, hovered, idx)
         chev_col = (
@@ -664,11 +1006,11 @@ def render_tree_view(
         )
 
         if bg is not None:
+            prev_s = idx > 0 and rows[idx - 1][0] in sel_set
+            next_s = idx + 1 < len(rows) and rows[idx + 1][0] in sel_set
             ui.draw_rect(
                 (widget_id, 'tv_row', idx), item_rect, bg, 0,
-                radii=(item_r, item_r, item_r, item_r) if selected else (
-                    0.0, 0.0, 0.0, 0.0
-                ),
+                radii=_row_sel_radii(item_r, selected, prev_s, next_s),
                 parent=clip_group,
             )
 
@@ -967,12 +1309,6 @@ def _write_table_cell(row: Any, key: Any, raw: str, orig_val: Any) -> bool:
     return new_val != orig_val
 
 
-def _read_table_active(data: Any, key: str) -> int | None:
-    """Read optional active row index (None means no row selected)."""
-    val = prop.get_prop(data, key)
-    return None if val is None else int(val)
-
-
 def _table_checkbox_rect(
     cx: float,
     iy: float,
@@ -1022,41 +1358,70 @@ def _interact_table_keys(
     content_h: float,
     row_h: float,
     editable: Any,
+    selection_key: str | None = None,
 ) -> bool | None:
     """Handle keyboard navigation/activation when table is focused."""
     sort_col, sort_desc = ui.get_table_sort(widget_id)
     order = _sorted_table_indices(rows, cols, sort_col, sort_desc)
-    current_idx = _read_table_active(data, active_index_key)
+    sel_info = _read_selection(
+        ui, widget_id, data, active_index_key, selection_key, cast_int=True,
+    )
+    current_idx = sel_info['cursor']
+    is_multi = sel_info['multi']
+    if is_multi and ui.consume_key(graphics.KEY_A, graphics.MOD_ACCEL):
+        if _apply_select_all(
+            ui, widget_id, order, data, active_index_key, selection_key,
+            cast_int=True,
+        ):
+            return True
+        return ui.was_modified(widget_id)
+
     has_sel = current_idx is not None and current_idx in order
     cur_vis = order.index(current_idx) if has_sel else -1
     cur_col = ui.get_table_col(widget_id, len(cols))
+    page = max(1, int(body_h // max(1.0, row_h)))
     new_vis: int | None = None
+    extend = False
 
-    if ui.consume_key(graphics.KEY_UP):
-        new_vis = max(0, cur_vis - 1) if has_sel else len(order) - 1
-    elif ui.consume_key(graphics.KEY_DOWN):
-        new_vis = min(len(order) - 1, cur_vis + 1) if has_sel else 0
-    elif ui.consume_key(graphics.KEY_HOME):
-        new_vis = 0
-    elif ui.consume_key(graphics.KEY_END):
-        new_vis = len(order) - 1
-    elif ui.consume_key(graphics.KEY_LEFT):
-        if cur_col > 0:
-            ui.set_table_col(widget_id, cur_col - 1)
-        return ui.was_modified(widget_id)
-    elif ui.consume_key(graphics.KEY_RIGHT):
-        if cur_col < len(cols) - 1:
-            ui.set_table_col(widget_id, cur_col + 1)
-        return ui.was_modified(widget_id)
+    for key_code, target_v in (
+        (graphics.KEY_UP, max(0, cur_vis - 1) if has_sel else len(order) - 1),
+        (
+            graphics.KEY_DOWN,
+            min(len(order) - 1, cur_vis + 1) if has_sel else 0,
+        ),
+        (graphics.KEY_HOME, 0),
+        (graphics.KEY_END, len(order) - 1),
+        (graphics.KEY_PAGEUP, max(0, cur_vis - page) if has_sel else 0),
+        (
+            graphics.KEY_PAGEDOWN,
+            min(len(order) - 1, cur_vis + page) if has_sel else 0,
+        ),
+    ):
+        hit, shifted = _consume_nav_key(ui, key_code, is_multi)
+        if hit:
+            new_vis = target_v
+            extend = shifted
+            break
+
+    if new_vis is None:
+        if ui.consume_key(graphics.KEY_LEFT):
+            if cur_col > 0:
+                ui.set_table_col(widget_id, cur_col - 1)
+            return ui.was_modified(widget_id)
+        if ui.consume_key(graphics.KEY_RIGHT):
+            if cur_col < len(cols) - 1:
+                ui.set_table_col(widget_id, cur_col + 1)
+            return ui.was_modified(widget_id)
 
     if new_vis is not None:
         _rows_ensure_visible(
             new_vis, row_h, content_h, body_h, ui.get_scroll(widget_id),
         )
         orig_idx = order[new_vis]
-        if orig_idx != current_idx:
-            prop.set_prop(data, active_index_key, orig_idx)
-            ui.mark_modified(widget_id)
+        if _apply_key_selection(
+            ui, widget_id, order, orig_idx, extend, data,
+            active_index_key, selection_key, cast_int=True,
+        ):
             return True
         ui.request_redraw()
         return ui.was_modified(widget_id)
@@ -1112,6 +1477,7 @@ def interact_table(
     resizable: bool = True,
     sortable: bool = True,
     editable: bool | list[Any] | tuple[Any, ...] | set[Any] = False,
+    selection_key: str | None = None,
 ) -> bool:
     """Process keyboard nav, cell edit, column resize, sort, and row clicks."""
     cols = _normalize_table_columns(columns)
@@ -1153,6 +1519,7 @@ def interact_table(
         kb_res = _interact_table_keys(
             ui, widget_id, cols, rows, data, active_index_key,
             spans, y_body, body_h, content_h, row_h, editable,
+            selection_key=selection_key,
         )
         if kb_res is not None:
             return kb_res
@@ -1211,25 +1578,19 @@ def interact_table(
     vis_idx = int((ui.mouse_y - y_body + scroll_y) // row_h)
     sort_col, sort_desc = ui.get_table_sort(widget_id)
     order = _sorted_table_indices(rows, cols, sort_col, sort_desc)
-    current_idx = _read_table_active(data, active_index_key)
     if not (0 <= vis_idx < len(order)):
-        if current_idx is not None:
-            prop.set_prop(data, active_index_key, None)
-            ui.mark_modified(widget_id)
+        if _clear_selection(
+            ui, widget_id, data, active_index_key, selection_key,
+            cast_int=True,
+        ):
             return True
         return ui.was_modified(widget_id)
 
     orig_idx = order[vis_idx]
-    if ui.ctrl_down and orig_idx == current_idx:
-        prop.set_prop(data, active_index_key, None)
-        ui.mark_modified(widget_id)
-        return True
-
-    changed = False
-    if orig_idx != current_idx:
-        prop.set_prop(data, active_index_key, orig_idx)
-        ui.mark_modified(widget_id)
-        changed = True
+    changed, _ = _apply_click_selection(
+        ui, widget_id, order, orig_idx, data,
+        active_index_key, selection_key, cast_int=True,
+    )
 
     clicked_col: int | None = None
     for c_idx, (cx, cw) in enumerate(spans):
@@ -1238,7 +1599,7 @@ def interact_table(
             ui.set_table_col(widget_id, c_idx)
             break
 
-    if ui.ctrl_down or clicked_col is None:
+    if ui.ctrl_down or ui.shift_down or clicked_col is None:
         return changed or ui.was_modified(widget_id)
 
     col_spec = cols[clicked_col]
@@ -1720,6 +2081,7 @@ def render_table(
     resizable: bool = True,
     sortable: bool = True,
     editable: bool | list[Any] | tuple[Any, ...] | set[Any] = False,
+    selection_key: str | None = None,
     radii: Radii | None = None,
 ) -> None:
     """Render a sortable, resizable, editable, scrollable multi-col table."""
@@ -1781,7 +2143,11 @@ def render_table(
     )
 
     order = _sorted_table_indices(rows, cols, sort_col, sort_desc)
-    current_idx = _read_table_active(data, active_index_key)
+    sel_info = _read_selection(
+        ui, widget_id, data, active_index_key, selection_key, cast_int=True,
+    )
+    sel_set = sel_info['set']
+    current_idx = sel_info['cursor']
     in_body = ui.hit_test(body_clip_rect, widget_id)
 
     visible_rows: list[tuple[int, int, float, Color]] = []
@@ -1790,15 +2156,17 @@ def render_table(
         if iy + row_h < y_body or iy > y_body + body_h:
             continue
         row_rect = (x + pad, iy, item_w, row_h)
-        selected = current_idx is not None and orig_idx == current_idx
+        selected = orig_idx in sel_set
         hovered = in_body and ui.point_in_rect(row_rect)
         bg, fg = _row_bg_fg(theme, selected, hovered, vis_idx)
         if bg is not None:
+            prev_s = vis_idx > 0 and order[vis_idx - 1] in sel_set
+            next_s = (
+                vis_idx + 1 < len(order) and order[vis_idx + 1] in sel_set
+            )
             ui.draw_rect(
                 (widget_id, 'tb_row', vis_idx), row_rect, bg, 0,
-                radii=(item_r, item_r, item_r, item_r) if selected else (
-                    0.0, 0.0, 0.0, 0.0
-                ),
+                radii=_row_sel_radii(item_r, selected, prev_s, next_s),
                 parent=body_clip,
             )
         visible_rows.append((vis_idx, orig_idx, iy, fg))
@@ -1877,7 +2245,7 @@ def render_table(
                     radii=(item_r, item_r, item_r, item_r), parent=body_clip,
                 )
 
-            row_sel = current_idx is not None and orig_idx == current_idx
+            row_sel = orig_idx in sel_set
             if c_widget == 'button':
                 _render_table_button_cell(
                     ui, widget_id, col_spec, row_obj, col_idx, vis_idx,
@@ -2072,6 +2440,7 @@ def interact_grid_view(
     mode: str = 'grid',
     show_label: str = 'below',
     on_activate: Callable[[int, Any], None] | None = None,
+    selection_key: str | None = None,
 ) -> bool:
     """Handle clicks, double-click activation, and arrow nav in grid_view."""
     if rect is None:
@@ -2082,8 +2451,12 @@ def interact_grid_view(
     )
     scroll_state = ui.get_scroll(widget_id)
     scroll_y = scroll_state[1]
-    raw_cur = prop.get_prop(data, active_index_key)
-    cur_idx: int | None = None if raw_cur is None else int(raw_cur)
+    order = range(count)
+    sel_info = _read_selection(
+        ui, widget_id, data, active_index_key, selection_key, cast_int=True,
+    )
+    cur_idx: int | None = sel_info['cursor']
+    is_multi = sel_info['multi']
     changed = False
 
     if ui.hit_test(m['view_rect'], widget_id) and ui.mouse_pressed:
@@ -2106,24 +2479,25 @@ def interact_grid_view(
 
         if hit_idx is not None:
             ui.focus_widget(widget_id)
-            if ui.ctrl_down and hit_idx == cur_idx:
-                prop.set_prop(data, active_index_key, None)
-                ui.mark_modified(widget_id)
-                cur_idx = None
-                changed = True
-            elif hit_idx != cur_idx:
-                prop.set_prop(data, active_index_key, hit_idx)
-                ui.mark_modified(widget_id)
-                cur_idx = hit_idx
-                changed = True
-            if ui.double_clicked and on_activate is not None:
+            did, cur_idx = _apply_click_selection(
+                ui, widget_id, order, hit_idx, data,
+                active_index_key, selection_key, cast_int=True,
+            )
+            changed = changed or did
+            if (
+                ui.double_clicked
+                and not ui.ctrl_down
+                and not ui.shift_down
+                and on_activate is not None
+            ):
                 on_activate(hit_idx, items[hit_idx])
         else:
             if ui.focused_id == widget_id:
                 ui.focused_id = None
-            if cur_idx is not None:
-                prop.set_prop(data, active_index_key, None)
-                ui.mark_modified(widget_id)
+            if _clear_selection(
+                ui, widget_id, data, active_index_key, selection_key,
+                cast_int=True,
+            ):
                 cur_idx = None
                 changed = True
 
@@ -2133,22 +2507,54 @@ def interact_grid_view(
         and ui.open_menu is None
         and count > 0
     ):
+        if is_multi and ui.consume_key(graphics.KEY_A, graphics.MOD_ACCEL):
+            if _apply_select_all(
+                ui, widget_id, order, data, active_index_key, selection_key,
+                cast_int=True,
+            ):
+                changed = True
+            return changed
+
         cols = m['cols']
+        page_rows = max(1, int(m['view_rect'][3] // max(1.0, m['stride_y'])))
+        page = page_rows * cols
         base = 0 if cur_idx is None else max(0, min(count - 1, cur_idx))
         nxt: int | None = None
-        if ui.consume_key(graphics.KEY_LEFT):
-            nxt = max(0, base - 1) if cur_idx is not None else 0
-        elif ui.consume_key(graphics.KEY_RIGHT):
-            nxt = min(count - 1, base + 1) if cur_idx is not None else 0
-        elif ui.consume_key(graphics.KEY_UP):
-            nxt = max(0, base - cols) if cur_idx is not None else 0
-        elif ui.consume_key(graphics.KEY_DOWN):
-            nxt = min(count - 1, base + cols) if cur_idx is not None else 0
-        elif ui.consume_key(graphics.KEY_HOME):
-            nxt = 0
-        elif ui.consume_key(graphics.KEY_END):
-            nxt = count - 1
-        elif (
+        extend = False
+        for key_code, target_idx in (
+            (
+                graphics.KEY_LEFT,
+                max(0, base - 1) if cur_idx is not None else 0,
+            ),
+            (
+                graphics.KEY_RIGHT,
+                min(count - 1, base + 1) if cur_idx is not None else 0,
+            ),
+            (
+                graphics.KEY_UP,
+                max(0, base - cols) if cur_idx is not None else 0,
+            ),
+            (
+                graphics.KEY_DOWN,
+                min(count - 1, base + cols) if cur_idx is not None else 0,
+            ),
+            (graphics.KEY_HOME, 0),
+            (graphics.KEY_END, count - 1),
+            (
+                graphics.KEY_PAGEUP,
+                max(0, base - page) if cur_idx is not None else 0,
+            ),
+            (
+                graphics.KEY_PAGEDOWN,
+                min(count - 1, base + page) if cur_idx is not None else 0,
+            ),
+        ):
+            hit, shifted = _consume_nav_key(ui, key_code, is_multi)
+            if hit:
+                nxt = target_idx
+                extend = shifted
+                break
+        if nxt is None and (
             ui.consume_key(graphics.KEY_RETURN)
             or ui.consume_key(graphics.KEY_ENTER)
         ):
@@ -2156,11 +2562,13 @@ def interact_grid_view(
                 if on_activate is not None:
                     on_activate(cur_idx, items[cur_idx])
 
-        if nxt is not None and nxt != cur_idx:
-            prop.set_prop(data, active_index_key, nxt)
+        if nxt is not None:
             _grid_ensure_visible(m, nxt, scroll_state)
-            ui.mark_modified(widget_id)
-            changed = True
+            if _apply_key_selection(
+                ui, widget_id, order, nxt, extend, data,
+                active_index_key, selection_key, cast_int=True,
+            ):
+                changed = True
 
     return changed
 
@@ -2417,6 +2825,7 @@ def render_grid_view(
     color_key: str = 'color',
     label_key: str = 'label',
     subtitle_key: str = 'subtitle',
+    selection_key: str | None = None,
     radii: Radii | None = None,
 ) -> None:
     """Render a virtualized selectable grid or list of tiles."""
@@ -2446,8 +2855,9 @@ def render_grid_view(
         (widget_id, 'gv_clip'), view_rect, ui.layer(graphics.LAYER_WIDGET_FG),
     )
 
-    raw_cur = prop.get_prop(data, active_index_key)
-    cur_idx: int | None = None if raw_cur is None else int(raw_cur)
+    sel_set = _read_selection(
+        ui, widget_id, data, active_index_key, selection_key, cast_int=True,
+    )['set']
     in_view = ui.hit_test(view_rect, widget_id)
     tile_r = max(0.0, r)
     tile_rad = (tile_r, tile_r, tile_r, tile_r)
@@ -2471,7 +2881,7 @@ def render_grid_view(
         first_row * m['cols'], min(count, (last_row + 1) * m['cols']),
     ):
         t_rect = _grid_tile_rect(rect, m, idx, scroll_y)
-        selected = idx == cur_idx
+        selected = idx in sel_set
         hovered = in_view and ui.point_in_rect(t_rect)
         parsed = _grid_extract_item(
             items[idx], image_key, color_key, label_key, subtitle_key,

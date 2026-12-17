@@ -160,6 +160,7 @@ class UiContext:
         self.table_sort_states: dict[Any, tuple[int | None, bool]] = {}
         self.table_active_col: dict[Any, int] = {}
         self.table_edit_pending: tuple[Any, int, int] | None = None
+        self.selection_states: dict[Any, dict[str, Any]] = {}
         self.color_states: dict[Any, tuple[float, float]] = {}
         self.canvas_states: dict[Any, dict[str, float]] = {}
         self.canvas_pan_id: Any = None
@@ -337,6 +338,7 @@ class UiContext:
         self.scroll_drag = None
         self.canvas_pan_id = None
         self.canvas_left_id = None
+        self.selection_states.clear()
         self.force_sync = True
         if hasattr(self.cache, 'prune_hidden'):
             self.cache.prune_hidden()

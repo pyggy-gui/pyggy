@@ -676,6 +676,34 @@ layout.table(
 )
 ```
 
+### Multi-selection (`list_view`, `grid_view`, `table`, `tree_view`)
+
+All four collection views support multi-selection automatically when the bound value in `data[key]` is initialized as a `list` or `set` (JSON-serializable `list` is preserved as `list`, `set` is preserved as `set`):
+
+```python
+state = {'selected': []}  # list[int] (or list of node keys for tree_view)
+layout.list_view(items, state, 'selected')
+layout.grid_view(items, state, 'selected')
+layout.table(columns, rows, state, 'selected')
+layout.tree_view(nodes, state, 'selected')
+```
+
+If you also want a separate active/cursor item alongside the selection (e.g. for an inspector pane), pass `selection_key='selected'`:
+
+```python
+state = {'active': 0, 'selected': [0]}
+layout.list_view(items, state, 'active', selection_key='selected')
+```
+
+Supported interactions:
+- **Click**: select single item and set range anchor.
+- **Ctrl+Click** (Cmd+Click on macOS): toggle item in or out of selection.
+- **Shift+Click**: select contiguous range from anchor in visual order (even when `table` is sorted).
+- **Ctrl+Shift+Click**: add range to existing selection.
+- **Shift+Arrows / Shift+Home / Shift+End / Shift+PageUp / Shift+PageDown**: extend or shrink range from anchor.
+- **Ctrl+A**: select all visible items.
+- **Click empty space**: clear selection.
+
 ---
 
 ## 7. Overlays (`tooltip`, `context_menu`, `popup`)
@@ -932,4 +960,4 @@ qt_app.exec()
 - **Keep `draw_ui` fast and deterministic**: `draw_ui` runs only on user events (0% idle CPU), and widget IDs are derived from the layout path plus `(id(data), key)`.
 - **Keep `app_data` separate from `ui_state`**: Put persistent domain data in `app_data` and ephemeral flags (drag state, status messages, cached textures) in `ui_state`.
 - **Prefer flat sub-layouts**: `col = p.column(align=True)` keeps code concise and easy to read; use `if p := layout.panel('...'):` when you want to skip computing data for a collapsed panel.
-- **Check the demos**: See [demo_core.py](../demos/demo_core.py), [demo_overlays.py](../demos/demo_overlays.py), [demo_canvas.py](../demos/demo_canvas.py), [demo_studio.py](../demos/demo_studio.py), [demo_dialog.py](../demos/demo_dialog.py), [demo_table.py](../demos/demo_table.py), [demo_color.py](../demos/demo_color.py), [demo_timeline.py](../demos/demo_timeline.py), [demo_grid.py](../demos/demo_grid.py), [demo_grid_pyside6.py](../demos/demo_grid_pyside6.py), [demo_icons.py](../demos/demo_icons.py), [demo_glyphs.py](../demos/demo_glyphs.py), [demo_file_drop.py](../demos/demo_file_drop.py), [demo_tree_check.py](../demos/demo_tree_check.py), [demo_multiview.py](../demos/demo_multiview.py), and [demo_pyside6.py](../demos/demo_pyside6.py) for complete runnable examples.
+- **Check the demos**: See [demo_core.py](../demos/demo_core.py), [demo_overlays.py](../demos/demo_overlays.py), [demo_canvas.py](../demos/demo_canvas.py), [demo_studio.py](../demos/demo_studio.py), [demo_dialog.py](../demos/demo_dialog.py), [demo_table.py](../demos/demo_table.py), [demo_color.py](../demos/demo_color.py), [demo_timeline.py](../demos/demo_timeline.py), [demo_grid.py](../demos/demo_grid.py), [demo_grid_pyside6.py](../demos/demo_grid_pyside6.py), [demo_icons.py](../demos/demo_icons.py), [demo_glyphs.py](../demos/demo_glyphs.py), [demo_file_drop.py](../demos/demo_file_drop.py), [demo_multiselect.py](../demos/demo_multiselect.py), [demo_tree_check.py](../demos/demo_tree_check.py), [demo_multiview.py](../demos/demo_multiview.py), and [demo_pyside6.py](../demos/demo_pyside6.py) for complete runnable examples.

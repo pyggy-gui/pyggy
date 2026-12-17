@@ -1812,6 +1812,204 @@ class TestNavigationAndWidgets(unittest.TestCase):
         self.assertEqual(win._xdnd_version, 5)
         self.assertEqual(win._xdnd_format, 42)
 
+    def test_multi_selection_list_view(self) -> None:
+        from pyggy import common
+
+        ctx, _ = make_headless_ui(320.0, 260.0)
+        items = [f'item_{i}' for i in range(6)]
+        state: dict[str, Any] = {'selected': []}
+
+        def draw_ui(layout: Any) -> None:
+            layout.list_view(items, state, 'selected', height=220.0)
+
+        ctx.build(draw_ui)
+        lv_id = next(
+            k for k in ctx.rects if isinstance(k, tuple) and 'list' in k
+        )
+        lx, ly, _lw, _lh = ctx.rects[lv_id]
+        row_h = float(ctx.theme['row_height'])
+
+        def click_row(idx: int, mods: int = 0) -> None:
+            ry = ly + 2.0 + (idx + 0.5) * row_h
+            gl_y = ctx.win_height - ry
+            ctx.on_mouse_press(lx + 20.0, gl_y, mouse.LEFT, mods)
+            ctx.build(draw_ui)
+            ctx.on_mouse_release(lx + 20.0, gl_y, mouse.LEFT, mods)
+            ctx.build(draw_ui)
+
+        # Plain click -> [1]; Ctrl+Click -> toggle add/remove
+        click_row(1)
+        self.assertEqual(state['selected'], [1])
+        click_row(3, common.MOD_ACCEL)
+        self.assertEqual(state['selected'], [1, 3])
+        click_row(1, common.MOD_ACCEL)
+        self.assertEqual(state['selected'], [3])
+
+        # Shift+Click selects range from anchor (3) in both directions
+        click_row(5, common.MOD_SHIFT)
+        self.assertEqual(state['selected'], [3, 4, 5])
+        click_row(1, common.MOD_SHIFT)
+        self.assertEqual(state['selected'], [1, 2, 3])
+
+        # Ctrl+Shift+Click unions new range (3..4) with existing [1, 2, 3]
+        click_row(4, common.MOD_ACCEL | common.MOD_SHIFT)
+        self.assertEqual(state['selected'], [1, 2, 3, 4])
+
+        # Shift+Down extends from anchor (3) to 5; Shift+Up shrinks back to 4
+        ctx.on_key_press(common.KEY_DOWN, common.MOD_SHIFT)
+        ctx.build(draw_ui)
+        self.assertEqual(state['selected'], [3, 4, 5])
+        ctx.on_key_press(common.KEY_UP, common.MOD_SHIFT)
+        ctx.build(draw_ui)
+        self.assertEqual(state['selected'], [3, 4])
+
+        # Ctrl+A selects all items
+        ctx.on_key_press(common.KEY_A, common.MOD_ACCEL)
+        ctx.build(draw_ui)
+        self.assertEqual(state['selected'], [0, 1, 2, 3, 4, 5])
+
+        # Plain Down collapses selection to single item
+        ctx.on_key_press(common.KEY_DOWN, 0)
+        ctx.build(draw_ui)
+        self.assertEqual(state['selected'], [5])
+
+        # Clicking empty space below rows clears selection
+        click_row(7)
+        self.assertEqual(state['selected'], [])
+
+        # Dual mode with set preserves set type and syncs active cursor
+        dual: dict[str, Any] = {'active': None, 'sel': set()}
+
+        def draw_dual(layout: Any) -> None:
+            layout.list_view(
+                items, dual, 'active', height=220.0, selection_key='sel',
+            )
+
+        ctx.build(draw_dual)
+        lv2 = next(
+            k for k in ctx.rects if isinstance(k, tuple) and 'list' in k
+        )
+        lx2, ly2, _, _ = ctx.rects[lv2]
+        for idx, mods in ((0, 0), (2, common.MOD_SHIFT)):
+            gl_y = ctx.win_height - (ly2 + 2.0 + (idx + 0.5) * row_h)
+            ctx.on_mouse_press(lx2 + 20.0, gl_y, mouse.LEFT, mods)
+            ctx.build(draw_dual)
+            ctx.on_mouse_release(lx2 + 20.0, gl_y, mouse.LEFT, mods)
+            ctx.build(draw_dual)
+        self.assertIsInstance(dual['sel'], set)
+        self.assertEqual(dual['sel'], {0, 1, 2})
+        self.assertEqual(dual['active'], 2)
+
+    def test_multi_selection_grid_table_and_tree(self) -> None:
+        from pyggy import common
+
+        # 1. grid_view: Ctrl+Click, Shift+Right, Ctrl+A
+        ctx, _ = make_headless_ui(460.0, 260.0)
+        g_items = [{'label': f'g{i}', 'color': (0.3, 0.5, 0.7, 1.0)}
+                   for i in range(6)]
+        g_state: dict[str, Any] = {'sel': []}
+
+        def draw_grid(layout: Any) -> None:
+            layout.grid_view(
+                g_items, g_state, 'sel', item_size=(120.0, 70.0), height=220.0,
+            )
+
+        ctx.build(draw_grid)
+        gv_id = next(
+            k for k in ctx.rects if isinstance(k, tuple) and 'grid' in k
+        )
+        gx, gy, _, _ = ctx.rects[gv_id]
+        click_at(ctx, draw_grid, gx + 30.0, gy + 30.0)
+        self.assertEqual(g_state['sel'], [0])
+        ctx.on_key_press(common.KEY_RIGHT, common.MOD_SHIFT)
+        ctx.build(draw_grid)
+        self.assertEqual(g_state['sel'], [0, 1])
+        ctx.on_key_press(common.KEY_A, common.MOD_ACCEL)
+        ctx.build(draw_grid)
+        self.assertEqual(g_state['sel'], [0, 1, 2, 3, 4, 5])
+
+        # 2. table: sorted visual range selection + Ctrl+Click skips bool edit
+        t_ctx, _ = make_headless_ui(460.0, 260.0)
+        t_rows = [
+            {'shot': 'sh020', 'ok': False},
+            {'shot': 'sh010', 'ok': False},
+            {'shot': 'sh030', 'ok': False},
+        ]
+        t_state: dict[str, Any] = {'sel': []}
+
+        def draw_table(layout: Any) -> None:
+            layout.table(
+                columns=['shot', 'ok'],
+                rows=t_rows,
+                data=t_state,
+                active_index_key='sel',
+                editable=True,
+                height=180.0,
+            )
+
+        t_ctx.build(draw_table)
+        tb_id = next(
+            k for k in t_ctx.rects if isinstance(k, tuple) and 'table' in k
+        )
+        tx, ty, tw, _ = t_ctx.rects[tb_id]
+        hdr_h = float(t_ctx.theme['panel_header_height'])
+        row_h = float(t_ctx.theme['row_height'])
+        # Sort by 'shot' ascending -> visual order: [1 (sh010), 0 (sh020), 2]
+        click_at(t_ctx, draw_table, tx + 30.0, ty + 2.0 + hdr_h * 0.5)
+        self.assertEqual(t_ctx.get_table_sort(tb_id), (0, False))
+
+        # Click visual row 0 (orig 1), then Shift+Down -> visual [1, 0]
+        click_at(
+            t_ctx, draw_table, tx + 30.0, ty + 2.0 + hdr_h + row_h * 0.5,
+        )
+        self.assertEqual(t_state['sel'], [1])
+        t_ctx.on_key_press(common.KEY_DOWN, common.MOD_SHIFT)
+        t_ctx.build(draw_table)
+        self.assertEqual(t_state['sel'], [1, 0])
+
+        # Ctrl+Click on checkbox col of visual row 2 (orig 2) selects without
+        # toggling bool
+        cb_x = tx + tw * 0.75
+        cb_y = ty + 2.0 + hdr_h + row_h * 2.5
+        gl_y = t_ctx.win_height - cb_y
+        t_ctx.on_mouse_press(cb_x, gl_y, mouse.LEFT, common.MOD_ACCEL)
+        t_ctx.build(draw_table)
+        t_ctx.on_mouse_release(cb_x, gl_y, mouse.LEFT, common.MOD_ACCEL)
+        t_ctx.build(draw_table)
+        self.assertEqual(t_state['sel'], [1, 0, 2])
+        self.assertFalse(t_rows[2]['ok'])
+
+        # 3. tree_view: Shift+Down range and Ctrl+A across visible rows
+        tr_ctx, _ = make_headless_ui(320.0, 240.0)
+        nodes = [
+            {
+                'name': 'root',
+                'label': 'root',
+                'children': [
+                    {'name': 'a', 'label': 'a'},
+                    {'name': 'b', 'label': 'b'},
+                ],
+            },
+        ]
+        tr_state: dict[str, Any] = {'sel': []}
+
+        def draw_tree(layout: Any) -> None:
+            layout.tree_view(nodes, tr_state, 'sel', height=180.0)
+
+        tr_ctx.build(draw_tree)
+        tv_id = next(
+            k for k in tr_ctx.rects if isinstance(k, tuple) and 'tree' in k
+        )
+        rx, ry, _, _ = tr_ctx.rects[tv_id]
+        click_at(tr_ctx, draw_tree, rx + 40.0, ry + 2.0 + row_h * 0.5)
+        self.assertEqual(tr_state['sel'], ['root'])
+        tr_ctx.on_key_press(common.KEY_DOWN, common.MOD_SHIFT)
+        tr_ctx.build(draw_tree)
+        self.assertEqual(tr_state['sel'], ['root', 'a'])
+        tr_ctx.on_key_press(common.KEY_A, common.MOD_ACCEL)
+        tr_ctx.build(draw_tree)
+        self.assertEqual(tr_state['sel'], ['root', 'a', 'b'])
+
 
 if __name__ == '__main__':
     unittest.main()
