@@ -422,7 +422,7 @@ def draw_tooltip_overlay(ui: Any) -> None:
     pad_x = 8.0
     pad_y = 5.0
     font_size = theme['font_size']
-    est_w = max(40.0, len(text) * (font_size * 0.64) + 2.0 * pad_x)
+    est_w = max(40.0, ui.text_width(text) + 2.0 * pad_x)
     est_h = font_size + 2.0 * pad_y + 6.0
 
     tx = ui.mouse_x + 12.0
