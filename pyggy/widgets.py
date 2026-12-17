@@ -1892,10 +1892,11 @@ def render_tabs(
             continue
         # Label left of the close cross
         close_rect = _tab_close_rect(tab_rect)
-        label_rect = (tx, y, close_rect[0] - tx, h)
-        overlays.draw_icon_label(
-            ui, tab_id, label_rect, lbl, ico, fg, content_layer,
-        )
+        label_w = max(0.0, close_rect[0] - tx)
+        if label_w > 1.0:
+            overlays.draw_icon_label(
+                ui, tab_id, (tx, y, label_w, h), lbl, ico, fg, content_layer,
+            )
         close_id = (widget_id, 'close', idx)
         close_hot = ui.hot_id == close_id
         if close_hot:
