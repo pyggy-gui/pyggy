@@ -1289,6 +1289,24 @@ class TestNavigationAndWidgets(unittest.TestCase):
         # 2 buttons + list + tree + dropdown = 5 built-in glyphs (2 strokes ea)
         self.assertEqual([len(line['pts']) for line in lines], [2] * 10)
 
+        # Every built-in glyph name renders at least one valid polyline
+        from pyggy import overlays
+
+        ctx_all, cache_all = make_headless_ui(400.0, 400.0)
+
+        def draw_all(layout: Any) -> None:
+            for name in overlays.glyph_names:
+                layout.button(icon=name, width=28)
+
+        ctx_all.build(draw_all)
+        self.assertGreaterEqual(
+            len([
+                e for e in cache_all.entries.values()
+                if e['kind'] == 'polyline'
+            ]),
+            len(overlays.glyph_names),
+        )
+
     def test_button_color_and_text_color(self) -> None:
         ctx, cache = make_headless_ui(480.0, 120.0)
 
@@ -1446,6 +1464,14 @@ class TestNavigationAndWidgets(unittest.TestCase):
         pix_svg = cache.resolve_image(svg_path)
         self.assertIsNotNone(pix_svg)
         self.assertGreater(pix_svg.width(), 0)
+
+        # make_icon & make_pixmap render built-in glyphs for standard Qt use
+        ico_ref = qt_mod.make_icon('refresh', size=16)
+        self.assertFalse(ico_ref.isNull())
+        pix_ref = qt_mod.make_pixmap('save', size=20, color='#ffffff')
+        self.assertEqual(pix_ref.width(), 40)  # 2x HiDPI
+        with self.assertRaises(ValueError):
+            qt_mod.make_icon('does_not_exist')
 
     def test_qt_text_double_click_selects_word(self) -> None:
         os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')

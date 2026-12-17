@@ -11,7 +11,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
-from pyggy import common
+from pyggy import common, overlays, theme as theme_mod
 from pyggy.layout import Layout
 from pyggy.ui import UiContext
 
@@ -1487,9 +1487,105 @@ class PyggyWidget(QtWidgets.QWidget):
         super().closeEvent(event)
 
 
+def _resolve_qcolor(
+    color: Any, alpha_scale: float = 1.0,
+) -> QtGui.QColor:
+    if isinstance(color, QtGui.QColor):
+        qc = QtGui.QColor(color)
+        if alpha_scale < 0.999:
+            qc.setAlpha(max(0, min(255, int(round(qc.alpha() * alpha_scale)))))
+        return qc
+    if isinstance(color, str):
+        qc = QtGui.QColor(color)
+        if alpha_scale < 0.999:
+            qc.setAlpha(max(0, min(255, int(round(qc.alpha() * alpha_scale)))))
+        return qc
+    src = theme_mod.DEFAULT_THEME['text'] if color is None else color
+    r, g, b, a = common.to_rgba_u8(src, alpha_scale)
+    return QtGui.QColor(r, g, b, a)
+
+
+def make_pixmap(
+    name: str,
+    size: int = 16,
+    color: Any = None,
+    thickness: float | None = None,
+    alpha_scale: float = 1.0,
+) -> QtGui.QPixmap:
+    """Render a built-in pyggy line icon into a HiDPI QPixmap"""
+    strokes = overlays._GLYPH_STROKES.get(name)
+    if strokes is None:
+        raise ValueError(
+            f'Unknown icon {name!r}; expected one of {overlays.glyph_names}',
+        )
+    dpr = 2.0
+    px_size = max(4, int(round(size * dpr)))
+    pix = QtGui.QPixmap(px_size, px_size)
+    pix.setDevicePixelRatio(dpr)
+    pix.fill(QtGui.QColor(0, 0, 0, 0))
+
+    is_small = name in overlays._SMALL_GLYPHS
+    scale = 0.56 if is_small else 0.78
+    r = size * scale * 0.5
+    cx = size * 0.5
+    cy = size * 0.5
+    pen_w = (
+        thickness
+        if thickness is not None
+        else max(1.0, (1.5 if is_small else 1.35) * (size / 16.0))
+    )
+
+    painter = QtGui.QPainter(pix)
+    painter.setRenderHint(_ANTIALIAS, True)
+    pen = QtGui.QPen(_resolve_qcolor(color, alpha_scale))
+    pen.setWidthF(pen_w)
+    pen.setCapStyle(_ROUND_CAP)
+    pen.setJoinStyle(_ROUND_JOIN)
+    painter.setPen(pen)
+    painter.setBrush(_NO_BRUSH)
+    for stroke in strokes:
+        path = QtGui.QPainterPath()
+        x0, y0 = stroke[0]
+        path.moveTo(cx + x0 * r, cy + y0 * r)
+        for px, py in stroke[1:]:
+            path.lineTo(cx + px * r, cy + py * r)
+        painter.drawPath(path)
+    painter.end()
+    return pix
+
+
+def make_icon(
+    name: str,
+    size: int = 16,
+    color: Any = None,
+    thickness: float | None = None,
+) -> QtGui.QIcon:
+    """Build a standard QIcon from a built-in pyggy line icon"""
+    ico = QtGui.QIcon()
+    normal_mode = _enum(QtGui.QIcon, 'Mode', 'Normal')
+    disabled_mode = _enum(QtGui.QIcon, 'Mode', 'Disabled')
+    ico.addPixmap(
+        make_pixmap(name, size=size, color=color, thickness=thickness),
+        normal_mode,
+    )
+    ico.addPixmap(
+        make_pixmap(
+            name,
+            size=size,
+            color=color,
+            thickness=thickness,
+            alpha_scale=theme_mod.DEFAULT_THEME['disabled_alpha'],
+        ),
+        disabled_mode,
+    )
+    return ico
+
+
 __all__ = [
     'QT_BINDING',
     'PyggyWidget',
     'QtPainterCache',
     'configure_opengl',
+    'make_icon',
+    'make_pixmap',
 ]

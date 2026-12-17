@@ -473,8 +473,17 @@ layout.button(icon=play_icon)
 layout.button('Play', icon=play_icon)
 
 # Built-in line icons, drawn without fonts or images so they look the same
-# with every font: 'left', 'right', 'up', 'down', 'plus', 'close'
+# with every font (see pyggy.overlays.glyph_names or demos/demo_glyphs.py):
+# 'plus', 'minus', 'close', 'check', 'left', 'right', 'up', 'down',
+# 'edit', 'trash', 'refresh', 'import', 'export', 'save', 'copy',
+# 'undo', 'redo', 'file', 'folder', 'options', 'filter', 'home',
+# 'eye', 'eye_off', 'search', 'grid', 'list', 'play', 'pause', 'stop',
+# 'lock', 'unlock', 'star', 'info', 'warning', 'expand'
 layout.button(icon='plus')
+
+# Use the same icons in standard Qt widgets (QPushButton, QAction, QMenu...)
+from pyggy.qt import make_icon
+qt_btn = QtWidgets.QPushButton(make_icon('refresh'), 'refresh')
 
 # 3-tuples (value, label, icon) or dicts work in tabs, enum, menu, context_menu
 layout.tabs(app_data, 'tab', [
@@ -918,4 +927,4 @@ qt_app.exec()
 - **Keep `draw_ui` fast and deterministic**: `draw_ui` runs only on user events (0% idle CPU), and widget IDs are derived from the layout path plus `(id(data), key)`.
 - **Keep `app_data` separate from `ui_state`**: Put persistent domain data in `app_data` and ephemeral flags (drag state, status messages, cached textures) in `ui_state`.
 - **Prefer flat sub-layouts**: `col = p.column(align=True)` keeps code concise and easy to read; use `if p := layout.panel('...'):` when you want to skip computing data for a collapsed panel.
-- **Check the demos**: See [demo_core.py](../demos/demo_core.py), [demo_overlays.py](../demos/demo_overlays.py), [demo_canvas.py](../demos/demo_canvas.py), [demo_studio.py](../demos/demo_studio.py), [demo_dialog.py](../demos/demo_dialog.py), [demo_table.py](../demos/demo_table.py), [demo_color.py](../demos/demo_color.py), [demo_timeline.py](../demos/demo_timeline.py), [demo_grid.py](../demos/demo_grid.py), [demo_grid_pyside6.py](../demos/demo_grid_pyside6.py), [demo_icons.py](../demos/demo_icons.py), [demo_tree_check.py](../demos/demo_tree_check.py), [demo_multiview.py](../demos/demo_multiview.py), and [demo_pyside6.py](../demos/demo_pyside6.py) for complete runnable examples.
+- **Check the demos**: See [demo_core.py](../demos/demo_core.py), [demo_overlays.py](../demos/demo_overlays.py), [demo_canvas.py](../demos/demo_canvas.py), [demo_studio.py](../demos/demo_studio.py), [demo_dialog.py](../demos/demo_dialog.py), [demo_table.py](../demos/demo_table.py), [demo_color.py](../demos/demo_color.py), [demo_timeline.py](../demos/demo_timeline.py), [demo_grid.py](../demos/demo_grid.py), [demo_grid_pyside6.py](../demos/demo_grid_pyside6.py), [demo_icons.py](../demos/demo_icons.py), [demo_glyphs.py](../demos/demo_glyphs.py), [demo_tree_check.py](../demos/demo_tree_check.py), [demo_multiview.py](../demos/demo_multiview.py), and [demo_pyside6.py](../demos/demo_pyside6.py) for complete runnable examples.

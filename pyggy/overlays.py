@@ -1,5 +1,6 @@
 """Floating overlays (menus, dropdowns, tooltips) and shared icon helpers."""
 
+import math
 from typing import Any
 
 from pyggy import common as graphics, prop
@@ -86,8 +87,227 @@ def draw_icon(
     return True
 
 
+def _arc_pts(
+    cx: float,
+    cy: float,
+    rx: float,
+    ry: float,
+    a0: float,
+    a1: float,
+    steps: int = 12,
+) -> list[tuple[float, float]]:
+    return [
+        (
+            cx + rx * math.cos(a0 + (a1 - a0) * i / steps),
+            cy + ry * math.sin(a0 + (a1 - a0) * i / steps),
+        )
+        for i in range(steps + 1)
+    ]
+
+
+def _star_pts(
+    outer: float = 0.9, inner: float = 0.4,
+) -> list[tuple[float, float]]:
+    pts: list[tuple[float, float]] = []
+    for i in range(11):
+        r = outer if i % 2 == 0 else inner
+        a = -math.pi * 0.5 + i * math.pi / 5.0
+        pts.append((r * math.cos(a), r * math.sin(a)))
+    return pts
+
+
+_SMALL_GLYPHS = frozenset({
+    'plus', 'minus', 'close', 'check', 'left', 'right', 'up', 'down',
+})
+
+
+# Built-in line icons in normalized [-1, 1] coords (Y downward, (0, 0) center)
+_GLYPH_STROKES: dict[str, list[list[tuple[float, float]]]] = {
+    'plus': [
+        [(-1.0, 0.0), (1.0, 0.0)],
+        [(0.0, -1.0), (0.0, 1.0)],
+    ],
+    'minus': [
+        [(-1.0, 0.0), (1.0, 0.0)],
+    ],
+    'close': [
+        [(-0.8, -0.8), (0.8, 0.8)],
+        [(-0.8, 0.8), (0.8, -0.8)],
+    ],
+    'check': [
+        [(-0.9, 0.05), (-0.25, 0.72)],
+        [(-0.25, 0.72), (0.9, -0.68)],
+    ],
+    'left': [
+        [(0.5, -1.0), (-0.5, 0.0)],
+        [(-0.5, 0.0), (0.5, 1.0)],
+    ],
+    'right': [
+        [(-0.5, -1.0), (0.5, 0.0)],
+        [(0.5, 0.0), (-0.5, 1.0)],
+    ],
+    'up': [
+        [(-1.0, 0.5), (0.0, -0.5)],
+        [(0.0, -0.5), (1.0, 0.5)],
+    ],
+    'down': [
+        [(-1.0, -0.5), (0.0, 0.5)],
+        [(0.0, 0.5), (1.0, -0.5)],
+    ],
+    'edit': [
+        [(-0.85, 0.85), (-0.6, 0.25), (0.45, -0.8), (0.8, -0.45),
+         (-0.25, 0.6), (-0.85, 0.85)],
+        [(0.2, -0.55), (0.55, -0.2)],
+    ],
+    'trash': [
+        [(-0.88, -0.55), (0.88, -0.55)],
+        [(-0.32, -0.55), (-0.32, -0.9), (0.32, -0.9), (0.32, -0.55)],
+        [(-0.66, -0.55), (-0.54, 0.88), (0.54, 0.88), (0.66, -0.55)],
+        [(-0.22, -0.2), (-0.18, 0.55)],
+        [(0.22, -0.2), (0.18, 0.55)],
+    ],
+    'refresh': [
+        _arc_pts(0.0, 0.0, 0.8, 0.8, -0.55, 4.35, steps=20),
+        [(0.62, -0.84), (0.682, -0.418), (0.26, -0.44)],
+    ],
+    'import': [
+        [(-0.88, 0.25), (-0.88, 0.85), (0.88, 0.85), (0.88, 0.25)],
+        [(0.0, -0.88), (0.0, 0.42)],
+        [(-0.42, 0.0), (0.0, 0.42), (0.42, 0.0)],
+    ],
+    'export': [
+        [(-0.88, 0.25), (-0.88, 0.85), (0.88, 0.85), (0.88, 0.25)],
+        [(0.0, 0.45), (0.0, -0.85)],
+        [(-0.42, -0.42), (0.0, -0.85), (0.42, -0.42)],
+    ],
+    'save': [
+        [(-0.84, -0.84), (0.42, -0.84), (0.84, -0.42), (0.84, 0.84),
+         (-0.84, 0.84), (-0.84, -0.84)],
+        [(-0.42, -0.84), (-0.42, -0.32), (0.28, -0.32), (0.28, -0.84)],
+        [(-0.46, 0.84), (-0.46, 0.2), (0.46, 0.2), (0.46, 0.84)],
+    ],
+    'copy': [
+        [(-0.26, -0.26), (0.84, -0.26), (0.84, 0.84), (-0.26, 0.84),
+         (-0.26, -0.26)],
+        [(0.26, -0.58), (0.26, -0.84), (-0.84, -0.84), (-0.84, 0.26),
+         (-0.58, 0.26)],
+    ],
+    'undo': [
+        [(-0.34, -0.78), (-0.82, -0.3), (-0.34, 0.18)],
+        [(-0.76, -0.3), (0.24, -0.3),
+         *_arc_pts(0.24, 0.24, 0.54, 0.54, -math.pi * 0.5, math.pi * 0.5,
+                   steps=8),
+         (-0.2, 0.78)],
+    ],
+    'redo': [
+        [(0.34, -0.78), (0.82, -0.3), (0.34, 0.18)],
+        [(0.76, -0.3), (-0.24, -0.3),
+         *_arc_pts(-0.24, 0.24, 0.54, 0.54, -math.pi * 0.5, -math.pi * 1.5,
+                   steps=8),
+         (0.2, 0.78)],
+    ],
+    'file': [
+        [(-0.68, -0.9), (0.2, -0.9), (0.68, -0.42), (0.68, 0.9),
+         (-0.68, 0.9), (-0.68, -0.9)],
+        [(0.2, -0.9), (0.2, -0.42), (0.68, -0.42)],
+    ],
+    'folder': [
+        [(-0.9, -0.7), (-0.18, -0.7), (0.06, -0.42), (0.9, -0.42),
+         (0.9, 0.75), (-0.9, 0.75), (-0.9, -0.7)],
+    ],
+    'options': [
+        [(-0.88, -0.62), (0.88, -0.62)],
+        [(-0.35, -0.9), (-0.35, -0.34)],
+        [(-0.88, 0.0), (0.88, 0.0)],
+        [(0.38, -0.28), (0.38, 0.28)],
+        [(-0.88, 0.62), (0.88, 0.62)],
+        [(-0.12, 0.34), (-0.12, 0.9)],
+    ],
+    'filter': [
+        [(-0.88, -0.78), (0.88, -0.78), (0.2, 0.04), (0.2, 0.82),
+         (-0.2, 0.58), (-0.2, 0.04), (-0.88, -0.78)],
+    ],
+    'home': [
+        [(-0.9, -0.06), (0.0, -0.86), (0.9, -0.06)],
+        [(-0.64, -0.2), (-0.64, 0.84), (0.64, 0.84), (0.64, -0.2)],
+        [(-0.22, 0.84), (-0.22, 0.26), (0.22, 0.26), (0.22, 0.84)],
+    ],
+    'eye': [
+        _arc_pts(0.0, 0.55, 1.08, 1.08, -2.55, -0.59, steps=14),
+        _arc_pts(0.0, -0.55, 1.08, 1.08, 0.59, 2.55, steps=14),
+        _arc_pts(0.0, 0.0, 0.3, 0.3, 0.0, 2.0 * math.pi, steps=16),
+    ],
+    'eye_off': [
+        _arc_pts(0.0, 0.55, 1.08, 1.08, -2.55, -0.59, steps=14),
+        _arc_pts(0.0, -0.55, 1.08, 1.08, 0.59, 2.55, steps=14),
+        [(-0.85, 0.82), (0.85, -0.82)],
+    ],
+    'search': [
+        _arc_pts(-0.18, -0.18, 0.62, 0.62, 0.0, 2.0 * math.pi, steps=22),
+        [(0.28, 0.28), (0.9, 0.9)],
+    ],
+    'grid': [
+        [(-0.86, -0.86), (-0.22, -0.86), (-0.22, -0.22), (-0.86, -0.22),
+         (-0.86, -0.86)],
+        [(0.22, -0.86), (0.86, -0.86), (0.86, -0.22), (0.22, -0.22),
+         (0.22, -0.86)],
+        [(-0.86, 0.22), (-0.22, 0.22), (-0.22, 0.86), (-0.86, 0.86),
+         (-0.86, 0.22)],
+        [(0.22, 0.22), (0.86, 0.22), (0.86, 0.86), (0.22, 0.86),
+         (0.22, 0.22)],
+    ],
+    'list': [
+        [(-0.88, -0.6), (-0.65, -0.6)],
+        [(-0.32, -0.6), (0.88, -0.6)],
+        [(-0.88, 0.0), (-0.65, 0.0)],
+        [(-0.32, 0.0), (0.88, 0.0)],
+        [(-0.88, 0.6), (-0.65, 0.6)],
+        [(-0.32, 0.6), (0.88, 0.6)],
+    ],
+    'play': [
+        [(-0.55, -0.82), (0.78, 0.0), (-0.55, 0.82), (-0.55, -0.82)],
+    ],
+    'pause': [
+        [(-0.42, -0.78), (-0.42, 0.78)],
+        [(0.42, -0.78), (0.42, 0.78)],
+    ],
+    'stop': [
+        [(-0.68, -0.68), (0.68, -0.68), (0.68, 0.68), (-0.68, 0.68),
+         (-0.68, -0.68)],
+    ],
+    'lock': [
+        [(-0.72, -0.05), (0.72, -0.05), (0.72, 0.85), (-0.72, 0.85),
+         (-0.72, -0.05)],
+        [(-0.42, -0.05), *_arc_pts(0.0, -0.45, 0.42, 0.42, math.pi,
+                                   2.0 * math.pi, steps=8), (0.42, -0.05)],
+    ],
+    'unlock': [
+        [(-0.72, -0.05), (0.72, -0.05), (0.72, 0.85), (-0.72, 0.85),
+         (-0.72, -0.05)],
+        [(-0.42, -0.05), *_arc_pts(0.0, -0.45, 0.42, 0.42, math.pi,
+                                   1.82 * math.pi, steps=8)],
+    ],
+    'star': [_star_pts()],
+    'info': [
+        _arc_pts(0.0, 0.0, 0.88, 0.88, 0.0, 2.0 * math.pi, steps=22),
+        [(0.0, -0.44), (0.0, -0.43)],
+        [(0.0, -0.04), (0.0, 0.48)],
+    ],
+    'warning': [
+        [(0.0, -0.84), (0.9, 0.78), (-0.9, 0.78), (0.0, -0.84)],
+        [(0.0, -0.24), (0.0, 0.24)],
+        [(0.0, 0.5), (0.0, 0.51)],
+    ],
+    'expand': [
+        [(-0.84, -0.3), (-0.84, -0.84), (-0.3, -0.84)],
+        [(0.3, -0.84), (0.84, -0.84), (0.84, -0.3)],
+        [(0.84, 0.3), (0.84, 0.84), (0.3, 0.84)],
+        [(-0.3, 0.84), (-0.84, 0.84), (-0.84, 0.3)],
+    ],
+}
+
 # Icons drawn with lines, so they look the same whatever the font
-glyph_names = ('plus', 'close', 'left', 'right', 'up', 'down')
+glyph_names = tuple(_GLYPH_STROKES.keys())
 
 
 def draw_glyph(
@@ -99,42 +319,24 @@ def draw_glyph(
     order: int,
     parent: Any = None,
 ) -> None:
-    """Draw a built-in line icon centered in rect."""
+    """Draw a built-in line icon centered and scaled inside rect"""
     x, y, w, h = rect
-    cx = x + w * 0.5
-    cy = y + h * 0.5
-    # Half size follows the text size, like a font glyph would
-    r = min(w, h, ui.theme['font_size'] * 0.8) * 0.5
-    thickness = 1.5
+    cx = round(x + w * 0.5)
+    cy = round(y + h * 0.5)
+    box = min(w, h)
+    is_small = name in _SMALL_GLYPHS
+    scale = 0.56 if is_small else 0.78
+    r = round(box * scale) * 0.5
+    base_thick = 1.5 if is_small else 1.35
+    thickness = max(base_thick, base_thick * (box / 16.0))
 
-    def gl(px: float, py: float) -> tuple[float, float]:
-        return (px, ui.win_height - py)
-
-    if name == 'plus':
-        segments = [
-            [gl(cx - r, cy), gl(cx + r, cy)],
-            [gl(cx, cy - r), gl(cx, cy + r)],
+    for idx, stroke in enumerate(_GLYPH_STROKES[name]):
+        pts = [
+            (cx + px * r, ui.win_height - (cy + py * r))
+            for px, py in stroke
         ]
-    elif name == 'close':
-        d = r * 0.8
-        segments = [
-            [gl(cx - d, cy - d), gl(cx + d, cy + d)],
-            [gl(cx - d, cy + d), gl(cx + d, cy - d)],
-        ]
-    else:
-        a = r * 0.5
-        points = {
-            'left': [(a, -r), (-a, 0.0), (a, r)],
-            'right': [(-a, -r), (a, 0.0), (-a, r)],
-            'up': [(-r, a), (0.0, -a), (r, a)],
-            'down': [(-r, -a), (0.0, a), (r, -a)],
-        }[name]
-        # Two separate strokes, so the tip gets end caps in every backend
-        tip = [gl(cx + px, cy + py) for px, py in points]
-        segments = [tip[:2], tip[1:]]
-    for idx, segment in enumerate(segments):
         ui.cache.polyline(
-            (key, idx), segment, thickness, color, order, parent=parent,
+            (key, idx), pts, thickness, color, order, parent=parent,
         )
 
 
@@ -153,8 +355,9 @@ def draw_icon_label(
     drew_ico = False
 
     if icon is not None:
-        ico_sz = max(10.0, min(h - 8.0, w - 8.0))
+        max_sz = max(10.0, min(h - 8.0, w - 8.0))
         if not text:
+            ico_sz = max_sz
             ico_rect = (
                 x + (w - ico_sz) * 0.5,
                 y + (h - ico_sz) * 0.5,
@@ -166,6 +369,7 @@ def draw_icon_label(
                 parent=ui.current_clip, color=fg,
             )
         else:
+            ico_sz = min(max_sz, max(12.0, ui.theme['font_size'] * 1.45))
             gap = 5.0
             est_tw = ui.text_width(text)
             grp_w = min(w - 10.0, ico_sz + gap + est_tw)

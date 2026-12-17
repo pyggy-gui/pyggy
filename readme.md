@@ -134,7 +134,7 @@ qt_app.exec()
 - `grid_view(items, data, active_index_key, item_size=(140, 100), spacing=6, mode='grid'|'list', show_label='below'|'hover'|'always'|'none', on_activate=None, height=260)` (virtualized selectable grid or list of images, color swatches, and text cards with arrow-key navigation)
 - `table(columns, rows, data, active_index_key, weights=None, resizable=True, sortable=True, editable=False, height=180)` (data-driven multi-column table with checkboxes, inline text/number editing, enum dropdowns, sliders, buttons, sorting, and arrow-key navigation)
 - `tree_view(nodes, data, active_key, height=180, name_key='name', label_key='label', icon_key='icon', checked_key='checked', on_activate=None)` (collapsible hierarchy on nested dicts: `label`-only nodes work out of the box with index paths, optional `name` for stable IDs, optional bool `checked` for native checkboxes + `Space` toggle, per-node icons, arrow-key navigation, and double-click activation)
-- **Icons everywhere**: pass `icon=` to `button(...)`, `icon_key`/`icon_fn` to `list_view`/`tree_view`, or `(value, label, icon)` / `{'value': ..., 'label': ..., 'icon': ...}` items to `tabs`, `enum` (dropdown/radio), `menu_bar.menu`, `context_menu`, and table enum columns. Built-in font-independent line icons (`'plus'`, `'close'`, `'left'`, `'right'`, `'up'`, `'down'`) work everywhere an icon is accepted.
+- **Icons everywhere**: pass `icon=` to `button(...)`, `icon_key`/`icon_fn` to `list_view`/`tree_view`, or `(value, label, icon)` / `{'value': ..., 'label': ..., 'icon': ...}` items to `tabs`, `enum` (dropdown/radio), `menu_bar.menu`, `context_menu`, and table enum columns. 36 built-in font-independent line icons (`plus`, `minus`, `close`, `check`, `left`, `right`, `up`, `down`, `edit`, `trash`, `refresh`, `import`, `export`, `save`, `copy`, `undo`, `redo`, `file`, `folder`, `options`, `filter`, `home`, `eye`, `eye_off`, `search`, `grid`, `list`, `play`, `pause`, `stop`, `lock`, `unlock`, `star`, `info`, `warning`, `expand`) work everywhere an icon is accepted, and `pyggy.qt.make_icon(name)` converts them into standard `QIcon`s for native Qt widgets.
 - `popup(popup_id, width=240, height=None, centered=False, backdrop=False, dismiss_on_outside=None)` / `open_popup(popup_id)` / `close_popup()`
 - `context_menu(items)` (right-click menu attached to previous widget) & `tooltip(text)` (delayed hover bubble)
 - `canvas(x, y, width, height, pan_zoom=True)` - clipped 2D viewport with local & world pan/zoom coords, filtered mouse events, and cached `draw_grid`, `draw_rect`, `draw_circle`, `draw_line`, `draw_bezier`, `draw_image`, `draw_text` (identical across Pyglet and `pyggy.qt`)
@@ -171,6 +171,7 @@ python3 demos/demo_timeline.py  # Interactive 1D frame timeline with zoom, scrub
 python3 demos/demo_grid.py  # Virtualized grid_view: images, colors, text cards, grid/list modes
 python3 demos/demo_grid_pyside6.py  # PySide6 QPixmap grid_view with sliders and double-click preview
 python3 demos/demo_icons.py  # Icons across buttons, list_view, tree_view, tabs, enum, and menus
+python3 demos/demo_glyphs.py  # Browse all 36 built-in line icons and copy name to clipboard
 python3 demos/demo_tree_check.py  # Minimal label-only checkable tree_view demo
 python3 demos/demo_pyside6.py  # Pure QPainter PySide6 integration (pyggy.qt, zero OpenGL/pyglet)
 
