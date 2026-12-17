@@ -1449,9 +1449,9 @@ class TestNavigationAndWidgets(unittest.TestCase):
         x = rect[0] + rect[2] / 2
         y = widget.height() - (rect[1] + rect[3] / 2)
 
-        def click() -> None:
-            widget.ui.on_mouse_press(x, y, mouse.LEFT, 0)
-            widget.ui.on_mouse_release(x, y, mouse.LEFT, 0)
+        def click(cx: float = x) -> None:
+            widget.ui.on_mouse_press(cx, y, mouse.LEFT, 0)
+            widget.ui.on_mouse_release(cx, y, mouse.LEFT, 0)
             widget.grab()
 
         def selection() -> str:
@@ -1467,6 +1467,11 @@ class TestNavigationAndWidgets(unittest.TestCase):
         self.assertEqual(selection(), 'big_world')
         click()
         self.assertEqual(selection(), 'hello big_world foo')
+
+        # Two quick clicks far apart should not select a word
+        click(x - 40.0)
+        click(x + 40.0)
+        self.assertIsNone(caret.mark)
 
     def test_list_and_tree_keyboard_nav_activate_and_deselect(self) -> None:
         from pyggy import common

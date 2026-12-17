@@ -316,8 +316,9 @@ class _QtCaret:
         self.mark: int | None = None
         self.visible = False
         self.blink_on = True
-        # Time and count of quick successive clicks, for word/line selection
+        # Time, position, and count of quick clicks for word/line selection
         self._click_time = 0.0
+        self._click_pos = (-999.0, -999.0)
         self._click_count = 0
 
     def _sync_selection(self) -> None:
@@ -464,14 +465,17 @@ class _QtCaret:
                 break
         return off + best
 
-    def _count_click(self) -> int:
+    def _count_click(self, x: float, y: float) -> int:
         now = time.monotonic()
         interval = QtWidgets.QApplication.doubleClickInterval() / 1000.0
-        if now - self._click_time <= interval:
+        lx, ly = self._click_pos
+        near = abs(x - lx) <= 5.0 and abs(y - ly) <= 5.0
+        if now - self._click_time <= interval and near:
             self._click_count += 1
         else:
             self._click_count = 1
         self._click_time = now
+        self._click_pos = (x, y)
         return self._click_count
 
     def _select_word(self, idx: int) -> None:
@@ -492,7 +496,7 @@ class _QtCaret:
 
     def move_to_point(self, x: float, y: float) -> None:
         # The click giving focus counts as the first click of a double click
-        self._count_click()
+        self._count_click(x, y)
         self.mark = None
         self.position = self._hit_index(x, y)
         self.blink_on = True
@@ -502,7 +506,7 @@ class _QtCaret:
         self, x: float, y: float, _button: int, modifiers: int,
     ) -> None:
         idx = self._hit_index(x, y)
-        count = self._count_click()
+        count = self._count_click(x, y)
         if modifiers & common.MOD_SHIFT:
             if self.mark is None:
                 self.mark = self.position
