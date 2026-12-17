@@ -10,7 +10,9 @@ from typing import Any
 from pyggy import common, layout as layout_mod, theme as theme_mod, widgets
 
 Rect = tuple[float, float, float, float]
-_UNSET = object()
+# Ellipsis rather than object(): it stays the same object when the module is
+# reloaded, while open widgets keep the old default argument values
+_UNSET = ...
 DrawFunc = Callable[[layout_mod.Layout], None]
 
 _CLIPBOARD_FALLBACK: list[str] = ['']
