@@ -337,7 +337,7 @@ def render_list_view(
             ico_rect = (lbl_x, iy + (row_h - ico_sz) * 0.5, ico_sz, ico_sz)
             if overlays.draw_icon(
                 ui, (widget_id, 'lv_ico', idx), ico_rect, ico_src,
-                1, parent=clip_group,
+                1, parent=clip_group, color=fg,
             ):
                 lbl_x += ico_sz + 6.0
 
@@ -716,7 +716,7 @@ def render_tree_view(
             ico_rect = (lbl_x, iy + (row_h - ico_sz) * 0.5, ico_sz, ico_sz)
             if overlays.draw_icon(
                 ui, (widget_id, 'tv_ico', idx), ico_rect, ico,
-                1, parent=clip_group,
+                1, parent=clip_group, color=fg,
             ):
                 lbl_x += ico_sz + 5.0
 
@@ -1687,7 +1687,7 @@ def _render_table_text_cell(
         ico_rect = (cx + t_pad, iy + (row_h - ico_sz) * 0.5, ico_sz, ico_sz)
         if overlays.draw_icon(
             ui, (widget_id, 'tb_ico', col_idx, vis_idx),
-            ico_rect, cell_icon, 1, parent=cclip,
+            ico_rect, cell_icon, 1, parent=cclip, color=fg,
         ):
             lbl_x += ico_sz + 5.0
 

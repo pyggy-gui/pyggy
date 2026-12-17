@@ -52,10 +52,17 @@ def draw_icon(
     order: int,
     parent: Any = None,
     opacity: int = 255,
+    color: graphics.Color | None = None,
 ) -> bool:
-    """Render an aspect-preserving icon centered inside rect."""
+    """Render a built-in glyph or aspect-preserving image icon inside rect"""
     if source is None:
         return False
+    if isinstance(source, str) and source in glyph_names:
+        draw_glyph(
+            ui, key, rect, source, color or ui.theme['text'],
+            order, parent=parent,
+        )
+        return True
     img = ui.cache.resolve_image(source)
     if img is None:
         return False
@@ -131,20 +138,6 @@ def draw_glyph(
         )
 
 
-def _draw_icon_or_glyph(
-    ui: Any,
-    key: Any,
-    rect: Rect,
-    icon: Any,
-    color: graphics.Color,
-    order: int,
-) -> bool:
-    if isinstance(icon, str) and icon in glyph_names:
-        draw_glyph(ui, key, rect, icon, color, order, parent=ui.current_clip)
-        return True
-    return draw_icon(ui, key, rect, icon, order, parent=ui.current_clip)
-
-
 def draw_icon_label(
     ui: Any,
     widget_id: Any,
@@ -168,8 +161,9 @@ def draw_icon_label(
                 ico_sz,
                 ico_sz,
             )
-            drew_ico = _draw_icon_or_glyph(
-                ui, (widget_id, 'ico'), ico_rect, icon, fg, order,
+            drew_ico = draw_icon(
+                ui, (widget_id, 'ico'), ico_rect, icon, order,
+                parent=ui.current_clip, color=fg,
             )
         else:
             gap = 5.0
@@ -177,8 +171,9 @@ def draw_icon_label(
             grp_w = min(w - 10.0, ico_sz + gap + est_tw)
             start_x = x + max(5.0, (w - grp_w) * 0.5)
             ico_rect = (start_x, y + (h - ico_sz) * 0.5, ico_sz, ico_sz)
-            drew_ico = _draw_icon_or_glyph(
-                ui, (widget_id, 'ico'), ico_rect, icon, fg, order,
+            drew_ico = draw_icon(
+                ui, (widget_id, 'ico'), ico_rect, icon, order,
+                parent=ui.current_clip, color=fg,
             )
             if drew_ico:
                 ui.draw_text(
@@ -457,7 +452,7 @@ def draw_menu_overlay(ui: Any) -> None:
             )
             draw_icon(
                 ui, (mid, 'ov_ico', idx), ico_rect, item_ico,
-                graphics.LAYER_OVERLAY_CONTENT, parent=None,
+                graphics.LAYER_OVERLAY_CONTENT, parent=None, color=lbl_col,
             )
 
         ui.draw_text(

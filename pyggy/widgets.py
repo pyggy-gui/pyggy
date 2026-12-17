@@ -1699,7 +1699,7 @@ def _render_enum_dropdown(
         ico_rect = (x + t_pad, y + (h - ico_sz) * 0.5, ico_sz, ico_sz)
         if overlays.draw_icon(
             ui, (widget_id, 'dd_ico'), ico_rect, cur_ico,
-            ui.layer(graphics.LAYER_CONTENT), parent=ui.current_clip,
+            ui.layer(graphics.LAYER_CONTENT), parent=ui.current_clip, color=fg,
         ):
             lbl_x = x + ico_sz + 5.0
     lbl_rect = (lbl_x, y, max(1.0, x + w - lbl_x - 18.0), h)
