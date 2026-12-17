@@ -1174,6 +1174,35 @@ class TestNavigationAndWidgets(unittest.TestCase):
         with self.assertRaises(ValueError):
             ctx.build(draw_ui)
 
+    def test_joined_buttons_highlight_only_one(self) -> None:
+        ctx, cache = make_headless_ui(200.0, 200.0)
+        clicks: list[str] = []
+
+        def draw_ui(layout: Any) -> None:
+            col = layout.column(align=True)
+            for name in ('top', 'bottom'):
+                if col.button(name):
+                    clicks.append(name)
+
+        ctx.build(draw_ui)
+        top = next(r for k, r in ctx.rects.items() if "'top'" in str(k))
+        # Pointer on the border shared by both buttons
+        x = top[0] + top[2] * 0.5
+        y = top[1] + top[3] - 0.5
+        ctx.on_mouse_motion(x, ctx.win_height - y, 0.0, 0.0)
+        ctx.build(draw_ui)
+
+        hot = [
+            key for key, entry in cache.entries.items()
+            if entry['kind'] == 'bordered_rect'
+            and entry['state']['color'] == ctx.theme['widget_hot']
+        ]
+        self.assertEqual(len(hot), 1)
+        self.assertIn("'bottom'", str(hot[0]))
+
+        click_at(ctx, draw_ui, x, y)
+        self.assertEqual(clicks, ['bottom'])
+
     def test_button_color_and_text_color(self) -> None:
         ctx, cache = make_headless_ui(480.0, 120.0)
 

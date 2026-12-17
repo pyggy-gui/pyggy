@@ -219,7 +219,9 @@ def render_button(
 ) -> None:
     """Render a push or toggle button with optional icon and colors."""
     theme = ui.theme
-    hovered = ui.hit_test(rect, widget_id)
+    # Joined buttons overlap on their shared border: only the one that took
+    # the hover in interaction, the one that gets the click, is highlighted
+    hovered = ui.hit_test(rect, widget_id) and ui.hot_id in (None, widget_id)
     pressed = ui.active_id == widget_id and hovered
 
     if color is not None:
