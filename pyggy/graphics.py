@@ -154,7 +154,14 @@ void main() {
 
 _POLY_VERT = """#version 150 core
 in vec2 position;
+in vec2 local_pos;
+in float seg_len;
+in float half_width;
 in vec4 color;
+
+out vec2 v_local;
+out float v_seg_len;
+out float v_half_w;
 out vec4 v_color;
 
 uniform WindowBlock {
@@ -164,19 +171,30 @@ uniform WindowBlock {
 
 void main() {
     gl_Position = window.projection * window.view * vec4(position, 0.0, 1.0);
+    v_local = local_pos;
+    v_seg_len = seg_len;
+    v_half_w = half_width;
     v_color = color;
 }
 """
 
 _POLY_FRAG = """#version 150 core
+in vec2 v_local;
+in float v_seg_len;
+in float v_half_w;
 in vec4 v_color;
+
 out vec4 final_color;
 
 void main() {
-    if (v_color.a < 0.01) {
+    float cx = clamp(v_local.x, 0.0, v_seg_len);
+    float d = length(vec2(v_local.x - cx, v_local.y));
+    float aa = 1.0 - smoothstep(v_half_w - 0.55, v_half_w + 0.55, d);
+    float a = v_color.a * aa;
+    if (a < 0.01) {
         discard;
     }
-    final_color = v_color;
+    final_color = vec4(v_color.rgb, a);
 }
 """
 
@@ -402,10 +420,16 @@ def _chevron_geometry(
 def _polyline_quads(
     points: list[tuple[float, float]],
     thickness: float,
-) -> tuple[list[float], list[int]]:
-    """Build quad-strip triangle vertices and indices for a 2D polyline."""
+) -> tuple[
+    list[float], list[float], list[float], list[float], list[int],
+]:
+    """Build SDF capsule quad vertices and attributes for a 2D polyline"""
     half = max(0.5, thickness * 0.5)
+    pad = half + 1.0
     verts: list[float] = []
+    locals_: list[float] = []
+    seg_lens: list[float] = []
+    half_ws: list[float] = []
     indices: list[int] = []
     segs = len(points) - 1
     for i in range(segs):
@@ -415,24 +439,30 @@ def _polyline_quads(
         dy = y2 - y1
         length = (dx * dx + dy * dy) ** 0.5
         if length < 1e-6:
-            nx, ny = 0.0, half
+            tx, ty = 1.0, 0.0
+            nx, ny = 0.0, 1.0
         else:
-            inv = half / length
-            nx, ny = -dy * inv, dx * inv
-            # Square caps on the polyline ends, about as long as Qt round caps
-            if i == 0:
-                x1, y1 = x1 - dx * inv, y1 - dy * inv
-            if i == segs - 1:
-                x2, y2 = x2 + dx * inv, y2 + dy * inv
+            tx, ty = dx / length, dy / length
+            nx, ny = -ty, tx
+        px, py = tx * pad, ty * pad
+        qx, qy = nx * pad, ny * pad
         verts.extend((
-            x1 - nx, y1 - ny,
-            x1 + nx, y1 + ny,
-            x2 + nx, y2 + ny,
-            x2 - nx, y2 - ny,
+            x1 - px - qx, y1 - py - qy,
+            x1 - px + qx, y1 - py + qy,
+            x2 + px + qx, y2 + py + qy,
+            x2 + px - qx, y2 + py - qy,
         ))
+        locals_.extend((
+            -pad, -pad,
+            -pad, pad,
+            length + pad, pad,
+            length + pad, -pad,
+        ))
+        seg_lens.extend((length, length, length, length))
+        half_ws.extend((half, half, half, half))
         base = i * 4
         indices.extend((base, base + 1, base + 2, base, base + 2, base + 3))
-    return verts, indices
+    return verts, locals_, seg_lens, half_ws, indices
 
 
 def _delete_entry(entry: dict[str, Any]) -> None:
@@ -1051,7 +1081,9 @@ class PrimitiveCache:
             entry = None
 
         if entry is None:
-            verts, indices = _polyline_quads(points, thickness)
+            verts, locals_, seg_lens, half_ws, indices = _polyline_quads(
+                points, thickness,
+            )
             vlist = group.program.vertex_list_indexed(
                 vert_count,
                 gl.GL_TRIANGLES,
@@ -1059,6 +1091,9 @@ class PrimitiveCache:
                 self.batch,
                 group,
                 position=('f', verts),
+                local_pos=('f', locals_),
+                seg_len=('f', seg_lens),
+                half_width=('f', half_ws),
                 color=('Bn', color_u8 * vert_count),
             )
             self.entries[key] = {
@@ -1077,8 +1112,13 @@ class PrimitiveCache:
         if was_hidden:
             entry['visible'] = True
         if was_hidden or entry['pts'] != pts_key:
-            verts, _ = _polyline_quads(points, thickness)
+            verts, locals_, seg_lens, half_ws, _ = _polyline_quads(
+                points, thickness,
+            )
             vlist.position[:] = verts
+            vlist.local_pos[:] = locals_
+            vlist.seg_len[:] = seg_lens
+            vlist.half_width[:] = half_ws
             entry['pts'] = pts_key
         if entry['color'] != color_u8:
             vlist.color[:] = color_u8 * vert_count
