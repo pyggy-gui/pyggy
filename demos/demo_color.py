@@ -19,6 +19,7 @@ def main() -> None:
         'gamma': [0.92, 0.62, 0.45],
         'gain': [1.40, 1.10, 0.85],
         'tint': [0.30, 0.72, 0.88, 0.85],
+        'selected': 'grade',
         'bg': [0.14, 0.14, 0.14, 1.0],
     }
 
@@ -51,17 +52,22 @@ def main() -> None:
             p.prop(app_data, 'tint', label='tint rgba', widget='color')
             p.prop(app_data, 'bg', label='background', widget='color')
 
-        if p := layout.panel('colored buttons (text color follows luminance)'):
+        if p := layout.panel('colored buttons (click to select)'):
             btns = p.row()
-            btns.button('grade', color=(0.0, 0.0, 0.41))
-            btns.button('luminance', color=(0.0, 0.31, 0.0))
-            btns.button('mask', color=(0.14, 0.14, 0.14))
-            btns.button('bokeh+', color=(0.88, 0.97, 0.0))
-            btns.button('tint', color=app_data['tint'][:3])
-            btns.button(
-                'custom text', color=(0.55, 0.12, 0.12),
-                text_color=(1.0, 0.85, 0.3),
-            )
+            buttons = [
+                ('grade', (0.0, 0.0, 0.41), None),
+                ('luminance', (0.0, 0.31, 0.0), None),
+                ('mask', (0.14, 0.14, 0.14), None),
+                ('bokeh+', (0.88, 0.97, 0.0), None),
+                ('tint', app_data['tint'][:3], None),
+                ('custom text', (0.55, 0.12, 0.12), (1.0, 0.85, 0.3)),
+            ]
+            for name, color, text_color in buttons:
+                if btns.button(
+                    name, color=color, text_color=text_color,
+                    selected=app_data['selected'] == name,
+                ):
+                    app_data['selected'] = name
 
         layout.stretch()
         bar = layout.row(align=True)

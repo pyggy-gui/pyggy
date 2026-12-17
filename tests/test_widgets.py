@@ -1230,6 +1230,25 @@ class TestNavigationAndWidgets(unittest.TestCase):
         self.assertEqual(closed, ['b'])
         self.assertEqual(data['tab'], 'b')
 
+    def test_selected_button_outline(self) -> None:
+        ctx, cache = make_headless_ui(300.0, 100.0)
+
+        def draw_ui(layout: Any) -> None:
+            col = layout.column(align=True)
+            col.button('one')
+            col.button('two', selected=True)
+
+        ctx.build(draw_ui)
+        boxes = {
+            text: entry['state']
+            for key, entry in cache.entries.items()
+            for text in ('one', 'two')
+            if entry['kind'] == 'bordered_rect' and f"'{text}'" in str(key)
+        }
+        self.assertEqual(boxes['one']['border_color'], ctx.theme['border'])
+        self.assertEqual(boxes['two']['border_color'], ctx.theme['text'])
+        self.assertGreater(boxes['two']['order'], boxes['one']['order'])
+
     def test_button_color_and_text_color(self) -> None:
         ctx, cache = make_headless_ui(480.0, 120.0)
 

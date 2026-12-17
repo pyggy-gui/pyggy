@@ -216,6 +216,7 @@ def render_button(
     icon: Any = None,
     color: Any = None,
     text_color: Any = None,
+    selected: bool = False,
 ) -> None:
     """Render a push or toggle button with optional icon and colors."""
     theme = ui.theme
@@ -245,14 +246,21 @@ def render_button(
     if text_color is not None:
         fg = text_color
 
+    # Selected: an outline in the text color, so it contrasts with the
+    # button color, drawn above joined neighbors
     order = ui.layer(
         graphics.LAYER_WIDGET
-        + (2 if focused else (1 if (pressed or active) else 0)),
+        + (2 if focused or selected else (1 if (pressed or active) else 0)),
     )
+    if selected:
+        border_color = fg
+    elif focused:
+        border_color = theme['focus_border']
+    else:
+        border_color = theme['border']
     ui.draw_box(
-        (widget_id, 'bg'), rect, bg,
-        theme['focus_border'] if focused else theme['border'],
-        order, radii=_default_radii(ui, radii),
+        (widget_id, 'bg'), rect, bg, border_color, order,
+        radii=_default_radii(ui, radii),
     )
     overlays.draw_icon_label(
         ui, widget_id, rect, text, icon, fg, ui.layer(graphics.LAYER_CONTENT),

@@ -1996,11 +1996,14 @@ class Layout:
         icon: Any = None,
         color: Any = None,
         text_color: Any = None,
+        selected: bool = False,
     ) -> bool:
         """Display a push button (with optional icon) and return clicked.
 
         color sets the button background (rgb or rgba floats). text_color
         sets the text color, black or white by default to read on color.
+        selected draws a thick outline, to show the current item of a list
+        of buttons.
         """
         target = self._target()
         if target._suppressed:
@@ -2031,7 +2034,7 @@ class Layout:
             h,
             lambda rect, rad: widgets.render_button(
                 self.ui, wid, rect, text, radii=rad, icon=icon,
-                color=color, text_color=text_color,
+                color=color, text_color=text_color, selected=selected,
             ),
             enabled=is_en,
             hint_w=hint_w,
