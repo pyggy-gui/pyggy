@@ -190,6 +190,21 @@ def render_panel_header(
     draw_label(ui, (widget_id, 'title'), title_rect, title, align='left')
 
 
+def _mix_color(color: Any, target: float, amount: float) -> tuple:
+    """Blend the rgb of color toward a gray level, keeping its alpha."""
+    return (
+        *(c + (target - c) * amount for c in color[:3]),
+        *color[3:],
+    )
+
+
+def contrasting_text_color(color: Any) -> graphics.Color:
+    """Return black or white, whichever reads best on color."""
+    r, g, b = color[:3]
+    luminance = 0.2126 * r + 0.7152 * g + 0.0722 * b
+    return (0.0, 0.0, 0.0, 1.0) if luminance > 0.55 else (1.0, 1.0, 1.0, 1.0)
+
+
 def render_button(
     ui: Any,
     widget_id: Any,
@@ -199,13 +214,24 @@ def render_button(
     radii: Radii | None = None,
     focused: bool = False,
     icon: Any = None,
+    color: Any = None,
+    text_color: Any = None,
 ) -> None:
-    """Render a push or toggle button with optional icon."""
+    """Render a push or toggle button with optional icon and colors."""
     theme = ui.theme
     hovered = ui.hit_test(rect, widget_id)
     pressed = ui.active_id == widget_id and hovered
 
-    if pressed or active:
+    if color is not None:
+        # Custom color: lighter on hover, darker when pressed or active
+        if pressed or active:
+            bg = _mix_color(color, 0.0, 0.25)
+        elif hovered:
+            bg = _mix_color(color, 1.0, 0.12)
+        else:
+            bg = color
+        fg = contrasting_text_color(bg)
+    elif pressed or active:
         bg = theme['accent_hot'] if hovered and active else theme['accent']
         fg = theme['text_on_accent']
     elif hovered:
@@ -214,6 +240,8 @@ def render_button(
     else:
         bg = theme['widget_bg']
         fg = theme['text']
+    if text_color is not None:
+        fg = text_color
 
     order = ui.layer(
         graphics.LAYER_WIDGET

@@ -1988,8 +1988,14 @@ class Layout:
         enabled: bool = True,
         width: float | None = None,
         icon: Any = None,
+        color: Any = None,
+        text_color: Any = None,
     ) -> bool:
-        """Display a push button (with optional icon) and return clicked."""
+        """Display a push button (with optional icon) and return clicked.
+
+        color sets the button background (rgb or rgba floats). text_color
+        sets the text color, black or white by default to read on color.
+        """
         target = self._target()
         if target._suppressed:
             return False
@@ -2019,6 +2025,7 @@ class Layout:
             h,
             lambda rect, rad: widgets.render_button(
                 self.ui, wid, rect, text, radii=rad, icon=icon,
+                color=color, text_color=text_color,
             ),
             enabled=is_en,
             hint_w=hint_w,

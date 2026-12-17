@@ -46,6 +46,18 @@ def main() -> None:
             p.prop(app_data, 'tint', label='tint rgba', widget='color')
             p.prop(app_data, 'bg', label='background', widget='color')
 
+        if p := layout.panel('colored buttons (text color follows luminance)'):
+            btns = p.row()
+            btns.button('grade', color=(0.0, 0.0, 0.41))
+            btns.button('luminance', color=(0.0, 0.31, 0.0))
+            btns.button('mask', color=(0.14, 0.14, 0.14))
+            btns.button('bokeh+', color=(0.88, 0.97, 0.0))
+            btns.button('tint', color=app_data['tint'][:3])
+            btns.button(
+                'custom text', color=(0.55, 0.12, 0.12),
+                text_color=(1.0, 0.85, 0.3),
+            )
+
         layout.stretch()
         bar = layout.row(align=True)
         bar.stretch()
@@ -59,7 +71,7 @@ def main() -> None:
         draw_ui,
         title='pyggy - color wheel',
         width=680,
-        height=390,
+        height=470,
     )
 
 

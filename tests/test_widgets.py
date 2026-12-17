@@ -1111,6 +1111,35 @@ class TestNavigationAndWidgets(unittest.TestCase):
         self.assertEqual(clicked_rows, ['sh010', 'sh020'])
         self.assertEqual(data['rows'][1]['exposure'], 0.0)
 
+    def test_button_color_and_text_color(self) -> None:
+        ctx, cache = make_headless_ui(480.0, 120.0)
+
+        def draw_ui(layout: Any) -> None:
+            row = layout.row()
+            row.button('plain')
+            row.button('dark', color=(0.0, 0.0, 0.4))
+            row.button('bright', color=(0.9, 0.95, 0.0))
+            row.button('custom', color=(0.5, 0.1, 0.1), text_color=(1, 1, 0))
+
+        ctx.build(draw_ui)
+
+        def find(kind: str, text: str) -> dict[str, Any]:
+            for key, entry in cache.entries.items():
+                if entry['kind'] == kind and text in str(key):
+                    return entry['state']
+            raise AssertionError(f'no {kind} for {text}')
+
+        theme = ctx.theme
+        self.assertEqual(find('bordered_rect', 'plain')['color'],
+                         theme['widget_bg'])
+        self.assertEqual(find('label', 'plain')['color'], theme['text'])
+        self.assertEqual(find('bordered_rect', 'dark')['color'],
+                         (0.0, 0.0, 0.4))
+        self.assertEqual(find('label', 'dark')['color'], (1.0, 1.0, 1.0, 1.0))
+        self.assertEqual(find('label', 'bright')['color'],
+                         (0.0, 0.0, 0.0, 1.0))
+        self.assertEqual(find('label', 'custom')['color'], (1, 1, 0))
+
     def test_icons_on_buttons_list_tree_tabs_enum_and_menus(self) -> None:
         ctx, cache = make_headless_ui(640.0, 520.0)
         ico_a = FakeImage(32, 32)
