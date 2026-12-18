@@ -482,7 +482,8 @@ layout.button('Play', icon=play_icon)
 # 'edit', 'trash', 'refresh', 'import', 'export', 'save', 'copy',
 # 'undo', 'redo', 'file', 'folder', 'options', 'filter', 'home',
 # 'eye', 'eye_off', 'search', 'grid', 'list', 'play', 'pause', 'stop',
-# 'lock', 'unlock', 'star', 'info', 'warning', 'expand'
+# 'lock', 'unlock', 'star', 'info', 'warning', 'expand', 'user',
+# 'file_new', 'increment', 'range'
 layout.button(icon='plus')
 
 # Use the same icons in standard Qt widgets (QPushButton, QAction, QMenu...)
