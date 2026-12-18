@@ -1738,11 +1738,8 @@ class TestNavigationAndWidgets(unittest.TestCase):
         # Non-local URLs should be ignored
         web_mime = QtCore.QMimeData()
         web_mime.setUrls([QtCore.QUrl('https://example.com/a.png')])
-        pt = (
-            QtCore.QPointF(100.0, 75.0)
-            if qt_mod.QT_BINDING == 'PySide6'
-            else QtCore.QPoint(100, 75)
-        )
+        # Enter and move events take a QPoint, the drop event a QPointF
+        pt = QtCore.QPoint(100, 75)
         enter_web = QtGui.QDragEnterEvent(
             pt, copy_act, web_mime, no_btn, no_mod,
         )
@@ -1769,7 +1766,7 @@ class TestNavigationAndWidgets(unittest.TestCase):
         self.assertTrue(move_ok.isAccepted())
 
         drop_ev = QtGui.QDropEvent(
-            pt, copy_act, file_mime, no_btn, no_mod,
+            QtCore.QPointF(pt), copy_act, file_mime, no_btn, no_mod,
         )
         widget.dropEvent(drop_ev)
         self.assertTrue(drop_ev.isAccepted())
