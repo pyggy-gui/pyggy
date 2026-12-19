@@ -391,11 +391,10 @@ def make_headless_ui(
     theme: dict[str, Any] | None = None,
 ) -> tuple[ui_mod.UiContext, FakeCache]:
     """Create a UiContext wired to a headless FakeCache."""
-    ctx = ui_mod.UiContext(
-        width=width, height=height, theme=theme, batch=object(),
-    )
     fake = FakeCache()
-    ctx.cache = fake  # type: ignore[assignment]
+    ctx = ui_mod.UiContext(
+        width=width, height=height, theme=theme, batch=object(), cache=fake,
+    )
     return ctx, fake
 
 

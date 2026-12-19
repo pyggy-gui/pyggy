@@ -68,7 +68,7 @@ def main() -> None:
         hdr.label(f"{zone['title']} ({len(items)})")
         hdr.stretch()
         if hdr.button(icon='copy', enabled=bool(items)):
-            parent.ui._clipboard_set('\n'.join(it['path'] for it in items))
+            parent.ui.set_clipboard('\n'.join(it['path'] for it in items))
             state['status'] = (
                 f"copied {len(items)} path(s) from {zone['title']}"
             )

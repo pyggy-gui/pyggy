@@ -105,19 +105,9 @@ class UiContext:
         width: float = 800.0,
         height: float = 600.0,
         theme: dict[str, Any] | None = None,
-        redraw_hook: Callable[[], None] | None = None,
         batch: Any = None,
         cache: Any = None,
-        schedule_once: Callable[[Callable[..., Any], float], None]
-        | None = None,
-        schedule_interval: Callable[[Callable[..., Any], float], None]
-        | None = None,
-        unschedule: Callable[[Callable[..., Any]], None] | None = None,
-        clipboard_get_fn: Callable[[], str] | None = None,
-        clipboard_set_fn: Callable[[str], Any] | None = None,
-        cursor_hook: Callable[[str], None] | None = None,
-        file_drop_hook: FileDropFunc | None = None,
-        enable_drops_hook: Callable[[], None] | None = None,
+        hooks: dict[str, Callable[..., Any]] | None = None,
     ) -> None:
         self.win_width = float(width)
         self.win_height = float(height)
@@ -132,16 +122,10 @@ class UiContext:
 
             self.batch = batch if batch is not None else pg_graphics.Batch()
             self.cache = pg_cache.PrimitiveCache(self.batch)
-        self._schedule_once_fn = schedule_once
-        self._schedule_interval_fn = schedule_interval
-        self._unschedule_fn = unschedule
-        self._clipboard_get = clipboard_get_fn or clipboard_get
-        self._clipboard_set = clipboard_set_fn or clipboard_set
+        self.hooks: dict[str, Callable[..., Any]] = {
+            k: v for k, v in (hooks or {}).items() if v is not None
+        }
         self.layout = layout_mod.Layout(self)
-        self._redraw_hook = redraw_hook
-        self._cursor_hook = cursor_hook
-        self._file_drop_hook = file_drop_hook
-        self._enable_drops_hook = enable_drops_hook
         self._has_drop_zones = False
         self.dropped_files: list[str] = []
         self._drop_pos: tuple[float, float] | None = None
@@ -311,8 +295,19 @@ class UiContext:
     def request_redraw(self) -> None:
         """Mark the UI dirty so the next event-loop tick repaints once."""
         self.needs_redraw = True
-        if self._redraw_hook is not None:
-            self._redraw_hook()
+        hook = self.hooks.get('redraw')
+        if hook is not None:
+            hook()
+
+    def get_clipboard(self) -> str:
+        """Read text from the active backend clipboard"""
+        fn = self.hooks.get('clipboard_get', clipboard_get)
+        return str(fn())
+
+    def set_clipboard(self, value: str) -> None:
+        """Write text to the active backend clipboard"""
+        fn = self.hooks.get('clipboard_set', clipboard_set)
+        fn(value)
 
     def text_width(self, content: str, size: float | None = None) -> float:
         """Return the rendered width of content with the theme font."""
@@ -586,24 +581,27 @@ class UiContext:
         self._frame_tooltip = (widget_id, text)
 
     def _sched_once(self, fn: Callable[..., Any], delay: float) -> None:
-        if self._schedule_once_fn is not None:
-            self._schedule_once_fn(fn, delay)
+        hook = self.hooks.get('schedule_once')
+        if hook is not None:
+            hook(fn, delay)
             return
         from pyglet import clock
 
         clock.schedule_once(fn, delay)
 
     def _sched_interval(self, fn: Callable[..., Any], interval: float) -> None:
-        if self._schedule_interval_fn is not None:
-            self._schedule_interval_fn(fn, interval)
+        hook = self.hooks.get('schedule_interval')
+        if hook is not None:
+            hook(fn, interval)
             return
         from pyglet import clock
 
         clock.schedule_interval(fn, interval)
 
     def _unsched(self, fn: Callable[..., Any]) -> None:
-        if self._unschedule_fn is not None:
-            self._unschedule_fn(fn)
+        hook = self.hooks.get('unschedule')
+        if hook is not None:
+            hook(fn)
             return
         from pyglet import clock
 
@@ -814,6 +812,7 @@ class UiContext:
         self.cache.begin_frame()
         self.layout.reset(self.win_width, self.win_height)
         draw_fn(self.layout)
+        self.in_overlay = False
         self.layout.solve()
 
         # Solve any open floating popup and menu overlays on top
@@ -839,8 +838,9 @@ class UiContext:
 
         if self.cursor != self._applied_cursor:
             self._applied_cursor = self.cursor
-            if self._cursor_hook is not None:
-                self._cursor_hook(self.cursor)
+            hook = self.hooks.get('cursor')
+            if hook is not None:
+                hook(self.cursor)
 
         if self.mouse_released:
             self.active_id = None
@@ -1148,7 +1148,7 @@ class UiContext:
                 return True
             if ctrl and symbol == common.KEY_V:
                 pasted = (
-                    self._clipboard_get()
+                    self.get_clipboard()
                     .replace('\r', '')
                     .replace('\n', '')
                     .replace('\t', '')
@@ -1205,18 +1205,18 @@ class UiContext:
                 if symbol == common.KEY_C:
                     selected = self._get_selected_text(bundle)
                     if selected:
-                        self._clipboard_set(selected)
+                        self.set_clipboard(selected)
                     return True
                 if symbol == common.KEY_X:
                     selected = self._get_selected_text(bundle)
                     if selected:
-                        self._clipboard_set(selected)
+                        self.set_clipboard(selected)
                         self._delete_selection(bundle)
                         self._sync_editor_change()
                         self.request_redraw()
                     return True
                 if symbol == common.KEY_V:
-                    pasted = self._clipboard_get()
+                    pasted = self.get_clipboard()
                     if not editor['multiline']:
                         pasted = pasted.replace('\r', ' ').replace('\n', ' ')
                     if pasted:
@@ -1310,8 +1310,9 @@ class UiContext:
     def register_drop_zone(self) -> None:
         """Mark this UI as having drop zones and enable OS drops"""
         self._has_drop_zones = True
-        if self._enable_drops_hook is not None:
-            self._enable_drops_hook()
+        hook = self.hooks.get('enable_drops')
+        if hook is not None:
+            hook()
 
     def consume_drop(
         self,
@@ -1347,13 +1348,14 @@ class UiContext:
         self.mouse_y = self.win_height - float(y)
         if not paths:
             return False
-        if self._file_drop_hook is None and not self._has_drop_zones:
+        drop_hook = self.hooks.get('file_drop')
+        if drop_hook is None and not self._has_drop_zones:
             return False
         clean = list(paths)
         self.dropped_files = clean
         self._drop_pos = (self.mouse_x, self.mouse_y)
-        if self._file_drop_hook is not None:
-            self._file_drop_hook(list(clean))
+        if drop_hook is not None:
+            drop_hook(list(clean))
         self.request_redraw()
         return True
 
@@ -1414,9 +1416,11 @@ class App:
             width=width,
             height=height,
             theme=theme,
-            redraw_hook=self._schedule_redraw,
-            cursor_hook=self._apply_cursor,
-            file_drop_hook=on_file_drop,
+            hooks={
+                'redraw': self._schedule_redraw,
+                'cursor': self._apply_cursor,
+                'file_drop': on_file_drop,
+            },
         )
         self.ui.pixel_ratio = float(self.window.get_pixel_ratio())
         self._bind_events()

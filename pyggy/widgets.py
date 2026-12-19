@@ -577,6 +577,23 @@ def render_prop_text_area(
     )
 
 
+def _get_num(data: Any, key: str, index: int | None) -> Any:
+    val = prop.get_prop(data, key)
+    return val[index] if index is not None else val
+
+
+def _set_num(data: Any, key: str, index: int | None, value: Any) -> None:
+    if index is None:
+        prop.set_prop(data, key, value)
+        return
+    seq = prop.get_prop(data, key)
+    updated = list(seq)
+    updated[index] = float(value)
+    prop.set_prop(
+        data, key, tuple(updated) if isinstance(seq, tuple) else updated,
+    )
+
+
 def interact_prop_number(
     ui: Any,
     widget_id: Any,
@@ -589,12 +606,13 @@ def interact_prop_number(
     max_val: int | float | None,
     step: int | float | None,
     precision: int,
+    index: int | None = None,
 ) -> bool:
     """Process drag or click-to-type interactions for a numeric property."""
     if rect is None or ui.focused_id == widget_id:
         return ui.was_modified(widget_id)
 
-    raw_val = prop.get_prop(data, key)
+    raw_val = _get_num(data, key, index)
     value = int(round(raw_val)) if is_int else float(raw_val)
     hovered = ui.hit_test(rect, widget_id)
     if hovered:
@@ -626,7 +644,7 @@ def interact_prop_number(
                 is_int, widget, min_val, max_val, step,
             )
             if new_val != value:
-                prop.set_prop(data, key, new_val)
+                _set_num(data, key, index, new_val)
                 changed = True
 
     if is_dragging and ui.mouse_released:
@@ -636,7 +654,7 @@ def interact_prop_number(
         if was_click:
             _enter_number_edit(
                 ui, widget_id, rect, data, key, value, is_int,
-                min_val, max_val, precision,
+                min_val, max_val, precision, index=index,
             )
     return changed or ui.was_modified(widget_id)
 
@@ -654,6 +672,7 @@ def render_prop_number(
     max_val: int | float | None = None,
     precision: int = 2,
     radii: Radii | None = None,
+    index: int | None = None,
 ) -> None:
     """Render a Blender-style draggable number field or slider."""
     theme = ui.theme
@@ -662,14 +681,14 @@ def render_prop_number(
     if ui.focused_id == widget_id and ui.disabled:
         ui.clear_focus(commit=True)
 
-    raw_val = prop.get_prop(data, key)
+    raw_val = _get_num(data, key, index)
     value = int(round(raw_val)) if is_int else float(raw_val)
     if not ui.disabled:
         ui.register_focusable(
             widget_id,
             lambda: _enter_number_edit(
                 ui, widget_id, rect, data, key, value, is_int,
-                min_val, max_val, precision,
+                min_val, max_val, precision, index=index,
             ),
         )
 
@@ -678,6 +697,7 @@ def render_prop_number(
             ui.set_cursor('text')
         _render_number_edit_mode(
             ui, widget_id, rect, data, key, is_int, min_val, max_val, rad,
+            index=index,
         )
         return
 
@@ -770,11 +790,12 @@ def _commit_number_text(
     is_int: bool,
     min_val: int | float | None,
     max_val: int | float | None,
+    index: int | None = None,
 ) -> None:
     """Parse and commit an edited numeric string back to data."""
     parsed = prop.parse_number(text_val, is_int, min_val, max_val)
     if parsed is not None:
-        prop.set_prop(data, key, parsed)
+        _set_num(data, key, index, parsed)
 
 
 def _enter_number_edit(
@@ -788,6 +809,7 @@ def _enter_number_edit(
     min_val: int | float | None,
     max_val: int | float | None,
     precision: int,
+    index: int | None = None,
 ) -> None:
     """Switch a numeric field into keyboard text-entry mode."""
     theme = ui.theme
@@ -807,7 +829,7 @@ def _enter_number_edit(
     bundle['doc'].text = prop.format_number(value, is_int, precision)
 
     def commit(raw: str) -> None:
-        _commit_number_text(raw, data, key, is_int, min_val, max_val)
+        _commit_number_text(raw, data, key, is_int, min_val, max_val, index)
 
     ui.focus_text_editor(
         widget_id,
@@ -830,6 +852,7 @@ def _render_number_edit_mode(
     min_val: int | float | None,
     max_val: int | float | None,
     radii: Radii,
+    index: int | None = None,
 ) -> None:
     """Render an active keyboard-editing numeric field."""
     theme = ui.theme
@@ -853,7 +876,7 @@ def _render_number_edit_mode(
     bundle['caret'].visible = True
 
     def commit(raw: str) -> None:
-        _commit_number_text(raw, data, key, is_int, min_val, max_val)
+        _commit_number_text(raw, data, key, is_int, min_val, max_val, index)
 
     ui.register_focused_editor(
         widget_id,
@@ -863,31 +886,6 @@ def _render_number_edit_mode(
         on_commit=commit,
         multiline=False,
     )
-
-
-class _SeqSlot:
-    """Tiny proxy exposing seq[idx] via get_prop/set_prop with a stable ID."""
-
-    def __init__(self, data: Any, key: str, idx: int) -> None:
-        self._data = data
-        self._key = key
-        self._idx = idx
-        self.prop_id = (id(data), key, idx)
-
-    @property
-    def val(self) -> float:
-        return float(prop.get_prop(self._data, self._key)[self._idx])
-
-    @val.setter
-    def val(self, value: float) -> None:
-        seq = prop.get_prop(self._data, self._key)
-        updated = list(seq)
-        updated[self._idx] = float(value)
-        prop.set_prop(
-            self._data,
-            self._key,
-            tuple(updated) if isinstance(seq, tuple) else updated,
-        )
 
 
 def interact_prop_vec(
@@ -913,10 +911,9 @@ def interact_prop_vec(
     for idx in range(count):
         sub_id = (widget_id, 'vec', idx)
         sub_rect = _joined_sub_rect(ctrl_rect, idx, count, border)
-        slot = _SeqSlot(data, key, idx)
         if interact_prop_number(
-            ui, sub_id, sub_rect, slot, 'val', False, 'float',
-            min_val, max_val, step, precision,
+            ui, sub_id, sub_rect, data, key, False, 'float',
+            min_val, max_val, step, precision, index=idx,
         ):
             changed = True
     return changed or ui.was_modified(widget_id)
@@ -955,11 +952,10 @@ def render_prop_vec(
         sub_rect = _joined_sub_rect(ctrl_rect, idx, count, border)
         ui.store_rect(sub_id, sub_rect)
         sub_radii = _joined_sub_radii(rad, idx, count)
-        slot = _SeqSlot(data, key, idx)
         render_prop_number(
-            ui, sub_id, sub_rect, slot, 'val', '', False, 'float',
+            ui, sub_id, sub_rect, data, key, '', False, 'float',
             min_val=min_val, max_val=max_val, precision=precision,
-            radii=sub_radii,
+            radii=sub_radii, index=idx,
         )
 
 
@@ -1278,19 +1274,17 @@ def interact_prop_color(
     min_rgb = 0.0 if wheel == 'hsv' else None
     for idx in range(3):
         sub_id = (widget_id, 'col', idx)
-        slot = _SeqSlot(data, key, idx)
         if interact_prop_number(
-            ui, sub_id, rgb_rects[idx], slot, 'val', False, 'number',
-            min_rgb, None, 0.01, 2,
+            ui, sub_id, rgb_rects[idx], data, key, False, 'number',
+            min_rgb, None, 0.01, 2, index=idx,
         ):
             changed = True
 
     if alpha_rect is not None:
         sub_id = (widget_id, 'col', 3)
-        slot = _SeqSlot(data, key, 3)
         if interact_prop_number(
-            ui, sub_id, alpha_rect, slot, 'val', False, 'slider',
-            0.0, 1.0, 0.01, 2,
+            ui, sub_id, alpha_rect, data, key, False, 'slider',
+            0.0, 1.0, 0.01, 2, index=3,
         ):
             changed = True
     return changed or ui.was_modified(widget_id)
@@ -1440,22 +1434,18 @@ def render_prop_color(
         sub_rect = rgb_rects[idx]
         ui.store_rect(sub_id, sub_rect)
         sub_rad = _joined_sub_radii(rad, idx, 3)
-        slot = _SeqSlot(data, key, idx)
         render_prop_number(
-            ui, sub_id, sub_rect, slot, 'val',
-            '', False, 'number',
+            ui, sub_id, sub_rect, data, key, '', False, 'number',
             min_val=0.0 if wheel == 'hsv' else None, max_val=None,
-            precision=2, radii=sub_rad,
+            precision=2, radii=sub_rad, index=idx,
         )
 
     if alpha_rect is not None:
         sub_id = (widget_id, 'col', 3)
         ui.store_rect(sub_id, alpha_rect)
-        slot = _SeqSlot(data, key, 3)
         render_prop_number(
-            ui, sub_id, alpha_rect, slot, 'val',
-            'a', False, 'slider',
-            min_val=0.0, max_val=1.0, precision=2, radii=rad,
+            ui, sub_id, alpha_rect, data, key, 'a', False, 'slider',
+            min_val=0.0, max_val=1.0, precision=2, radii=rad, index=3,
         )
 
 

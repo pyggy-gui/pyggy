@@ -439,9 +439,11 @@ class TestNavigationAndWidgets(unittest.TestCase):
             width=400.0,
             height=300.0,
             cache=cache,
-            schedule_once=lambda _fn, _d: None,
-            schedule_interval=lambda _fn, _i: None,
-            unschedule=lambda _fn: None,
+            hooks={
+                'schedule_once': lambda _fn, _d: None,
+                'schedule_interval': lambda _fn, _i: None,
+                'unschedule': lambda _fn: None,
+            },
         )
         data: dict[str, Any] = {
             'name': 'Alice',
@@ -520,7 +522,7 @@ class TestNavigationAndWidgets(unittest.TestCase):
     def test_contextual_cursors_and_dirty_hook(self) -> None:
         changes: list[str] = []
         ctx, _ = make_headless_ui(600.0, 400.0)
-        ctx._cursor_hook = changes.append
+        ctx.hooks['cursor'] = changes.append
         data = {'name': 'Alice', 'speed': 5.0}
 
         def draw_ui(layout: Any) -> None:
@@ -761,7 +763,7 @@ class TestNavigationAndWidgets(unittest.TestCase):
     def test_table_selection_sorting_and_column_resize(self) -> None:
         cursors: list[str] = []
         ctx, _ = make_headless_ui(460.0, 280.0)
-        ctx._cursor_hook = cursors.append
+        ctx.hooks['cursor'] = cursors.append
 
         data: dict[str, Any] = {
             'active': 0,
@@ -1697,7 +1699,7 @@ class TestNavigationAndWidgets(unittest.TestCase):
         self.assertFalse(ctx.needs_redraw)
 
         # Hook registered, empty paths ignored
-        ctx._file_drop_hook = dropped.append
+        ctx.hooks['file_drop'] = dropped.append
         self.assertFalse(ctx.on_file_drop(50.0, 60.0, []))
         self.assertEqual(dropped, [])
 

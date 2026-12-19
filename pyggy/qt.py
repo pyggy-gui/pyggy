@@ -1412,16 +1412,18 @@ class PyggyWidget(QtWidgets.QWidget):
             width=max(1, self.width()),
             height=max(1, self.height()),
             theme=theme,
-            redraw_hook=self.update,
             cache=self._cache,
-            schedule_once=self._schedule_once,
-            schedule_interval=self._schedule_interval,
-            unschedule=self._unschedule,
-            clipboard_get_fn=self._qt_clipboard_get,
-            clipboard_set_fn=self._qt_clipboard_set,
-            cursor_hook=self._apply_cursor,
-            file_drop_hook=on_file_drop,
-            enable_drops_hook=self._enable_file_drops,
+            hooks={
+                'redraw': self.update,
+                'schedule_once': self._schedule_once,
+                'schedule_interval': self._schedule_interval,
+                'unschedule': self._unschedule,
+                'clipboard_get': self._qt_clipboard_get,
+                'clipboard_set': self._qt_clipboard_set,
+                'cursor': self._apply_cursor,
+                'file_drop': on_file_drop,
+                'enable_drops': self._enable_file_drops,
+            },
         )
         self.setMouseTracking(True)
         self.setFocusPolicy(_STRONG_FOCUS)
@@ -1507,7 +1509,10 @@ class PyggyWidget(QtWidgets.QWidget):
 
     def set_on_file_drop(self, callback: FileDropFunc | None) -> None:
         """Register or clear the OS file drop callback"""
-        self.ui._file_drop_hook = callback
+        if callback is None:
+            self.ui.hooks.pop('file_drop', None)
+        else:
+            self.ui.hooks['file_drop'] = callback
         if self._file_drops_explicit is None:
             self.setAcceptDrops(
                 callback is not None or self.ui._has_drop_zones,
@@ -1652,7 +1657,7 @@ class PyggyWidget(QtWidgets.QWidget):
         return bool(
             self.acceptDrops()
             and (
-                self.ui._file_drop_hook is not None
+                self.ui.hooks.get('file_drop') is not None
                 or self.ui._has_drop_zones
             )
         )

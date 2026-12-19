@@ -1245,8 +1245,11 @@ class Layout:
         """Resolve active target, honoring nested ``with`` blocks if used."""
         stack = self.ui._with_stack
         if stack and self._is_ancestor_of(stack[-1]):
-            return stack[-1]
-        return self
+            target = stack[-1]
+        else:
+            target = self
+        self.ui.in_overlay = target._in_overlay
+        return target
 
     def _next_id(self, target: 'Layout', *extra: Any) -> tuple[Any, ...]:
         if target._scope_id is not None:
@@ -1303,23 +1306,6 @@ class Layout:
                 return False
             cur = cur._parent
         return True
-
-    def _run_in_target_context(self, target: 'Layout', fn: Callable[[], Any]):
-        """Run interaction callback with ui.in_overlay matching target."""
-        prev = self.ui.in_overlay
-        self.ui.in_overlay = target._in_overlay
-        try:
-            return fn()
-        finally:
-            self.ui.in_overlay = prev
-
-    def _interact(
-        self, target: 'Layout', enabled: bool, fn: Callable[[], Any],
-    ) -> bool:
-        """Run a boolean widget interaction when enabled, else return False."""
-        if not enabled:
-            return False
-        return bool(self._run_in_target_context(target, fn))
 
     def frame(
         self,
@@ -1438,19 +1424,16 @@ class Layout:
             fallback_h = 240.0 if height is None else height
             rect = self.ui.rects.get(cid, (0.0, 0.0, 200.0, fallback_h))
 
-        cv = self._run_in_target_context(
-            target,
-            lambda: canvas_mod.Canvas(
-                self.ui,
-                cid,
-                rect,
-                pan_zoom=pan_zoom,
-                min_zoom=min_zoom,
-                max_zoom=max_zoom,
-                border=border,
-                bg_color=bg_color,
-                enabled=is_en,
-            ),
+        cv = canvas_mod.Canvas(
+            self.ui,
+            cid,
+            rect,
+            pan_zoom=pan_zoom,
+            min_zoom=min_zoom,
+            max_zoom=max_zoom,
+            border=border,
+            bg_color=bg_color,
+            enabled=is_en,
         )
         target._node['children'].append({
             'kind': 'canvas',
@@ -1541,11 +1524,8 @@ class Layout:
         target._last_widget_enabled = is_en
         if not is_en:
             return None
-        return self._run_in_target_context(
-            target,
-            lambda: overlays.interact_menu_bar_item(
-                self.ui, bar_id, item_id, self.ui.rects.get(item_id), norm,
-            ),
+        return overlays.interact_menu_bar_item(
+            self.ui, bar_id, item_id, self.ui.rects.get(item_id), norm,
         )
 
     def tabs(
@@ -1576,12 +1556,9 @@ class Layout:
             else height
         )
         if is_en:
-            current = self._run_in_target_context(
-                target,
-                lambda: widgets.interact_tabs(
-                    self.ui, wid, self.ui.rects.get(wid), data, key, norm,
-                    expand=expand, on_close=on_close,
-                ),
+            current = widgets.interact_tabs(
+                self.ui, wid, self.ui.rects.get(wid), data, key, norm,
+                expand=expand, on_close=on_close,
             )
         else:
             current = prop.get_prop(data, key)
@@ -1620,10 +1597,9 @@ class Layout:
         owner_id = getattr(data, 'prop_id', id(data))
         wid = self._next_id(target, 'tree', owner_id, key)
         is_en = self._is_enabled(target, enabled)
-        changed = self._interact(
-            target,
-            is_en,
-            lambda: views.interact_tree_view(
+        changed = False
+        if is_en:
+            changed = views.interact_tree_view(
                 self.ui,
                 wid,
                 self.ui.rects.get(wid),
@@ -1637,8 +1613,7 @@ class Layout:
                 default_open=default_open,
                 on_activate=on_activate,
                 selection_key=selection_key,
-            ),
-        )
+            )
         self._add_leaf(
             target,
             wid,
@@ -1852,12 +1827,9 @@ class Layout:
         cid = self._next_id(target, 'panel', title)
         is_en = self._is_enabled(target, enabled)
         is_open = self.ui.get_panel_open(cid, default_open)
-        clicked = self._interact(
-            target,
-            is_en,
-            lambda: widgets.interact_click(
-                self.ui, cid, self.ui.rects.get(cid),
-            ),
+        clicked = (
+            widgets.interact_click(self.ui, cid, self.ui.rects.get(cid))
+            if is_en else False
         )
         if clicked:
             is_open = not is_open
@@ -1951,9 +1923,7 @@ class Layout:
             and self._is_enabled(target)
         ):
             rect = self.ui.rects.get(anchor_id)
-            if rect is not None and self._run_in_target_context(
-                target, lambda: self.ui.hit_test(rect, anchor_id),
-            ):
+            if rect is not None and self.ui.hit_test(rect, anchor_id):
                 self.ui.open_context_menu(mid, norm)
         return self.ui.consume_menu_result(mid)
 
@@ -1968,11 +1938,7 @@ class Layout:
         rect = self.ui.rects.get(anchor_id)
         if rect is None:
             return
-        hovered = self._run_in_target_context(
-            target,
-            lambda: self.ui.hit_test(rect, anchor_id, allow_disabled=True),
-        )
-        if hovered:
+        if self.ui.hit_test(rect, anchor_id, allow_disabled=True):
             self.ui.register_tooltip(anchor_id, text)
 
     def dropped_files(self) -> list[str]:
@@ -1988,23 +1954,17 @@ class Layout:
             rect = self.ui.rects.get(anchor_id)
             if rect is None:
                 return []
-            return self._run_in_target_context(
-                target, lambda: self.ui.consume_drop(rect, anchor_id),
-            )
+            return self.ui.consume_drop(rect, anchor_id)
         if not self._is_enabled(target):
             return []
         node_id = target._node.get('id')
         if node_id == ('root',):
-            return self._run_in_target_context(
-                target, lambda: self.ui.consume_drop(None, None),
-            )
+            return self.ui.consume_drop(None, None)
         self.ui.register_drop_zone()
         rect = self.ui.rects.get(node_id)
         if rect is None:
             return []
-        return self._run_in_target_context(
-            target, lambda: self.ui.consume_drop(rect, node_id),
-        )
+        return self.ui.consume_drop(rect, node_id)
 
     def _add_leaf(
         self,
@@ -2142,12 +2102,9 @@ class Layout:
         wid = self._next_id(target, 'btn', text)
         is_en = self._is_enabled(target, enabled)
         h = self.ui.theme['row_height'] if height is None else height
-        clicked = self._interact(
-            target,
-            is_en,
-            lambda: widgets.interact_click(
-                self.ui, wid, self.ui.rects.get(wid),
-            ),
+        clicked = (
+            widgets.interact_click(self.ui, wid, self.ui.rects.get(wid))
+            if is_en else False
         )
         if width is not None:
             hint_w: float | None = width
@@ -2218,10 +2175,9 @@ class Layout:
         owner_id = getattr(data, 'prop_id', id(data))
         wid = self._next_id(target, 'list', owner_id, key)
         is_en = self._is_enabled(target, enabled)
-        changed = self._interact(
-            target,
-            is_en,
-            lambda: views.interact_list_view(
+        changed = False
+        if is_en:
+            changed = views.interact_list_view(
                 self.ui,
                 wid,
                 self.ui.rects.get(wid),
@@ -2230,8 +2186,7 @@ class Layout:
                 key,
                 on_activate=on_activate,
                 selection_key=selection_key,
-            ),
-        )
+            )
         self._add_leaf(
             target,
             wid,
@@ -2279,10 +2234,9 @@ class Layout:
         owner_id = getattr(data, 'prop_id', id(data))
         wid = self._next_id(target, 'grid', owner_id, key)
         is_en = self._is_enabled(target, enabled)
-        changed = self._interact(
-            target,
-            is_en,
-            lambda: views.interact_grid_view(
+        changed = False
+        if is_en:
+            changed = views.interact_grid_view(
                 self.ui,
                 wid,
                 self.ui.rects.get(wid),
@@ -2295,8 +2249,7 @@ class Layout:
                 show_label=show_label,
                 on_activate=on_activate,
                 selection_key=selection_key,
-            ),
-        )
+            )
         self._add_leaf(
             target,
             wid,
@@ -2346,10 +2299,9 @@ class Layout:
         owner_id = getattr(data, 'prop_id', id(data))
         wid = self._next_id(target, 'table', owner_id, key)
         is_en = self._is_enabled(target, enabled)
-        changed = self._interact(
-            target,
-            is_en,
-            lambda: views.interact_table(
+        changed = False
+        if is_en:
+            changed = views.interact_table(
                 self.ui,
                 wid,
                 self.ui.rects.get(wid),
@@ -2363,8 +2315,7 @@ class Layout:
                 editable=editable,
                 on_activate=on_activate,
                 selection_key=selection_key,
-            ),
-        )
+            )
         self._add_leaf(
             target,
             wid,
@@ -2426,11 +2377,11 @@ class Layout:
         prev_rect = self.ui.rects.get(wid)
 
         if kind in ('toggle', 'checkbox'):
-            changed = self._interact(
-                target, is_en,
-                lambda: widgets.interact_prop_bool(
+            changed = (
+                widgets.interact_prop_bool(
                     self.ui, wid, prev_rect, data, key,
-                ),
+                )
+                if is_en else False
             )
             self._add_leaf(
                 target, wid, h,
@@ -2465,12 +2416,12 @@ class Layout:
                 isinstance(value, int) and not isinstance(value, bool)
                 if kind == 'slider' else (kind == 'int')
             )
-            changed = self._interact(
-                target, is_en,
-                lambda: widgets.interact_prop_number(
+            changed = (
+                widgets.interact_prop_number(
                     self.ui, wid, prev_rect, data, key, is_int, kind,
                     min_val, max_val, step, precision,
-                ),
+                )
+                if is_en else False
             )
             self._add_leaf(
                 target, wid, h,
@@ -2484,12 +2435,12 @@ class Layout:
             return changed
 
         if kind == 'vec':
-            changed = self._interact(
-                target, is_en,
-                lambda: widgets.interact_prop_vec(
+            changed = (
+                widgets.interact_prop_vec(
                     self.ui, wid, prev_rect, data, key, lbl,
                     min_val, max_val, step, precision,
-                ),
+                )
+                if is_en else False
             )
             self._add_leaf(
                 target, wid, h,
@@ -2510,12 +2461,12 @@ class Layout:
                 widgets.color_expanded_height(count, lbl, row_h, height)
                 if expand else row_h
             )
-            changed = self._interact(
-                target, is_en,
-                lambda: widgets.interact_prop_color(
+            changed = (
+                widgets.interact_prop_color(
                     self.ui, wid, prev_rect, data, key, lbl, expand,
                     wheel_h=height, wheel=wheel,
-                ),
+                )
+                if is_en else False
             )
             self._add_leaf(
                 target, wid, col_h,
@@ -2536,12 +2487,12 @@ class Layout:
             return changed or self.ui.was_modified(wid)
 
         if kind == 'enum':
-            changed = self._interact(
-                target, is_en,
-                lambda: widgets.interact_prop_enum(
+            changed = (
+                widgets.interact_prop_enum(
                     self.ui, wid, prev_rect, data, key, lbl, items,
                     expand=expand, searchable=searchable, editable=editable,
-                ),
+                )
+                if is_en else False
             )
             self._add_leaf(
                 target, wid, h,
