@@ -1528,7 +1528,7 @@ class Layout:
             target._node['child_index'] = idx + 1
             item_id = (bar_id, 'menu', idx, title)
         is_en = self._is_enabled(target, enabled)
-        norm = widgets.normalize_items(items)
+        norm = overlays.normalize_items(items)
         width = max(44.0, self.ui.text_width(title) + 20.0)
         target._node['children'].append({
             'kind': 'menu_item',
@@ -1569,7 +1569,7 @@ class Layout:
         owner_id = getattr(data, 'prop_id', id(data))
         wid = self._next_id(target, 'tabs', owner_id, key)
         is_en = self._is_enabled(target, enabled)
-        norm = widgets.normalize_items(items)
+        norm = overlays.normalize_items(items)
         h = (
             self.ui.theme['row_height'] + 2.0
             if height is None
@@ -1942,7 +1942,7 @@ class Layout:
             return None
         anchor_id = target._last_widget_id
         mid = menu_id if menu_id is not None else (anchor_id, 'ctx')
-        norm = widgets.normalize_items(items)
+        norm = overlays.normalize_items(items)
 
         if (
             self.ui.right_pressed

@@ -8,7 +8,12 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
-from pyggy import common, layout as layout_mod, theme as theme_mod, widgets
+from pyggy import (
+    common,
+    layout as layout_mod,
+    overlays,
+    theme as theme_mod,
+)
 
 Rect = tuple[float, float, float, float]
 # Ellipsis rather than object(): it stays the same object when the module is
@@ -220,22 +225,6 @@ class UiContext:
         self.shift_down = False
         self.alt_down = False
         self.ctrl_down = False
-
-    @property
-    def open_dropdown(self) -> dict[str, Any] | None:
-        """Return active dropdown state if the open menu is a dropdown."""
-        if self.open_menu and self.open_menu['kind'] == 'dropdown':
-            return self.open_menu
-        return None
-
-    @open_dropdown.setter
-    def open_dropdown(self, value: dict[str, Any] | None) -> None:
-        if value is None:
-            if self.open_menu and self.open_menu['kind'] == 'dropdown':
-                self.open_menu = None
-        else:
-            value.setdefault('kind', 'dropdown')
-            self.open_menu = value
 
     def layer(self, base_order: int) -> int:
         """Return layer order adjusted for active overlay popups."""
@@ -556,10 +545,6 @@ class UiContext:
         self.overlay_rect = None
         self.request_redraw()
 
-    def close_dropdown(self) -> None:
-        """Alias to close_menu for dropdown overlays."""
-        self.close_menu()
-
     def open_popup_at(
         self,
         popup_id: Any,
@@ -658,7 +643,7 @@ class UiContext:
         else:
             self.tooltip_text = text
         if self.tooltip_ready and self.tooltip_text:
-            widgets.draw_tooltip_overlay(self)
+            overlays.draw_tooltip_overlay(self)
 
     def _start_caret_timer(self) -> None:
         if not self._caret_timer_active:
@@ -841,7 +826,7 @@ class UiContext:
                 if not any(p['id'] == open_pid for p in self.popup_nodes):
                     self.open_popup = None
 
-            widgets.draw_menu_overlay(self)
+            overlays.draw_menu_overlay(self)
         finally:
             self._in_post_draw = False
         if self.focused_editor is not None and not self._editor_seen:

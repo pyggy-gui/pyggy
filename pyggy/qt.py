@@ -6,6 +6,8 @@ natively via ``QtGui.QPainter`` inside a standard ``QtWidgets.QWidget``.
 Designed for both standalone PySide apps and VFX DCCs (Nuke, Maya, Houdini).
 """
 
+import importlib
+import os
 import sys
 import time
 from collections import OrderedDict
@@ -17,19 +19,26 @@ from pyggy import common, dialogs, icons, theme as theme_mod
 from pyggy.layout import Layout
 from pyggy.ui import DrawFunc, FileDropFunc, UiContext
 
-try:
-    from PySide6 import QtCore, QtGui, QtWidgets
 
-    QT_BINDING = 'PySide6'
-except ImportError:
-    try:
-        from PySide2 import QtCore, QtGui, QtWidgets  # type: ignore[no-redef]
+def _load_qt_binding() -> tuple[Any, Any, Any]:
+    """Import (QtCore, QtGui, QtWidgets) from QT_BINDING or PySide6/2"""
+    binding = os.environ.get('QT_BINDING')
+    names = [binding] if binding else ['PySide6', 'PySide2']
+    if not binding and 'PySide2' in sys.modules:
+        names = ['PySide2', 'PySide6']
+    for name in names:
+        try:
+            return (
+                importlib.import_module(f'{name}.QtCore'),
+                importlib.import_module(f'{name}.QtGui'),
+                importlib.import_module(f'{name}.QtWidgets'),
+            )
+        except ImportError:
+            pass
+    raise ImportError('pyggy.qt requires PySide6 or PySide2.')
 
-        QT_BINDING = 'PySide2'
-    except ImportError as exc:
-        raise ImportError(
-            'pyggy.qt requires PySide6 or PySide2.',
-        ) from exc
+
+QtCore, QtGui, QtWidgets = _load_qt_binding()
 
 
 def _enum(container: Any, group: str, name: str) -> Any:
@@ -113,14 +122,6 @@ for _fn in range(1, 13):
     _QT_KEY_TO_SYMBOL[_enum(QtCore.Qt, 'Key', f'Key_F{_fn}')] = (
         common.KEY_F1 + _fn - 1
     )
-
-
-def configure_opengl(
-    _major: int = 3,
-    _minor: int = 3,
-    _core: bool = True,
-) -> None:
-    """No-op kept for compatibility; pyggy.qt now uses pure QPainter."""
 
 
 def _qt_mods(mods: Any) -> int:
@@ -1860,10 +1861,8 @@ def run(
 
 
 __all__ = [
-    'QT_BINDING',
     'PyggyWidget',
     'QtPainterCache',
-    'configure_opengl',
     'make_icon',
     'make_pixmap',
     'run',

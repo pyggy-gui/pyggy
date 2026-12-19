@@ -9,14 +9,10 @@ import colorsys
 import math
 from typing import Any
 
-from pyggy import common as graphics, overlays, prop
+from pyggy import common as graphics, icons, overlays, prop
 
 Rect = tuple[float, float, float, float]
 Radii = tuple[float, float, float, float]
-
-draw_menu_overlay = overlays.draw_menu_overlay
-draw_tooltip_overlay = overlays.draw_tooltip_overlay
-normalize_items = overlays.normalize_items
 
 
 def _default_radii(ui: Any, radii: Radii | None) -> Radii:
@@ -262,7 +258,7 @@ def render_button(
         (widget_id, 'bg'), rect, bg, border_color, order,
         radii=_default_radii(ui, radii),
     )
-    overlays.draw_icon_label(
+    icons.draw_icon_label(
         ui, widget_id, rect, text, icon, fg, ui.layer(graphics.LAYER_CONTENT),
     )
 
@@ -1509,7 +1505,7 @@ def interact_prop_enum(
     editable: bool = False,
 ) -> bool:
     """Process radio or dropdown clicks and keyboard focus for an enum."""
-    norm = normalize_items(items)
+    norm = overlays.normalize_items(items)
     if rect is None or (not norm and not editable):
         return ui.was_modified(widget_id)
     _, ctrl_rect = _split_ctrl_rect(rect, label, ui.theme)
@@ -1635,7 +1631,7 @@ def render_prop_enum(
     radii: Radii | None = None,
 ) -> None:
     """Render an enum property as expanded radio buttons or a dropdown."""
-    norm = normalize_items(items)
+    norm = overlays.normalize_items(items)
     if not norm and not editable:
         return
     if not editable:
@@ -1807,7 +1803,7 @@ def _render_enum_dropdown(
     if cur_ico is not None:
         ico_sz = max(10.0, h - 8.0)
         ico_rect = (x + t_pad, y + (h - ico_sz) * 0.5, ico_sz, ico_sz)
-        if overlays.draw_icon(
+        if icons.draw_icon(
             ui, (widget_id, 'dd_ico'), ico_rect, cur_ico,
             ui.layer(graphics.LAYER_CONTENT), parent=ui.current_clip, color=fg,
         ):
@@ -1997,7 +1993,7 @@ def render_tabs(
                 ui.layer(graphics.LAYER_WIDGET_FG),
             )
         if not closable:
-            overlays.draw_icon_label(
+            icons.draw_icon_label(
                 ui, tab_id, tab_rect, lbl, ico, fg, content_layer,
             )
             continue
@@ -2005,7 +2001,7 @@ def render_tabs(
         close_rect = _tab_close_rect(tab_rect)
         label_w = max(0.0, close_rect[0] - tx)
         if label_w > 1.0:
-            overlays.draw_icon_label(
+            icons.draw_icon_label(
                 ui, tab_id, (tx, y, label_w, h), lbl, ico, fg, content_layer,
             )
         close_id = (widget_id, 'close', idx)
@@ -2016,7 +2012,7 @@ def render_tabs(
                 theme['widget_hot'], ui.layer(graphics.LAYER_WIDGET_FG),
                 radii=(3.0, 3.0, 3.0, 3.0),
             )
-        overlays.draw_glyph(
+        icons.draw_glyph(
             ui, (close_id, 'x'), close_rect, 'close',
             theme['text'] if close_hot else theme['text_muted'],
             content_layer, parent=ui.current_clip,
@@ -2056,7 +2052,7 @@ def render_image_widget(
     pad = 2.0 if border else 0.0
     vx, vy = x + pad, y + pad
     vw, vh = max(1.0, w - 2.0 * pad), max(1.0, h - 2.0 * pad)
-    img_w, img_h = overlays.image_dimensions(img)
+    img_w, img_h = icons.image_dimensions(img)
 
     if fit == 'stretch':
         dw, dh = vw, vh

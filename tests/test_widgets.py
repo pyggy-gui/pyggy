@@ -1228,7 +1228,9 @@ class TestNavigationAndWidgets(unittest.TestCase):
 
         ctx.build(draw_ui)
         rect = next(r for k, r in ctx.rects.items() if "'tabs'" in str(k))
-        norm = widgets.normalize_items(tabs)
+        from pyggy import overlays
+
+        norm = overlays.normalize_items(tabs)
         tab_b = widgets._tab_rects(ctx, rect, norm, False, True)[1]
 
         # Click on the cross closes the tab without selecting it
@@ -1294,12 +1296,12 @@ class TestNavigationAndWidgets(unittest.TestCase):
         self.assertEqual([len(line['pts']) for line in lines], [2] * 10)
 
         # Every built-in glyph name renders at least one valid polyline
-        from pyggy import overlays
+        from pyggy import icons
 
         ctx_all, cache_all = make_headless_ui(400.0, 400.0)
 
         def draw_all(layout: Any) -> None:
-            for name in overlays.glyph_names:
+            for name in icons.glyph_names:
                 layout.button(icon=name, width=28)
 
         ctx_all.build(draw_all)
@@ -1308,7 +1310,7 @@ class TestNavigationAndWidgets(unittest.TestCase):
                 e for e in cache_all.entries.values()
                 if e['kind'] == 'polyline'
             ]),
-            len(overlays.glyph_names),
+            len(icons.glyph_names),
         )
 
     def test_button_color_and_text_color(self) -> None:

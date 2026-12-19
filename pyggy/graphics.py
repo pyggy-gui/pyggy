@@ -8,25 +8,7 @@ import pyglet
 from pyglet import gl, graphics, image as pg_image, shapes, sprite, text
 from pyglet.graphics import shader
 
-from pyggy.common import (
-    LAYER_BG,
-    LAYER_BOX,
-    LAYER_CONTENT,
-    LAYER_OVERLAY_BG,
-    LAYER_OVERLAY_CONTENT,
-    LAYER_OVERLAY_OFFSET,
-    LAYER_OVERLAY_WIDGET,
-    LAYER_TOOLTIP_BG,
-    LAYER_TOOLTIP_CONTENT,
-    LAYER_WIDGET,
-    LAYER_WIDGET_FG,
-    Color,
-    Radii,
-    Rect,
-    to_gl_rect,
-    to_gl_scissor,
-    to_rgba_u8,
-)
+from pyggy.common import Color, Radii, Rect, to_rgba_u8
 
 _BOX_VERT = """#version 150 core
 in vec2 position;

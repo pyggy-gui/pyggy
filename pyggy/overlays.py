@@ -2,36 +2,12 @@
 
 from typing import Any
 
-from pyggy import common as graphics, prop
-from pyggy.icons import (
-    _GLYPH_STROKES,
-    _SMALL_GLYPHS,
-    draw_glyph,
-    draw_icon,
-    draw_icon_label,
-    glyph_names,
-    image_dimensions,
-)
+from pyggy import common as graphics, icons, prop
 
 Rect = tuple[float, float, float, float]
 Radii = tuple[float, float, float, float]
 
 _SEP_HEIGHT = 9.0
-
-__all__ = [
-    '_GLYPH_STROKES',
-    '_SMALL_GLYPHS',
-    'draw_glyph',
-    'draw_icon',
-    'draw_icon_label',
-    'draw_menu_overlay',
-    'draw_tooltip_overlay',
-    'glyph_names',
-    'image_dimensions',
-    'interact_menu_bar_item',
-    'normalize_items',
-    'render_menu_bar_item',
-]
 
 
 def _is_separator_item(item_val: Any, item_lbl: str) -> bool:
@@ -303,7 +279,7 @@ def draw_menu_overlay(ui: Any) -> None:
             radii=(item_r, item_r, item_r, item_r), parent=None,
         )
         s_ico = max(10.0, row_h - 10.0)
-        draw_icon(
+        icons.draw_icon(
             ui, (mid, 'ov_srch_ico'),
             (sr[0] + 5.0, sr[1] + (row_h - s_ico) * 0.5, s_ico, s_ico),
             'search', graphics.LAYER_OVERLAY_CONTENT,
@@ -315,7 +291,7 @@ def draw_menu_overlay(ui: Any) -> None:
                 sr[0] + sr[2] - clear_w, sr[1], clear_w, row_h,
             )
             clr_hot = ui.point_in_rect(clr_rect)
-            draw_icon(
+            icons.draw_icon(
                 ui, (mid, 'ov_srch_clr'),
                 (
                     clr_rect[0] + 4.0, sr[1] + (row_h - s_ico) * 0.5,
@@ -577,7 +553,7 @@ def draw_menu_overlay(ui: Any) -> None:
                 ico_sz,
                 ico_sz,
             )
-            draw_icon(
+            icons.draw_icon(
                 ui, (mid, 'ov_ico', slot), ico_rect, item_ico,
                 fg_ord, parent=clip_parent, color=lbl_col,
             )

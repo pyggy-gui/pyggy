@@ -18,7 +18,7 @@ if str(ROOT) not in sys.path:
 from pyglet.window import key, mouse  # noqa: E402
 
 from pyggy import (  # noqa: E402
-    graphics,
+    common,
     prop,
     theme as theme_mod,
     ui as ui_mod,
@@ -470,13 +470,13 @@ class TestPropAndTheme(unittest.TestCase):
             (0.5, 0.25, 1.0, 1.0),
         )
         self.assertEqual(
-            graphics.to_rgba_u8((1.0, 0.5, 0.0, 0.5), alpha_scale=0.5),
+            common.to_rgba_u8((1.0, 0.5, 0.0, 0.5), alpha_scale=0.5),
             (255, 128, 0, 64),
         )
 
     def test_to_gl_rect(self) -> None:
         self.assertEqual(
-            graphics.to_gl_rect((10.0, 20.0, 100.0, 30.0), 500.0),
+            common.to_gl_rect((10.0, 20.0, 100.0, 30.0), 500.0),
             (10.0, 450.0, 100.0, 30.0),
         )
 
@@ -642,11 +642,11 @@ class TestLayoutAndWidgets(unittest.TestCase):
         self.assertEqual(data['mode'], 'STEP')
 
         click_at(ctx, draw_ui, 50.0, 140.0)
-        self.assertIsNotNone(ctx.open_dropdown)
+        self.assertIsNotNone(ctx.open_menu)
         ctx.on_mouse_press(50.0, ctx.win_height - 190.0, mouse.LEFT, 0)
         ctx.build(draw_ui)
         self.assertEqual(data['q'], 'HIGH')
-        self.assertIsNone(ctx.open_dropdown)
+        self.assertIsNone(ctx.open_menu)
 
         self.assertEqual(json.loads(json.dumps(data)), data)
 
@@ -844,10 +844,9 @@ class TestLayoutAndWidgets(unittest.TestCase):
 
     def test_top_level_exports_icons_module_and_qt_run(self) -> None:
         import pyggy
-        from pyggy import icons, overlays, ui as ui_mod
+        from pyggy import icons, ui as ui_mod
 
         self.assertIs(pyggy.glyph_names, icons.glyph_names)
-        self.assertIs(overlays.glyph_names, icons.glyph_names)
         self.assertIs(pyggy.clipboard_get, ui_mod.clipboard_get)
         self.assertIs(pyggy.clipboard_set, ui_mod.clipboard_set)
         self.assertFalse(hasattr(pyggy, 'ScissorGroup'))
@@ -874,6 +873,18 @@ class TestLayoutAndWidgets(unittest.TestCase):
         self.assertEqual(w.height(), 180)
         w.close()
         self.assertIsNotNone(app)
+
+        # QT_BINDING env var overrides auto-detection cleanly
+        from unittest import mock
+
+        with mock.patch.dict(os.environ, {'QT_BINDING': 'NonExistentQt'}):
+            with self.assertRaises(ImportError):
+                pyggy_qt._load_qt_binding()
+        with mock.patch.dict(os.environ, {'QT_BINDING': 'PySide6'}):
+            qc, qg, qw = pyggy_qt._load_qt_binding()
+            self.assertIs(qc, pyggy_qt.QtCore)
+            self.assertIs(qg, pyggy_qt.QtGui)
+            self.assertIs(qw, pyggy_qt.QtWidgets)
 
     def test_id_scope_preserves_panel_and_scroll_state(self) -> None:
         ctx, _ = make_headless_ui(420.0, 360.0)

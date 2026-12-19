@@ -4,7 +4,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
-from pyggy import common as graphics, overlays, prop
+from pyggy import common as graphics, icons, overlays, prop
 
 Rect = tuple[float, float, float, float]
 Radii = tuple[float, float, float, float]
@@ -671,7 +671,7 @@ def render_list_view(
         if ico_src is not None:
             ico_sz = max(10.0, row_h - 8.0)
             ico_rect = (lbl_x, iy + (row_h - ico_sz) * 0.5, ico_sz, ico_sz)
-            if overlays.draw_icon(
+            if icons.draw_icon(
                 ui, (widget_id, 'lv_ico', slot), ico_rect, ico_src,
                 1, parent=clip_group, color=fg,
             ):
@@ -1087,7 +1087,7 @@ def render_tree_view(
         if ico is not None:
             ico_sz = max(10.0, row_h - 8.0)
             ico_rect = (lbl_x, iy + (row_h - ico_sz) * 0.5, ico_sz, ico_sz)
-            if overlays.draw_icon(
+            if icons.draw_icon(
                 ui, (widget_id, 'tv_ico', slot), ico_rect, ico,
                 1, parent=clip_group, color=fg,
             ):
@@ -2115,7 +2115,7 @@ def _render_table_text_cell(
     if cell_icon is not None and align == 'left':
         ico_sz = max(10.0, row_h - 8.0)
         ico_rect = (cx + t_pad, iy + (row_h - ico_sz) * 0.5, ico_sz, ico_sz)
-        if overlays.draw_icon(
+        if icons.draw_icon(
             ui, (widget_id, 'tb_ico', col_idx, vis_idx),
             ico_rect, cell_icon, 1, parent=cclip, color=fg,
         ):
@@ -2689,7 +2689,7 @@ def _render_grid_preview(
                 parent=clip_group,
             )
             return
-        img_w, img_h = overlays.image_dimensions(img)
+        img_w, img_h = icons.image_dimensions(img)
         if fit == 'stretch':
             dw, dh = bw, bh
         elif fit == 'cover':
