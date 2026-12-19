@@ -107,6 +107,7 @@ class UiContext:
         clipboard_set_fn: Callable[[str], Any] | None = None,
         cursor_hook: Callable[[str], None] | None = None,
         file_drop_hook: FileDropFunc | None = None,
+        enable_drops_hook: Callable[[], None] | None = None,
     ) -> None:
         self.win_width = float(width)
         self.win_height = float(height)
@@ -130,6 +131,10 @@ class UiContext:
         self._redraw_hook = redraw_hook
         self._cursor_hook = cursor_hook
         self._file_drop_hook = file_drop_hook
+        self._enable_drops_hook = enable_drops_hook
+        self._has_drop_zones = False
+        self.dropped_files: list[str] = []
+        self._drop_pos: tuple[float, float] | None = None
         self.cursor = 'default'
         self._applied_cursor = 'default'
 
@@ -845,6 +850,8 @@ class UiContext:
         self.scroll_dx = 0.0
         self.scroll_dy = 0.0
         self.pressed_keys.clear()
+        self.dropped_files = []
+        self._drop_pos = None
         self.force_sync = False
         self.modified_ids.clear()
 
@@ -1203,15 +1210,53 @@ class UiContext:
         self.request_redraw()
         return True
 
+    def register_drop_zone(self) -> None:
+        """Mark this UI as having drop zones and enable OS drops"""
+        self._has_drop_zones = True
+        if self._enable_drops_hook is not None:
+            self._enable_drops_hook()
+
+    def consume_drop(
+        self,
+        rect: Rect | None,
+        widget_id: Any = None,
+    ) -> list[str]:
+        """Return and consume dropped OS file paths if inside rect"""
+        self.register_drop_zone()
+        if not self.dropped_files or self._drop_pos is None:
+            return []
+        if self.disabled or self.open_menu is not None:
+            return []
+        if self.open_popup is not None and not self.in_overlay:
+            return []
+        if rect is not None:
+            dx, dy = self._drop_pos
+            if not self.point_in_rect(rect, dx, dy):
+                return []
+            if widget_id is not None:
+                clip = self.rect_clips.get(widget_id)
+                if clip is not None and not self.point_in_rect(clip, dx, dy):
+                    return []
+        files = list(self.dropped_files)
+        self.dropped_files = []
+        self._drop_pos = None
+        return files
+
     def on_file_drop(
         self, x: float, y: float, paths: list[str],
     ) -> bool:
         """Deliver OS file drop paths and update pointer coordinates"""
         self.mouse_x = float(x)
         self.mouse_y = self.win_height - float(y)
-        if not paths or self._file_drop_hook is None:
+        if not paths:
             return False
-        self._file_drop_hook(list(paths))
+        if self._file_drop_hook is None and not self._has_drop_zones:
+            return False
+        clean = list(paths)
+        self.dropped_files = clean
+        self._drop_pos = (self.mouse_x, self.mouse_y)
+        if self._file_drop_hook is not None:
+            self._file_drop_hook(list(clean))
         self.request_redraw()
         return True
 
@@ -1235,6 +1280,7 @@ class App:
         theme: dict[str, Any] | None = None,
         icon: str | Path | Any | None = None,
         on_file_drop: FileDropFunc | None = None,
+        file_drops: bool = True,
     ) -> None:
         import pyglet
         from pyglet import clock, event, gl
@@ -1253,14 +1299,15 @@ class App:
         self._in_draw = False
         self._closed = False
         self._cursors: dict[str, Any] = {}
+        enable_drops = bool(file_drops or on_file_drop is not None)
         self.window = pyglet.window.Window(
             width=width,
             height=height,
             caption=title,
             resizable=resizable,
-            file_drops=on_file_drop is not None,
+            file_drops=enable_drops,
         )
-        if on_file_drop is not None:
+        if enable_drops:
             _patch_xlib_xdnd(self.window)
         self._orig_window_close = self.window.close
         setattr(self.window, 'close', self._safe_window_close)
@@ -1621,6 +1668,7 @@ def run(
     theme: dict[str, Any] | None = None,
     icon: str | Path | Any | None = None,
     on_file_drop: FileDropFunc | None = None,
+    file_drops: bool = True,
 ) -> None:
     """Create and run an event-driven pyggy application window."""
     app = App(
@@ -1632,5 +1680,6 @@ def run(
         theme=theme,
         icon=icon,
         on_file_drop=on_file_drop,
+        file_drops=file_drops,
     )
     app.run()

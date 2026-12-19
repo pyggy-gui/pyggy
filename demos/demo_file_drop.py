@@ -1,4 +1,4 @@
-"""Drop local files or folders from the OS onto the window (Pyglet or --qt)"""
+"""Per-zone OS file drag-and-drop demo (Pyglet or --qt)"""
 
 import sys
 from pathlib import Path
@@ -26,94 +26,95 @@ def _format_size(path: Path) -> str:
     return ''
 
 
+def _append_paths(zone: dict[str, Any], paths: list[str]) -> int:
+    existing = {item['path'] for item in zone['items']}
+    added = 0
+    for raw in paths:
+        p = Path(raw)
+        key = str(p)
+        if key in existing:
+            continue
+        existing.add(key)
+        zone['items'].append({
+            'label': p.name or key,
+            'path': key,
+            'icon': 'folder' if p.is_dir() else 'file',
+            'info': _format_size(p),
+        })
+        added += 1
+    if zone['items'] and zone['active'] is None:
+        zone['active'] = 0
+    return added
+
+
 def main() -> None:
-    """Launch the OS file drag-and-drop demo"""
+    """Launch the two-zone OS file drag-and-drop demo"""
     use_qt = '--qt' in sys.argv[1:]
-    ui_ref: list[Any] = []
     state: dict[str, Any] = {
-        'items': [],
-        'active': None,
-        'drop_pos': None,
-        'status': 'drag and drop files or folders anywhere on this window',
+        'left': {'title': 'zone A', 'items': [], 'active': None},
+        'right': {'title': 'zone B', 'items': [], 'active': None},
+        'status': 'drag and drop files onto zone A or zone B',
     }
 
-    def handle_drop(paths: list[str]) -> None:
-        if ui_ref:
-            ui = ui_ref[0]
-            state['drop_pos'] = (
-                int(round(ui.mouse_x)),
-                int(round(ui.mouse_y)),
+    def draw_zone(
+        parent: pyggy.Layout,
+        key: str,
+    ) -> None:
+        zone = state[key]
+        items: list[dict[str, Any]] = zone['items']
+        frame = parent.frame(border=True, height=None)
+
+        hdr = frame.row(align=True)
+        hdr.label(f"{zone['title']} ({len(items)})")
+        hdr.stretch()
+        if hdr.button(icon='copy', enabled=bool(items)):
+            parent.ui._clipboard_set('\n'.join(it['path'] for it in items))
+            state['status'] = (
+                f"copied {len(items)} path(s) from {zone['title']}"
             )
-        existing = {item['path'] for item in state['items']}
-        added = 0
-        for raw in paths:
-            p = Path(raw)
-            key = str(p)
-            if key in existing:
-                continue
-            existing.add(key)
-            state['items'].append({
-                'label': p.name or key,
-                'path': key,
-                'icon': 'folder' if p.is_dir() else 'file',
-                'info': _format_size(p),
-            })
-            added += 1
-        if state['items'] and state['active'] is None:
-            state['active'] = 0
-        state['status'] = f'dropped {len(paths)} item(s) ({added} added)'
-
-    def draw_ui(layout: pyggy.Layout) -> None:
-        items: list[dict[str, Any]] = state['items']
-        top = layout.row(align=True)
-        info = f'{len(items)} item(s)'
-        if state['drop_pos'] is not None:
-            dx, dy = state['drop_pos']
-            info = f'{info}  -  drop: ({dx}, {dy})'
-        top.label(info, muted=True)
-        top.stretch()
-
-        if top.button('copy', icon='copy', enabled=bool(items)):
-            layout.ui._clipboard_set('\n'.join(it['path'] for it in items))
-            state['status'] = f'copied {len(items)} path(s) to clipboard'
-
-        idx = state['active']
-        has_sel = isinstance(idx, int) and 0 <= idx < len(items)
-        if (
-            top.button('remove', icon='minus', enabled=has_sel)
-            or (has_sel and layout.shortcut('delete'))
-        ):
-            removed = items.pop(idx)
-            state['active'] = min(idx, len(items) - 1) if items else None
-            state['status'] = f"removed '{removed['label']}'"
-
-        if top.button('clear', icon='trash', enabled=bool(items)):
+        hdr.tooltip('copy paths')
+        if hdr.button(icon='trash', enabled=bool(items)):
             items.clear()
-            state['active'] = None
-            state['drop_pos'] = None
-            state['status'] = 'cleared'
+            zone['active'] = None
+            state['status'] = f"cleared {zone['title']}"
+        hdr.tooltip('clear zone')
 
         if items:
-            layout.list_view(
-                items, state, 'active', height=None, icon_key='icon',
+            frame.list_view(
+                items, zone, 'active', height=None, icon_key='icon',
             )
         else:
-            zone = layout.frame(border=True, height=None)
-            zone.stretch()
-            row = zone.row()
+            frame.stretch()
+            row = frame.row()
             row.stretch()
             row.button(
-                'drop files or folders here', icon='import', enabled=False,
+                f"drop onto {zone['title']}", icon='import', enabled=False,
             )
             row.stretch()
-            zone.stretch()
+            frame.stretch()
 
-        idx = state['active']
-        if isinstance(idx, int) and 0 <= idx < len(items):
-            sel = items[idx]
-            footer = f"{sel['path']}  ({sel['info']})"
-        else:
-            footer = state['status']
+        dropped = parent.dropped_files()
+        if dropped:
+            added = _append_paths(zone, dropped)
+            dx = int(round(parent.ui.mouse_x))
+            dy = int(round(parent.ui.mouse_y))
+            state['status'] = (
+                f"{zone['title']}: +{added} file(s) at ({dx}, {dy})"
+            )
+
+    def draw_ui(layout: pyggy.Layout) -> None:
+        cols = layout.row(weights=[0.5, 0.5], resizable=True)
+        draw_zone(cols, 'left')
+        draw_zone(cols, 'right')
+
+        footer = state['status']
+        for key in ('left', 'right'):
+            zone = state[key]
+            idx = zone['active']
+            if isinstance(idx, int) and 0 <= idx < len(zone['items']):
+                sel = zone['items'][idx]
+                footer = f"{state['status']}  |  {sel['path']} ({sel['info']})"
+                break
         layout.label(footer, muted=True)
 
     if use_qt:
@@ -124,24 +125,19 @@ def main() -> None:
             or QtWidgets.QApplication([])
         )
         win = QtWidgets.QMainWindow()
-        win.setWindowTitle('pyggy - file drop (Qt)')
-        win.resize(520, 380)
-        view = PyggyWidget(draw_ui, on_file_drop=handle_drop)
-        ui_ref.append(view.ui)
-        win.setCentralWidget(view)
+        win.setWindowTitle('pyggy - file drop zones (Qt)')
+        win.resize(620, 400)
+        win.setCentralWidget(PyggyWidget(draw_ui))
         win.show()
         qt_app.exec()
         return
 
-    app = pyggy.App(
+    pyggy.run(
         draw_ui,
-        title='pyggy - file drop',
-        width=520,
-        height=380,
-        on_file_drop=handle_drop,
+        title='pyggy - file drop zones',
+        width=620,
+        height=400,
     )
-    ui_ref.append(app.ui)
-    app.run()
 
 
 if __name__ == '__main__':

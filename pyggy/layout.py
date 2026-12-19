@@ -789,10 +789,12 @@ def _solve_column(
     raw_w = node.get('weights')
     resizable = node.get('resizable', False)
     if raw_w is None and not resizable:
-        return _solve_children_column(
+        col_h = _solve_children_column(
             children, x, y, w, node['spacing'], node['align'],
             corner_mask, box_depth, ui, avail_h=avail_h,
         )
+        ui.store_rect(node['id'], (x, y, w, col_h))
+        return col_h
     flow = [c for c in children if not c.get('absolute')]
     absolute = [c for c in children if c.get('absolute')]
     total = len(flow)
@@ -1115,8 +1117,10 @@ def _solve_node_inner(
             node['spacing'], False, _ALL_CORNERS, box_depth + 1, ui,
         )
         total_h = inner_h + 2.0 * pad
+        box_rect = (x, y, w, total_h)
+        ui.store_rect(node['id'], box_rect)
         widgets.draw_box_bg(
-            ui, node['id'], (x, y, w, total_h),
+            ui, node['id'], box_rect,
             depth=box_depth, radii=_mask_to_radii(corner_mask, r),
         )
         return total_h
@@ -1645,6 +1649,8 @@ class Layout:
             'children': [],
         }
         target._node['children'].append(node)
+        target._last_widget_id = cid
+        target._last_widget_enabled = is_en
         return Layout(
             self.ui,
             node,
@@ -1688,6 +1694,8 @@ class Layout:
             'children': [],
         }
         target._node['children'].append(node)
+        target._last_widget_id = cid
+        target._last_widget_enabled = is_en
         return Layout(
             self.ui,
             node,
@@ -1740,6 +1748,8 @@ class Layout:
             'children': [],
         }
         target._node['children'].append(node)
+        target._last_widget_id = cid
+        target._last_widget_enabled = is_en
         return Layout(
             self.ui,
             node,
@@ -1883,6 +1893,37 @@ class Layout:
         )
         if hovered:
             self.ui.register_tooltip(anchor_id, text)
+
+    def dropped_files(self) -> list[str]:
+        """Return OS file paths dropped on the previous widget or container"""
+        target = self._target()
+        if target._suppressed:
+            return []
+        anchor_id = target._last_widget_id
+        if anchor_id is not None:
+            if not target._last_widget_enabled or not self._is_enabled(target):
+                return []
+            self.ui.register_drop_zone()
+            rect = self.ui.rects.get(anchor_id)
+            if rect is None:
+                return []
+            return self._run_in_target_context(
+                target, lambda: self.ui.consume_drop(rect, anchor_id),
+            )
+        if not self._is_enabled(target):
+            return []
+        node_id = target._node.get('id')
+        if node_id == ('root',):
+            return self._run_in_target_context(
+                target, lambda: self.ui.consume_drop(None, None),
+            )
+        self.ui.register_drop_zone()
+        rect = self.ui.rects.get(node_id)
+        if rect is None:
+            return []
+        return self._run_in_target_context(
+            target, lambda: self.ui.consume_drop(rect, node_id),
+        )
 
     def _add_leaf(
         self,

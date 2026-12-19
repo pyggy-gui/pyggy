@@ -1280,11 +1280,13 @@ class PyggyWidget(QtWidgets.QWidget):
         theme: dict[str, Any] | None = None,
         parent: Any = None,
         on_file_drop: FileDropFunc | None = None,
+        file_drops: bool | None = None,
     ) -> None:
         super().__init__(parent)
         self._draw_fn = draw_fn
         self._timers: dict[Callable[..., Any], Any] = {}
         self._last_pos: tuple[float, float] = (0.0, 0.0)
+        self._file_drops_explicit = file_drops
         self._cache = QtPainterCache()
         self.ui = UiContext(
             width=max(1, self.width()),
@@ -1299,10 +1301,22 @@ class PyggyWidget(QtWidgets.QWidget):
             clipboard_set_fn=self._qt_clipboard_set,
             cursor_hook=self._apply_cursor,
             file_drop_hook=on_file_drop,
+            enable_drops_hook=self._enable_file_drops,
         )
         self.setMouseTracking(True)
         self.setFocusPolicy(_STRONG_FOCUS)
-        self.setAcceptDrops(on_file_drop is not None)
+        accept = (
+            on_file_drop is not None
+            if file_drops is None
+            else bool(file_drops)
+        )
+        self.setAcceptDrops(accept)
+
+    def _enable_file_drops(self) -> None:
+        if self._file_drops_explicit is False:
+            return
+        if not self.acceptDrops():
+            self.setAcceptDrops(True)
 
     def _apply_cursor(self, name: str) -> None:
         shape = _QT_CURSORS.get(name, _QT_CURSORS['default'])
@@ -1373,7 +1387,10 @@ class PyggyWidget(QtWidgets.QWidget):
     def set_on_file_drop(self, callback: FileDropFunc | None) -> None:
         """Register or clear the OS file drop callback"""
         self.ui._file_drop_hook = callback
-        self.setAcceptDrops(callback is not None)
+        if self._file_drops_explicit is None:
+            self.setAcceptDrops(
+                callback is not None or self.ui._has_drop_zones,
+            )
 
     def refresh(self) -> None:
         """Request a redraw after mutating app_data outside pyggy."""
@@ -1497,24 +1514,29 @@ class PyggyWidget(QtWidgets.QWidget):
                 _QT_KEY_TO_SYMBOL[qt_k], _qt_mods(event.modifiers()),
             )
 
+    def _drops_enabled(self) -> bool:
+        return bool(
+            self.acceptDrops()
+            and (
+                self.ui._file_drop_hook is not None
+                or self.ui._has_drop_zones
+            )
+        )
+
     def dragEnterEvent(self, event: Any) -> None:  # noqa: N802
-        if self.ui._file_drop_hook is not None and _local_drop_paths(event):
+        if self._drops_enabled() and _local_drop_paths(event):
             event.acceptProposedAction()
         else:
             event.ignore()
 
     def dragMoveEvent(self, event: Any) -> None:  # noqa: N802
-        if self.ui._file_drop_hook is not None and _local_drop_paths(event):
+        if self._drops_enabled() and _local_drop_paths(event):
             event.acceptProposedAction()
         else:
             event.ignore()
 
     def dropEvent(self, event: Any) -> None:  # noqa: N802
-        paths = (
-            _local_drop_paths(event)
-            if self.ui._file_drop_hook is not None
-            else []
-        )
+        paths = _local_drop_paths(event) if self._drops_enabled() else []
         if not paths:
             event.ignore()
             return

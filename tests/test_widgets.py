@@ -2007,6 +2007,117 @@ class TestNavigationAndWidgets(unittest.TestCase):
         tr_ctx.build(draw_tree)
         self.assertEqual(tr_state['sel'], ['root', 'a', 'b'])
 
+    def test_per_widget_dropped_files_zones_and_canvas(self) -> None:
+        ctx, _ = make_headless_ui(440.0, 300.0)
+        got: dict[str, list[str]] = {'left': [], 'right': [], 'cv': []}
+        disabled_flag = {'right': False}
+
+        def draw_ui(layout: Any) -> None:
+            row = layout.row(weights=[0.5, 0.5])
+            left = row.frame(border=True, height=120.0)
+            left.label('left')
+            got['left'].extend(row.dropped_files())
+
+            right = row.frame(
+                border=True, height=120.0, enabled=not disabled_flag['right'],
+            )
+            right.label('right')
+            got['right'].extend(row.dropped_files())
+
+            cv = layout.canvas(height=110.0, pan_zoom=False)
+            got['cv'].extend(cv.dropped_files())
+
+        # First build registers drop zones and caches widget rects
+        ctx.build(draw_ui)
+        self.assertTrue(ctx._has_drop_zones)
+
+        frames = [
+            (k, r) for k, r in ctx.rects.items()
+            if isinstance(k, tuple) and 'frame' in k
+        ]
+        self.assertEqual(len(frames), 2)
+        left_r, right_r = frames[0][1], frames[1][1]
+        cv_r = next(
+            r for k, r in ctx.rects.items()
+            if isinstance(k, tuple) and 'canvas' in k
+        )
+
+        # Drop inside left frame -> delivered only to left, cleared next frame
+        lx = left_r[0] + left_r[2] * 0.5
+        ly = ctx.win_height - (left_r[1] + left_r[3] * 0.5)
+        self.assertTrue(ctx.on_file_drop(lx, ly, ['/tmp/left.png']))
+        ctx.build(draw_ui)
+        self.assertEqual(got['left'], ['/tmp/left.png'])
+        self.assertEqual(got['right'], [])
+        self.assertEqual(got['cv'], [])
+
+        # Subsequent frame does not replay the drop
+        ctx.build(draw_ui)
+        self.assertEqual(got['left'], ['/tmp/left.png'])
+
+        # Drop inside canvas -> delivered only to canvas
+        cx = cv_r[0] + cv_r[2] * 0.5
+        cy = ctx.win_height - (cv_r[1] + cv_r[3] * 0.5)
+        self.assertTrue(ctx.on_file_drop(cx, cy, ['/tmp/clip.mp4']))
+        ctx.build(draw_ui)
+        self.assertEqual(got['cv'], ['/tmp/clip.mp4'])
+        self.assertEqual(got['right'], [])
+
+        # Disabled drop zone ignores drops
+        disabled_flag['right'] = True
+        ctx.build(draw_ui)
+        rx = right_r[0] + right_r[2] * 0.5
+        ry = ctx.win_height - (right_r[1] + right_r[3] * 0.5)
+        self.assertTrue(ctx.on_file_drop(rx, ry, ['/tmp/blocked.png']))
+        ctx.build(draw_ui)
+        self.assertEqual(got['right'], [])
+
+    def test_qt_auto_enables_drops_for_dropped_files_zone(self) -> None:
+        os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
+        try:
+            from pyggy import qt as qt_mod
+        except ImportError:
+            self.skipTest('PySide6/PySide2 not installed')
+
+        app = qt_mod.QtWidgets.QApplication.instance()
+        if app is None:
+            app = qt_mod.QtWidgets.QApplication([])
+
+        received: list[str] = []
+
+        def draw_zone(layout: Any) -> None:
+            box = layout.frame(border=True, height=None)
+            box.label('drop')
+            received.extend(layout.dropped_files())
+
+        w = qt_mod.PyggyWidget(draw_zone)
+        self.assertFalse(w.acceptDrops())
+        w.resize(300, 200)
+        w.grab()
+        self.assertTrue(w.acceptDrops())
+
+        QtCore = qt_mod.QtCore
+        QtGui = qt_mod.QtGui
+        copy_act = qt_mod._enum(QtCore.Qt, 'DropAction', 'CopyAction')
+        no_btn = qt_mod._enum(QtCore.Qt, 'MouseButton', 'NoButton')
+        no_mod = qt_mod._enum(QtCore.Qt, 'KeyboardModifier', 'NoModifier')
+        mime = QtCore.QMimeData()
+        mime.setUrls([QtCore.QUrl.fromLocalFile('/tmp/zone.png')])
+        drop_ev = QtGui.QDropEvent(
+            QtCore.QPointF(150.0, 100.0), copy_act, mime, no_btn, no_mod,
+        )
+        w.dropEvent(drop_ev)
+        w.grab()
+        self.assertTrue(drop_ev.isAccepted())
+        self.assertEqual(received, ['/tmp/zone.png'])
+
+        # Explicit file_drops=False prevents auto-enabling
+        opt_out = qt_mod.PyggyWidget(draw_zone, file_drops=False)
+        opt_out.resize(300, 200)
+        opt_out.grab()
+        self.assertFalse(opt_out.acceptDrops())
+        self.assertIsNotNone(app)
+
 
 if __name__ == '__main__':
     unittest.main()

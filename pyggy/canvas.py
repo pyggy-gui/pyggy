@@ -192,6 +192,10 @@ class Canvas:
         )
         self.right_pressed = self.hovered and ui.right_pressed
 
+    def dropped_files(self) -> list[str]:
+        """Return OS file paths dropped inside this canvas on this frame"""
+        return self.ui.consume_drop(self.rect, self.id)
+
     # --- Coordinate conversions ---
 
     def world_to_local(self, wx: float, wy: float) -> tuple[float, float]:

@@ -75,7 +75,16 @@ app = pyggy.App(
 app.run()
 ```
 
-Pass `on_file_drop=callback` (receiving `list[str]` of local OS paths) to enable drag-and-drop from the desktop/file manager on both Pyglet and Qt backends. Before the callback runs, `ui.mouse_x` and `ui.mouse_y` are updated to the drop location and a redraw is scheduled automatically.
+Pass `on_file_drop=callback` (receiving `list[str]` of local OS paths) to handle drops globally across the window/widget, or call `layout.dropped_files()` (attached to the previous widget or container, just like `tooltip()` / `context_menu()`) or `cv.dropped_files()` on a `Canvas` for per-zone drops:
+
+```python
+left = cols.frame(border=True, height=None)
+left.label('Drop images here')
+for path in cols.dropped_files():
+    add_image(path)
+```
+
+Both Pyglet and `pyggy.qt` enable OS drops automatically when `layout.dropped_files()` / `cv.dropped_files()` is used (pass `file_drops=False` to disable explicitly). Before callbacks run, `ui.mouse_x` and `ui.mouse_y` are updated to the drop location and a redraw is scheduled automatically.
 
 ### Embedded in Qt / PySide6 / PySide2 - `pyggy.qt.PyggyWidget`
 
@@ -950,7 +959,7 @@ qt_app.exec()
 
 - Call `view.refresh()` after mutating `app_data` from Qt callbacks.
 - Call `view.invalidate()` after replacing/reloading `app_data`.
-- Pass `on_file_drop=callback` to `PyggyWidget(...)` (or call `view.set_on_file_drop(callback)`) to accept local file drops from the OS.
+- Pass `on_file_drop=callback` to `PyggyWidget(...)` (or call `view.set_on_file_drop(callback)`), or simply use `layout.dropped_files()` inside `draw_ui` (auto-enables `acceptDrops` on the first frame; pass `file_drops=False` to opt out).
 - Multiple `PyggyWidget` instances can coexist freely inside the same Qt window or DCC docks.
 - See [demo_pyside6.py](../demos/demo_pyside6.py) for a full bidirectional Qt ↔ `pyggy` example.
 

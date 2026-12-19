@@ -138,7 +138,7 @@ qt_app.exec()
 - **Multi-selection**: initialize the bound selection value as a `list` or `set` (e.g. `state = {'selected': []}`) on `list_view`, `grid_view`, `table`, or `tree_view` (or pass `selection_key='selected'` alongside a single active index) for `Ctrl+Click`, `Shift+Click`, `Ctrl+Shift+Click`, `Shift+Arrows`, and `Ctrl+A`.
 - **Icons everywhere**: pass `icon=` to `button(...)`, `icon_key`/`icon_fn` to `list_view`/`tree_view`, or `(value, label, icon)` / `{'value': ..., 'label': ..., 'icon': ...}` items to `tabs`, `enum` (dropdown/radio), `menu_bar.menu`, `context_menu`, and table enum columns. 40 built-in font-independent line icons (`plus`, `minus`, `close`, `check`, `left`, `right`, `up`, `down`, `edit`, `trash`, `refresh`, `import`, `export`, `save`, `copy`, `undo`, `redo`, `file`, `folder`, `options`, `filter`, `home`, `eye`, `eye_off`, `search`, `grid`, `list`, `play`, `pause`, `stop`, `lock`, `unlock`, `star`, `info`, `warning`, `expand`, `user`, `file_new`, `increment`, `range`) work everywhere an icon is accepted, and `pyggy.qt.make_icon(name)` converts them into standard `QIcon`s for native Qt widgets.
 - `popup(popup_id, width=240, height=None, centered=False, backdrop=False, dismiss_on_outside=None)` / `open_popup(popup_id)` / `close_popup()`
-- `context_menu(items)` (right-click menu attached to previous widget) & `tooltip(text)` (delayed hover bubble)
+- `context_menu(items)` (right-click menu attached to previous widget), `tooltip(text)` (delayed hover bubble), & `dropped_files()` (per-widget / per-container OS file drop zone; also on `canvas.dropped_files()`)
 - `canvas(x, y, width, height, pan_zoom=True)` - clipped 2D viewport with local & world pan/zoom coords, filtered mouse events, and cached `draw_grid`, `draw_rect`, `draw_circle`, `draw_line`, `draw_bezier`, `draw_image`, `draw_text` (identical across Pyglet and `pyggy.qt`)
 
 ## Live JSON Themes
@@ -175,7 +175,7 @@ python3 demos/demo_grid.py  # Virtualized grid_view: images, colors, text cards,
 python3 demos/demo_grid_pyside6.py  # PySide6 QPixmap grid_view with sliders and double-click preview
 python3 demos/demo_icons.py  # Icons across buttons, list_view, tree_view, tabs, enum, and menus
 python3 demos/demo_glyphs.py  # Browse all 40 built-in line icons and copy name to clipboard
-python3 demos/demo_file_drop.py  # OS file drag-and-drop demo (Pyglet, or pass --qt for PySide)
+python3 demos/demo_file_drop.py  # Per-zone OS file drag-and-drop demo (Pyglet or --qt)
 python3 demos/demo_multiselect.py  # Multi-selection across list_view, grid_view, table, tree_view
 python3 demos/demo_tree_check.py  # Minimal label-only checkable tree_view demo
 python3 demos/demo_pyside6.py  # Pure QPainter PySide6 integration (pyggy.qt, zero OpenGL/pyglet)
