@@ -170,6 +170,7 @@ python3 demos/demo_dialog.py  # Centered backdrop popups, cursor popover, stretc
 python3 demos/demo_table.py  # Data-driven table: checkboxes, inline editing, sliders, enums, buttons
 python3 demos/demo_color.py  # Inline HSV color wheels with infinite HDR value bar + popup swatches
 python3 demos/demo_timeline.py  # Interactive 1D frame timeline with zoom, scrub, and colored strips
+python3 demos/demo_nla.py  # Mini NLA video player & timeline (requires ffmpeg; Pyglet or --qt)
 python3 demos/demo_grid.py  # Virtualized grid_view: images, colors, text cards, grid/list modes
 python3 demos/demo_grid_pyside6.py  # PySide6 QPixmap grid_view with sliders and double-click preview
 python3 demos/demo_icons.py  # Icons across buttons, list_view, tree_view, tabs, enum, and menus
