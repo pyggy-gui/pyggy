@@ -11,7 +11,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
-from pyggy import common, overlays, theme as theme_mod
+from pyggy import common, dialogs, overlays, theme as theme_mod
 from pyggy.layout import Layout
 from pyggy.ui import FileDropFunc, UiContext
 
@@ -1642,6 +1642,45 @@ def make_icon(
         disabled_mode,
     )
     return ico
+
+
+def _qt_file_dialog(
+    mode: str,
+    title: str,
+    directory: str | Path | None,
+    default_name: str | None,
+    filters: list[tuple[str, list[str]]],
+    multiple: bool,
+) -> Any:
+    """Native QFileDialog backend registered into pyggy.dialogs"""
+    if QtWidgets.QApplication.instance() is None:
+        return dialogs.UNHANDLED
+    parent = QtWidgets.QApplication.activeWindow()
+    start = dialogs._start_path(
+        directory, default_name if mode == 'save' else None,
+    )
+    q_filter = ''
+    if filters:
+        parts = [f"{lbl} ({' '.join(pats)})" for lbl, pats in filters]
+        if not any('*' in pats for _, pats in filters):
+            parts.append('All files (*)')
+        q_filter = ';;'.join(parts)
+
+    dlg = QtWidgets.QFileDialog
+    if mode == 'dir':
+        res = dlg.getExistingDirectory(parent, title, start)
+        return str(res) if res else None
+    if mode == 'save':
+        res, _ = dlg.getSaveFileName(parent, title, start, q_filter)
+        return str(res) if res else None
+    if multiple:
+        res_list, _ = dlg.getOpenFileNames(parent, title, start, q_filter)
+        return [str(p) for p in res_list if p]
+    res, _ = dlg.getOpenFileName(parent, title, start, q_filter)
+    return str(res) if res else None
+
+
+dialogs.register_dialog_backend(_qt_file_dialog)
 
 
 __all__ = [

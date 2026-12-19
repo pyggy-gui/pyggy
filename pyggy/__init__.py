@@ -7,6 +7,7 @@ __version__ = '0.0.6'
 
 if TYPE_CHECKING:
     from pyggy.canvas import Canvas
+    from pyggy.dialogs import file_dialog
     from pyggy.graphics import ScissorGroup
     from pyggy.layout import Layout
     from pyggy.prop import get_prop, set_prop
@@ -27,6 +28,7 @@ _EXPORTS: dict[str, tuple[str, str]] = {
     'ScissorGroup': ('pyggy.graphics', 'ScissorGroup'),
     'UiContext': ('pyggy.ui', 'UiContext'),
     'bind_theme': ('pyggy.theme', 'bind_theme'),
+    'file_dialog': ('pyggy.dialogs', 'file_dialog'),
     'get_prop': ('pyggy.prop', 'get_prop'),
     'load_theme': ('pyggy.theme', 'load_theme'),
     'make_theme': ('pyggy.theme', 'make_theme'),

@@ -2118,6 +2118,113 @@ class TestNavigationAndWidgets(unittest.TestCase):
         self.assertFalse(opt_out.acceptDrops())
         self.assertIsNotNone(app)
 
+    def test_native_file_dialogs_filters_cli_and_qt_dispatch(self) -> None:
+        from unittest import mock
+        import pyggy
+        from pyggy import dialogs
+
+        # Filter normalization handles strings, space-separated, and lists
+        self.assertEqual(
+            dialogs._normalize_filters('*.json'), [('Files', ['*.json'])],
+        )
+        self.assertEqual(
+            dialogs._normalize_filters([
+                ('Videos', ['.mp4', 'mov', '*.mkv']),
+                ('All', '*.*'),
+            ]),
+            [('Videos', ['*.mp4', '*.mov', '*.mkv']), ('All', ['*'])],
+        )
+
+        # Zenity open (single + multiple), save, dir, and cancel
+        calls: list[list[str]] = []
+
+        def fake_cli(cmd: list[str]) -> tuple[int, str]:
+            calls.append(cmd)
+            if '--multiple' in cmd:
+                return (0, '/tmp/a.mp4\n/tmp/b.mp4\n')
+            if '--directory' in cmd:
+                return (0, '/tmp/folder\n')
+            if '--save' in cmd:
+                return (0, '/tmp/out.json\n')
+            return (0, '/tmp/one.mp4\n')
+
+        def only_zenity(name: str) -> str | None:
+            return '/usr/bin/zenity' if name == 'zenity' else None
+
+        with self.assertRaises(ValueError):
+            pyggy.file_dialog('invalid')
+
+        with (
+            mock.patch.object(dialogs, '_custom_backend', None),
+            mock.patch.object(
+                dialogs.shutil, 'which', side_effect=only_zenity,
+            ),
+            mock.patch.object(dialogs, '_run_cli', side_effect=fake_cli),
+            mock.patch.object(dialogs.sys, 'platform', 'linux'),
+        ):
+            self.assertEqual(
+                pyggy.file_dialog(
+                    'open', title='Pick', directory='/tmp', filters='*.mp4',
+                ),
+                '/tmp/one.mp4',
+            )
+            self.assertIn('--file-filter=Files | *.mp4', calls[-1])
+            self.assertEqual(
+                pyggy.file_dialog('open', title='Pick', multiple=True),
+                ['/tmp/a.mp4', '/tmp/b.mp4'],
+            )
+            self.assertEqual(
+                pyggy.file_dialog(
+                    'save', title='Save', directory='/tmp',
+                    default_name='a.json',
+                ),
+                '/tmp/out.json',
+            )
+            self.assertIn('--filename=/tmp/a.json', calls[-1])
+            self.assertEqual(
+                pyggy.file_dialog('dir', title='Dir', directory='/tmp'),
+                '/tmp/folder',
+            )
+
+        # Cancelled returns None (single) or [] (multiple)
+        with (
+            mock.patch.object(dialogs, '_custom_backend', None),
+            mock.patch.object(
+                dialogs.shutil, 'which', side_effect=only_zenity,
+            ),
+            mock.patch.object(dialogs, '_run_cli', return_value=(1, '')),
+            mock.patch.object(dialogs.sys, 'platform', 'linux'),
+        ):
+            self.assertIsNone(pyggy.file_dialog('open'))
+            self.assertEqual(pyggy.file_dialog('open', multiple=True), [])
+            self.assertIsNone(pyggy.file_dialog('save'))
+            self.assertIsNone(pyggy.file_dialog('dir'))
+
+        # Qt QFileDialog used automatically when QApplication is active
+        os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
+        try:
+            from pyggy import qt as qt_mod
+        except ImportError:
+            return
+        app = qt_mod.QtWidgets.QApplication.instance()
+        if app is None:
+            app = qt_mod.QtWidgets.QApplication([])
+        with mock.patch.object(
+            qt_mod.QtWidgets.QFileDialog,
+            'getOpenFileName',
+            return_value=('/tmp/qt.png', 'Images (*.png)'),
+        ) as m_open:
+            self.assertEqual(
+                pyggy.file_dialog(
+                    'open', title='Pick', filters=[('Images', ['.png'])],
+                ),
+                '/tmp/qt.png',
+            )
+            self.assertEqual(
+                m_open.call_args.args[3], 'Images (*.png);;All files (*)',
+            )
+        self.assertIsNotNone(app)
+
 
 if __name__ == '__main__':
     unittest.main()

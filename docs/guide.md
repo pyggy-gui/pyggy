@@ -889,6 +889,24 @@ app.invalidate()
 - Call `app.invalidate()` (or `view.invalidate()`) after replacing or reloading `app_data` so any focused text editor releases focus and immediately reflects the reloaded values.
 - Call `app.close()` to close a standalone window safely (including from inside `draw_ui`).
 
+### Native OS file & folder dialog
+
+Use `pyggy.file_dialog(mode='open'|'save'|'dir', ...)` to open native system dialogs (automatically uses `QFileDialog` inside Qt apps, or `zenity` / `kdialog` / `osascript` / `tkinter` in standalone Pyglet apps):
+
+```python
+path = pyggy.file_dialog(
+    'open',
+    title='Open project',
+    directory='.',
+    filters=[('JSON', '*.json'), ('Videos', ['.mp4', '.mov'])],
+)
+paths = pyggy.file_dialog('open', title='Add clips', multiple=True)  # list[str]
+out = pyggy.file_dialog(
+    'save', default_name='project.json', filters='*.json',
+)
+folder = pyggy.file_dialog('dir', title='Select media folder')
+```
+
 ---
 
 ## 10. Live Themes

@@ -806,13 +806,22 @@ def main() -> None:
         draw_timeline(layout)
 
         # Add clip popup
-        pop = layout.popup('add_clip', width=420, centered=True, backdrop=True)
+        pop = layout.popup('add_clip', width=440, centered=True, backdrop=True)
         if pop:
             pop.label('add video clip')
-            pop.prop(
+            p_row = pop.row(weights=[0.80, 0.20])
+            p_row.prop(
                 project, 'add_path', label='',
                 placeholder='/path/to/video.mp4 (or drop onto window)',
             )
+            if p_row.button('browse', icon='folder'):
+                picked = pyggy.file_dialog(
+                    'open',
+                    title='Select video clip',
+                    filters=[('Videos', sorted(VIDEO_EXTS))],
+                )
+                if isinstance(picked, str) and picked:
+                    project['add_path'] = picked
             pop_row = pop.row(align=True)
             if pop_row.button('generate sample', icon='plus'):
                 add_sample_clip()
