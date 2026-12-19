@@ -369,8 +369,14 @@ layout.prop(app_data, 'speed', widget='slider', min_val=0.0, max_val=10.0)
 modes = ['linear', 'bezier', 'step']
 # or: modes = [('lin', 'Linear'), ('bez', 'Bezier'), ('stp', 'Step')]
 
-# Dropdown menu (default)
+# Dropdown menu (default; automatically scrolls when long)
 layout.prop(app_data, 'mode', widget='enum', items=modes)
+
+# Searchable dropdown for large lists (live multi-word substring filter)
+layout.prop(app_data, 'shot', widget='enum', items=shots, searchable=True)
+
+# Editable combobox (type a custom value or pick from the dropdown chevron)
+layout.prop(app_data, 'preset', widget='enum', items=presets, editable=True)
 
 # Joined radio buttons in a row
 layout.prop(app_data, 'mode', widget='enum', items=modes, expand=True)

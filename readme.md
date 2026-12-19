@@ -123,7 +123,7 @@ qt_app.exec()
 - `str`: single-line text input (default) | `widget='text_area'` (multi-line editor with clipboard `Ctrl+A/C/X/V`), both supporting `placeholder='...'`
 - `bool`: toggle button (default) | `widget='checkbox'`
 - `int` / `float`: horizontal draggable field + click-to-type (default) | `widget='slider'`
-- `enum`: `widget='enum', items=[...]` dropdown (default) | joined radio buttons (`expand=True`)
+- `enum`: `widget='enum', items=[...]` scrollable dropdown (default; `searchable=True` for live filtering, `editable=True` for freeform combobox editing) | joined radio buttons (`expand=True`)
 - `list` / `tuple` (2-4 numbers): `widget='vec'` (default) | `widget='color'` (swatch + HSV wheel popup, or inline wheel + infinite value bar with `expand=True`; pass `wheel='offset'` for signed color shifts around `0.0`)
 
 ### Display, Navigation, Overlays & Canvas

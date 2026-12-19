@@ -2225,6 +2225,137 @@ class TestNavigationAndWidgets(unittest.TestCase):
             )
         self.assertIsNotNone(app)
 
+    def test_searchable_and_scrollable_enum_dropdown(self) -> None:
+        from pyggy import common
+
+        ctx, _ = make_headless_ui(420.0, 360.0)
+        items = [
+            f'sq{seq:03d}_sh{sh:03d}'
+            for seq in (10, 20, 30)
+            for sh in range(10, 160, 10)
+        ]
+        data = {'shot': 'sq010_sh010'}
+        fired: list[str] = []
+
+        def draw_ui(layout: Any) -> None:
+            if layout.shortcut('f'):
+                fired.append('f')
+            if layout.shortcut('space'):
+                fired.append('space')
+            layout.prop(
+                data, 'shot', label='shot', widget='enum',
+                items=items, searchable=True,
+            )
+
+        ctx.build(draw_ui)
+        dd_id = next(
+            k for k in ctx.rects if isinstance(k, tuple) and 'shot' in k
+        )
+        dx, dy, dw, dh = ctx.rects[dd_id]
+        # Click dropdown control (right side past label)
+        click_at(ctx, draw_ui, dx + dw * 0.75, dy + dh * 0.5)
+        self.assertIsNotNone(ctx.open_menu)
+        self.assertTrue(ctx.open_menu['searchable'])
+
+        # Dropdown height is bounded and scrollable (45 items -> capped)
+        self.assertIsNotNone(ctx.overlay_rect)
+        self.assertLessEqual(ctx.overlay_rect[3], 310.0)
+
+        # Mouse wheel scrolls the dropdown list
+        ox, oy, ow, oh = ctx.overlay_rect
+        ctx.on_mouse_scroll(
+            ox + ow * 0.5, ctx.win_height - (oy + oh * 0.5), 0.0, -2.0,
+        )
+        ctx.build(draw_ui)
+        wheel_scroll = ctx.open_menu['scroll']
+        self.assertGreater(wheel_scroll, 0.0)
+
+        # Clicking & dragging the dropdown scrollbar track/thumb updates scroll
+        sb_x = ox + ow - 6.0
+        sb_y = oy + oh - 24.0
+        gl_sb = ctx.win_height - sb_y
+        ctx.on_mouse_press(sb_x, gl_sb, mouse.LEFT, 0)
+        ctx.build(draw_ui)
+        self.assertIsNotNone(ctx.open_menu)
+        self.assertGreater(ctx.open_menu['scroll'], wheel_scroll)
+        ctx.on_mouse_release(sb_x, gl_sb, mouse.LEFT, 0)
+        ctx.build(draw_ui)
+        self.assertIsNotNone(ctx.open_menu)
+
+        # Typing multi-word filter resets scroll and does not fire shortcuts
+        ctx.on_key_press(ord('f'), 0)
+        ctx.on_text('sq030')
+        ctx.on_key_press(common.KEY_SPACE, 0)
+        ctx.on_text(' 040')
+        ctx.build(draw_ui)
+        self.assertEqual(fired, [])
+        self.assertEqual(ctx.open_menu['query'], 'sq030 040')
+        self.assertEqual(ctx.open_menu['scroll'], 0.0)
+
+        # Enter confirms the filtered match ('sq030_sh040') and closes menu
+        ctx.on_key_press(common.KEY_ENTER, 0)
+        ctx.build(draw_ui)
+        self.assertIsNone(ctx.open_menu)
+        self.assertEqual(data['shot'], 'sq030_sh040')
+
+        # Re-open, type non-matching text, Backspace back, verify no crash
+        click_at(ctx, draw_ui, dx + dw * 0.75, dy + dh * 0.5)
+        self.assertIsNotNone(ctx.open_menu)
+        ctx.on_text('zzzz')
+        ctx.build(draw_ui)
+        ctx.on_key_press(common.KEY_ENTER, 0)
+        ctx.build(draw_ui)
+        self.assertIsNone(ctx.open_menu)
+        self.assertEqual(data['shot'], 'sq030_sh040')
+
+        # Re-open, test Backspace & Ctrl+Backspace clearing
+        click_at(ctx, draw_ui, dx + dw * 0.75, dy + dh * 0.5)
+        ctx.on_text('sq020')
+        ctx.on_key_press(common.KEY_BACKSPACE, 0)
+        self.assertEqual(ctx.open_menu['query'], 'sq02')
+        ctx.on_key_press(common.KEY_BACKSPACE, common.MOD_ACCEL)
+        self.assertEqual(ctx.open_menu['query'], '')
+
+    def test_editable_enum_combobox(self) -> None:
+        from pyggy import common
+
+        ctx, _ = make_headless_ui(420.0, 260.0)
+        data = {'preset': 'acescg'}
+
+        def draw_ui(layout: Any) -> None:
+            layout.prop(
+                data, 'preset', label='preset', widget='enum',
+                items=['acescg', 'srgb', 'rec709'], editable=True,
+            )
+
+        ctx.build(draw_ui)
+        dd_id = next(
+            k for k in ctx.rects if isinstance(k, tuple) and 'preset' in k
+        )
+        btn_id = (dd_id, 'dd_btn')
+        dx, dy, dw, dh = ctx.rects[dd_id]
+        bx, by, bw, bh = ctx.rects[btn_id]
+
+        # Click text portion -> focuses inline editor and types custom value
+        click_at(ctx, draw_ui, dx + dw * 0.65, dy + dh * 0.5)
+        self.assertEqual(ctx.focused_id, dd_id)
+        self.assertIsNotNone(ctx.focused_editor)
+        ctx.on_key_press(common.KEY_A, common.MOD_ACCEL)
+        ctx.on_text('custom_lut')
+        ctx.on_key_press(common.KEY_ENTER, 0)
+        ctx.build(draw_ui)
+        self.assertEqual(data['preset'], 'custom_lut')
+
+        # Click chevron button -> opens dropdown and picks a preset
+        click_at(ctx, draw_ui, bx + bw * 0.5, by + bh * 0.5)
+        self.assertIsNotNone(ctx.open_menu)
+        ctx.on_key_press(common.KEY_DOWN, 0)
+        ctx.build(draw_ui)
+        ctx.on_key_press(common.KEY_ENTER, 0)
+        ctx.build(draw_ui)
+        self.assertIsNone(ctx.open_menu)
+        self.assertEqual(data['preset'], 'srgb')
+
 
 if __name__ == '__main__':
     unittest.main()

@@ -33,6 +33,8 @@ def make_default_data() -> dict[str, object]:
         'auto_save': False,
         'mode': 'linear',
         'quality': 'high',
+        'shot': 'sq010_sh010',
+        'preset': 'acescg',
     }
 
 
@@ -43,6 +45,11 @@ def main() -> None:
     theme = pyggy.make_theme()
     status = {'message': 'ready (0% idle cpu event-driven loop)'}
     docs = {'names': ['shot_010', 'shot_020', 'shot_030'], 'active': 'shot_010'}
+    shots = [
+        f'sq{seq:03d}_sh{sh:03d}'
+        for seq in range(10, 50, 10)
+        for sh in range(10, 160, 10)
+    ]
     app_ref: dict[str, pyggy.App | None] = {'app': None}
 
     def set_preset(
@@ -93,6 +100,15 @@ def main() -> None:
             p.prop(
                 app_data, 'quality', widget='enum',
                 items=['low', 'medium', 'high', 'ultra'],
+            )
+            p.prop(
+                app_data, 'shot', label='shot (search)', widget='enum',
+                items=shots, searchable=True,
+            )
+            p.prop(
+                app_data, 'preset', label='preset (edit)', widget='enum',
+                items=['acescg', 'srgb', 'rec709', 'linear'],
+                editable=True, placeholder='type or pick...',
             )
 
         if p := left.panel('progress & actions'):

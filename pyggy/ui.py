@@ -911,9 +911,11 @@ class UiContext:
 
     def on_resize(self, width: int, height: int) -> None:
         """Update viewport dimensions, dismiss floating menus, and redraw."""
-        self.win_width = float(width)
-        self.win_height = float(height)
-        if self.open_menu is not None:
+        fw, fh = float(width), float(height)
+        changed = fw != self.win_width or fh != self.win_height
+        self.win_width = fw
+        self.win_height = fh
+        if changed and self.open_menu is not None:
             self.close_menu()
         self.request_redraw()
 
@@ -1099,8 +1101,49 @@ class UiContext:
             if self._cycle_focus(backward=backward):
                 return True
 
-        editor = self.focused_editor
         ctrl = bool(modifiers & common.MOD_ACCEL)
+        if self.open_menu is not None and self.open_menu.get('searchable'):
+            if symbol == common.KEY_BACKSPACE:
+                cur_q = str(self.open_menu.get('query') or '')
+                self.open_menu['query'] = '' if ctrl else cur_q[:-1]
+                self.open_menu['scroll'] = 0.0
+                self.open_menu['kb_idx'] = None
+                self.request_redraw()
+                return True
+            if ctrl and symbol == common.KEY_V:
+                pasted = (
+                    self._clipboard_get()
+                    .replace('\r', '')
+                    .replace('\n', '')
+                    .replace('\t', '')
+                )
+                if pasted:
+                    self.open_menu['query'] = (
+                        str(self.open_menu.get('query') or '') + pasted
+                    )
+                    self.open_menu['scroll'] = 0.0
+                    self.open_menu['kb_idx'] = None
+                    self.request_redraw()
+                return True
+            nav_keys = (
+                common.KEY_UP,
+                common.KEY_DOWN,
+                common.KEY_HOME,
+                common.KEY_END,
+                common.KEY_PAGEUP,
+                common.KEY_PAGEDOWN,
+                common.KEY_ENTER,
+                common.KEY_RETURN,
+            )
+            if symbol in nav_keys:
+                self.pressed_keys.append(
+                    (symbol, modifiers & common.MOD_SHORTCUT_MASK),
+                )
+                self.request_redraw()
+                return True
+            return False
+
+        editor = self.focused_editor
         if editor is not None:
             if (
                 symbol in (common.KEY_RETURN, common.KEY_ENTER)
@@ -1170,7 +1213,22 @@ class UiContext:
         self.ctrl_down = bool(modifiers & common.MOD_ACCEL)
 
     def on_text(self, text_value: str) -> bool:
-        """Route typed text exclusively to the focused Caret."""
+        """Route typed text to searchable menus or the focused Caret."""
+        if self.open_menu is not None and self.open_menu.get('searchable'):
+            clean = (
+                text_value.replace('\r', '')
+                .replace('\n', '')
+                .replace('\t', '')
+            )
+            if not clean:
+                return True
+            self.open_menu['query'] = (
+                str(self.open_menu.get('query') or '') + clean
+            )
+            self.open_menu['scroll'] = 0.0
+            self.open_menu['kb_idx'] = None
+            self.request_redraw()
+            return True
         editor = self.focused_editor
         if editor is None:
             return False

@@ -1487,6 +1487,14 @@ def build_color_popup(
             popup_layout.ui.modified_ids.add(parent_wid)
 
 
+def _enum_editable_rects(rect: Rect, border: float) -> tuple[Rect, Rect]:
+    """Split editable dropdown rect into joined text field and chevron btn"""
+    x, y, w, h = rect
+    btn_w = min(22.0, max(16.0, w * 0.25))
+    text_w = max(1.0, w - btn_w + border)
+    return (x, y, text_w, h), (x + w - btn_w, y, btn_w, h)
+
+
 def interact_prop_enum(
     ui: Any,
     widget_id: Any,
@@ -1496,6 +1504,8 @@ def interact_prop_enum(
     label: str,
     items: list[Any] | tuple[Any, ...] | None,
     expand: bool = False,
+    searchable: bool = False,
+    editable: bool = False,
 ) -> bool:
     """Process radio or dropdown clicks and keyboard focus for an enum."""
     norm = normalize_items(items)
@@ -1503,7 +1513,12 @@ def interact_prop_enum(
         return ui.was_modified(widget_id)
     _, ctrl_rect = _split_ctrl_rect(rect, label, ui.theme)
 
-    if ui.focused_id == widget_id and not ui.disabled and ui.open_menu is None:
+    if (
+        not editable
+        and ui.focused_id == widget_id
+        and not ui.disabled
+        and ui.open_menu is None
+    ):
         current = prop.get_prop(data, key)
         values = [val for val, _, _ in norm]
         cur_idx = values.index(current) if current in values else 0
@@ -1535,6 +1550,8 @@ def interact_prop_enum(
             if is_open_kb:
                 ui.close_menu()
             else:
+                if searchable and ui.focused_editor is not None:
+                    ui.clear_focus(commit=True)
                 ui.open_menu = {
                     'id': widget_id,
                     'kind': 'dropdown',
@@ -1542,6 +1559,9 @@ def interact_prop_enum(
                     'data': data,
                     'key': key,
                     'items': norm,
+                    'searchable': bool(searchable),
+                    'query': '',
+                    'scroll': 0.0,
                 }
             ui.request_redraw()
 
@@ -1562,10 +1582,34 @@ def interact_prop_enum(
         and ui.open_menu['kind'] == 'dropdown'
         and ui.open_menu['id'] == widget_id
     )
+    if editable:
+        _, btn_rect = _enum_editable_rects(ctrl_rect, ui.theme['border_width'])
+        if interact_click(ui, (widget_id, 'dd_btn'), btn_rect):
+            if is_open:
+                ui.close_menu()
+            else:
+                if ui.focused_editor is not None:
+                    ui.clear_focus(commit=True)
+                ui.open_menu = {
+                    'id': widget_id,
+                    'kind': 'dropdown',
+                    'rect': ctrl_rect,
+                    'anchor_rect': btn_rect,
+                    'data': data,
+                    'key': key,
+                    'items': norm,
+                    'searchable': bool(searchable),
+                    'query': '',
+                    'scroll': 0.0,
+                }
+        return ui.was_modified(widget_id)
+
     if interact_click(ui, widget_id, ctrl_rect):
         if is_open:
             ui.close_menu()
         else:
+            if searchable and ui.focused_editor is not None:
+                ui.clear_focus(commit=True)
             ui.open_menu = {
                 'id': widget_id,
                 'kind': 'dropdown',
@@ -1573,6 +1617,9 @@ def interact_prop_enum(
                 'data': data,
                 'key': key,
                 'items': norm,
+                'searchable': bool(searchable),
+                'query': '',
+                'scroll': 0.0,
             }
     return ui.was_modified(widget_id)
 
@@ -1586,18 +1633,21 @@ def render_prop_enum(
     label: str,
     items: list[Any] | tuple[Any, ...] | None,
     expand: bool = False,
+    editable: bool = False,
+    placeholder: str = '',
     radii: Radii | None = None,
 ) -> None:
     """Render an enum property as expanded radio buttons or a dropdown."""
     norm = normalize_items(items)
     if not norm:
         return
-    if ui.focused_id == widget_id and ui.disabled:
-        ui.clear_focus(commit=False)
-    if not ui.disabled:
-        ui.register_focusable(
-            widget_id, lambda: ui.focus_widget(widget_id),
-        )
+    if not editable:
+        if ui.focused_id == widget_id and ui.disabled:
+            ui.clear_focus(commit=False)
+        if not ui.disabled:
+            ui.register_focusable(
+                widget_id, lambda: ui.focus_widget(widget_id),
+            )
     lbl_rect, ctrl_rect = _split_ctrl_rect(rect, label, ui.theme)
     if lbl_rect is not None:
         draw_label(
@@ -1612,8 +1662,70 @@ def render_prop_enum(
     rad = _default_radii(ui, radii)
     if expand:
         _render_enum_radio(ui, widget_id, ctrl_rect, data, key, norm, rad)
+    elif editable:
+        _render_enum_editable(
+            ui, widget_id, ctrl_rect, data, key, norm, rad,
+            placeholder=placeholder,
+        )
     else:
         _render_enum_dropdown(ui, widget_id, ctrl_rect, data, key, norm, rad)
+
+
+def _render_enum_editable(
+    ui: Any,
+    widget_id: Any,
+    rect: Rect,
+    data: Any,
+    key: str,
+    items: list[tuple[Any, str, Any]],
+    radii: Radii,
+    placeholder: str = '',
+) -> None:
+    """Render an editable combobox (joined text input + dropdown chevron)"""
+    theme = ui.theme
+    text_rect, btn_rect = _enum_editable_rects(rect, theme['border_width'])
+    left_rad = (radii[0], 0.0, 0.0, radii[3])
+    right_rad = (0.0, radii[1], radii[2], 0.0)
+
+    is_open = (
+        ui.open_menu is not None
+        and ui.open_menu['kind'] == 'dropdown'
+        and ui.open_menu['id'] == widget_id
+    )
+    if is_open:
+        ui.open_menu['rect'] = rect
+        ui.open_menu['anchor_rect'] = btn_rect
+        ui.open_menu['items'] = items
+
+    _render_text_box(
+        ui, widget_id, text_rect, data, key, False, left_rad,
+        placeholder=placeholder,
+    )
+
+    btn_id = (widget_id, 'dd_btn')
+    ui.store_rect(btn_id, btn_rect)
+    hovered = ui.hit_test(btn_rect, btn_id)
+    bg = theme['accent'] if is_open else (
+        theme['widget_hot'] if hovered else theme['widget_bg']
+    )
+    fg = theme['text_on_accent'] if is_open else theme['text']
+    border_c = theme['focus_border'] if is_open else theme['border']
+    ui.draw_box(
+        (widget_id, 'dd_btn_bg'), btn_rect, bg, border_c,
+        ui.layer(graphics.LAYER_WIDGET + (2 if is_open else 0)),
+        radii=right_rad,
+    )
+    bx, by, bw, bh = btn_rect
+    ui.cache.chevron(
+        (widget_id, 'dd_chev'),
+        bx + bw * 0.5,
+        ui.win_height - (by + bh * 0.5),
+        6.0,
+        'up' if is_open else 'down',
+        fg,
+        ui.layer(graphics.LAYER_CONTENT),
+        parent=ui.current_clip,
+    )
 
 
 def _render_enum_radio(

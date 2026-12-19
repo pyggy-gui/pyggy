@@ -2310,6 +2310,8 @@ class Layout:
         enabled: bool = True,
         placeholder: str = '',
         wheel: str = 'hsv',
+        searchable: bool = False,
+        editable: bool = False,
     ) -> bool:
         """Bind a data property directly to an interactive widget.
 
@@ -2444,14 +2446,15 @@ class Layout:
                 target, is_en,
                 lambda: widgets.interact_prop_enum(
                     self.ui, wid, prev_rect, data, key, lbl, items,
-                    expand=expand,
+                    expand=expand, searchable=searchable, editable=editable,
                 ),
             )
             self._add_leaf(
                 target, wid, h,
                 lambda rect, rad: widgets.render_prop_enum(
                     self.ui, wid, rect, data, key, lbl, items,
-                    expand=expand, radii=rad,
+                    expand=expand, editable=editable,
+                    placeholder=placeholder, radii=rad,
                 ),
                 enabled=is_en,
             )
