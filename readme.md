@@ -116,6 +116,7 @@ qt_app.exec()
 - `menu_bar(enabled=True)` + `.menu(title, items, enabled=True)` (hover-switching, `'---'` separators)
 - `tabs(data, key, items, expand=False, on_close=None, enabled=True)` (compact Qt-style tabs by default, full-width with `expand=True`, optional close cross via `on_close(value)`)
 - `separator(height=None, line=True)` & `stretch(weight=1.0)` (flexible vertical or horizontal spacer)
+- `id_scope(scope_id)` (transparent ID scope preserving scroll, fold, and focus state across dynamic lists or conditional widgets)
 - **Disabling**: set `col.enabled = False` on any container or pass `enabled=False` to any widget; hover tooltips still trigger on disabled widgets.
 
 ### Data-Bound Properties (`layout.prop(data, key, ...)`)

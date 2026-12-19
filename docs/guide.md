@@ -255,6 +255,17 @@ bar.button('Cancel')
 bar.button('OK')
 ```
 
+### Stable IDs for Dynamic Lists (`id_scope`)
+
+Widgets get automatic IDs from their position inside their parent container. When items are inserted, removed, or reordered dynamically (or a conditional banner appears above a scrollable view), wrap each dynamic block in `id_scope(key)` to keep panel fold state, scroll offsets, and text focus stable:
+
+```python
+for shot in shots:
+    with layout.id_scope(shot['id']):
+        if p := layout.panel(shot['name']):
+            p.prop(shot, 'note')
+```
+
 ---
 
 ## 4. Disabling Widgets & Containers (`enabled`)

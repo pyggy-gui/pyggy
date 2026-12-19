@@ -875,6 +875,75 @@ class TestLayoutAndWidgets(unittest.TestCase):
         w.close()
         self.assertIsNotNone(app)
 
+    def test_id_scope_preserves_panel_and_scroll_state(self) -> None:
+        ctx, _ = make_headless_ui(420.0, 360.0)
+        shots = [
+            {'id': 'sh010', 'name': 'sh010'},
+            {'id': 'sh020', 'name': 'sh020'},
+        ]
+        state: dict[str, Any] = {'warn': False, 'idx': 0}
+        items = [f'item_{i}' for i in range(40)]
+        clicks: list[str] = []
+
+        def draw_ui(layout: Any) -> None:
+            for s in shots:
+                with layout.id_scope(s['id']):
+                    if p := layout.panel(s['name']):
+                        p.label('body')
+            if state['warn']:
+                layout.label('Warning banner!')
+            with layout.id_scope('main_list'):
+                layout.list_view(state, 'idx', items, height=120.0)
+            sc = layout.id_scope('disabled_grp')
+            sc.enabled = False
+            if sc.button('Blocked'):
+                clicks.append('blocked')
+            if layout.button('Allowed'):
+                clicks.append('allowed')
+
+        ctx.build(draw_ui)
+        # Collapse sh020 panel by clicking its header
+        p20_id = next(
+            k for k in ctx.rects
+            if isinstance(k, tuple) and 'panel' in k and 'sh020' in k
+        )
+        px, py, pw, ph = ctx.rects[p20_id]
+        click_at(ctx, draw_ui, px + pw * 0.5, py + ph * 0.5)
+        self.assertFalse(ctx.panel_states[p20_id])
+
+        # Scroll main_list down
+        lv_id = next(
+            k for k in ctx.rects if isinstance(k, tuple) and 'list' in k
+        )
+        lx, ly, lw, lh = ctx.rects[lv_id]
+        ctx.on_mouse_scroll(
+            lx + lw * 0.5, ctx.win_height - (ly + lh * 0.5), 0.0, -3.0,
+        )
+        ctx.build(draw_ui)
+        saved_scroll = ctx.scroll_states[lv_id][1]
+        self.assertGreater(saved_scroll, 0.0)
+
+        # Remove sh010 and toggle warning banner -> sh020 stays collapsed and
+        # main_list keeps its exact scroll offset
+        shots.pop(0)
+        state['warn'] = True
+        ctx.build(draw_ui)
+        self.assertFalse(ctx.panel_states[p20_id])
+        self.assertAlmostEqual(ctx.scroll_states[lv_id][1], saved_scroll)
+
+        # Disabled id_scope blocks its own button but does not disable sibling
+        b_blk = next(
+            k for k in ctx.rects if isinstance(k, tuple) and 'Blocked' in k
+        )
+        b_ok = next(
+            k for k in ctx.rects if isinstance(k, tuple) and 'Allowed' in k
+        )
+        bx, by, bw, bh = ctx.rects[b_blk]
+        click_at(ctx, draw_ui, bx + bw * 0.5, by + bh * 0.5)
+        ax, ay, aw, ah = ctx.rects[b_ok]
+        click_at(ctx, draw_ui, ax + aw * 0.5, ay + ah * 0.5)
+        self.assertEqual(clicks, ['allowed'])
+
 
 if __name__ == '__main__':
     unittest.main()

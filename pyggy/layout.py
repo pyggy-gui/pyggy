@@ -1158,6 +1158,7 @@ class Layout:
         parent: 'Layout | None' = None,
         in_overlay: bool = False,
         enabled: bool = True,
+        scope_id: Any = None,
     ) -> None:
         self.ui = ui
         self._node: dict[str, Any] = node if node is not None else {}
@@ -1165,6 +1166,8 @@ class Layout:
         self._parent = parent
         self._in_overlay = in_overlay
         self._enabled = enabled
+        self._scope_id = scope_id
+        self._scope_index = 0
         self._last_widget_id: Any = None
         self._last_widget_enabled = True
         self._with_depth = 0
@@ -1177,7 +1180,7 @@ class Layout:
     @enabled.setter
     def enabled(self, value: bool) -> None:
         self._enabled = value
-        if self._node:
+        if self._node and self._scope_id is None:
             self._node['enabled'] = self._enabled
 
     def reset(self, width: float, height: float) -> None:
@@ -1222,6 +1225,13 @@ class Layout:
         self._with_depth -= 1
         if self.ui._with_stack and self.ui._with_stack[-1] is self:
             self.ui._with_stack.pop()
+        if (
+            self._scope_id is not None
+            and self._parent is not None
+            and self._last_widget_id is not None
+        ):
+            self._parent._last_widget_id = self._last_widget_id
+            self._parent._last_widget_enabled = self._last_widget_enabled
 
     def _is_ancestor_of(self, other: 'Layout') -> bool:
         cur: Layout | None = other
@@ -1239,10 +1249,33 @@ class Layout:
         return self
 
     def _next_id(self, target: 'Layout', *extra: Any) -> tuple[Any, ...]:
+        if target._scope_id is not None:
+            idx = target._scope_index
+            target._scope_index = idx + 1
+            return (target._scope_id, idx, *extra)
         node = target._node
         idx = node['child_index']
         node['child_index'] = idx + 1
         return (node['id'], idx, *extra)
+
+    def id_scope(self, scope_id: Any) -> 'Layout':
+        """Return a transparent sub-layout anchoring child widget IDs"""
+        target = self._target()
+        if target._suppressed:
+            return self._suppressed_child(target)
+        base_id = (
+            target._scope_id
+            if target._scope_id is not None
+            else target._node['id']
+        )
+        return Layout(
+            self.ui,
+            target._node,
+            parent=target,
+            in_overlay=target._in_overlay,
+            enabled=target._enabled,
+            scope_id=(base_id, 'scope', scope_id),
+        )
 
     def _suppressed_child(self, target: 'Layout') -> 'Layout':
         return Layout(
@@ -1484,8 +1517,16 @@ class Layout:
         if target._suppressed:
             return None
         bar_id = target._node['id']
-        item_id = (bar_id, 'menu', target._node['child_index'], title)
-        target._node['child_index'] += 1
+        if target._scope_id is not None:
+            idx = target._scope_index
+            target._scope_index = idx + 1
+            item_id: tuple[Any, ...] = (
+                bar_id, 'menu', target._scope_id, idx, title,
+            )
+        else:
+            idx = target._node['child_index']
+            target._node['child_index'] = idx + 1
+            item_id = (bar_id, 'menu', idx, title)
         is_en = self._is_enabled(target, enabled)
         norm = widgets.normalize_items(items)
         width = max(44.0, self.ui.text_width(title) + 20.0)
