@@ -760,6 +760,87 @@ class TestLayoutAndWidgets(unittest.TestCase):
         ctx.build(draw_ui)
         self.assertGreater(ctx.split_states[row_id][2], 0.15)
 
+    def test_parse_number_theme_rgb_and_ctrl_plus(self) -> None:
+        from pyggy import common, prop, theme
+
+        for raw in ('inf', '-inf', 'nan', '1e400'):
+            self.assertIsNone(prop.parse_number(raw, True))
+            self.assertIsNone(
+                prop.parse_number(raw, False, min_val=0.0, max_val=1.0),
+            )
+        th = theme.make_theme({'window_bg': (0.2, 0.3, 0.4)})
+        self.assertEqual(th['window_bg'], (0.2, 0.3, 0.4, 1.0))
+        self.assertEqual(
+            common.parse_shortcut('ctrl++'),
+            (common.KEY_PLUS, common.MOD_ACCEL),
+        )
+        self.assertEqual(
+            common.parse_shortcut('+'), (common.KEY_PLUS, 0),
+        )
+
+    def test_ghost_popup_unmounted_editor_and_motion(self) -> None:
+        from pyggy import common
+
+        ctx, _ = make_headless_ui(400.0, 300.0)
+        state = {'show_popup': True, 'show_input': True, 'text': 'hello'}
+        mod_frames: list[bool] = []
+
+        def draw_ui(layout: Any) -> None:
+            if state['show_input']:
+                mod_frames.append(layout.prop(state, 'text'))
+            if state['show_popup']:
+                with layout.popup('ghost_pop', width=180.0):
+                    layout.label('hi')
+
+        ctx.open_popup_at('ghost_pop', (20.0, 20.0))
+        ctx.build(draw_ui)
+        self.assertIsNotNone(ctx.open_popup)
+
+        # Stopping drawing the popup auto-clears open_popup (no ghost lock)
+        state['show_popup'] = False
+        ctx.build(draw_ui)
+        self.assertIsNone(ctx.open_popup)
+
+        # Cursor motion alone does not mark text prop modified
+        inp_id = next(
+            k for k in ctx.rects if isinstance(k, tuple) and 'text' in k
+        )
+        ix, iy, iw, ih = ctx.rects[inp_id]
+        click_at(ctx, draw_ui, ix + iw * 0.75, iy + ih * 0.5)
+        self.assertIsNotNone(ctx.focused_editor)
+        mod_frames.clear()
+        ctx.on_text_motion(common.MOTION_LEFT)
+        ctx.build(draw_ui)
+        self.assertEqual(mod_frames, [False])
+
+        # Unmounting the focused input clears focus & stops caret timer
+        state['show_input'] = False
+        ctx.build(draw_ui)
+        self.assertIsNone(ctx.focused_editor)
+        self.assertIsNone(ctx.focused_id)
+
+    def test_canvas_safe_grid_and_disabled_suppressed(self) -> None:
+        ctx, fake = make_headless_ui(400.0, 300.0)
+        calls = {'hover': False}
+
+        def draw_ui(layout: Any) -> None:
+            with layout.box():
+                cv = layout.canvas(height=120.0)
+                cv.draw_grid(step=0.0, major_every=1)
+                cv.draw_rect(
+                    'r1', 0.0, 0.0, 10.0, 10.0, (1.0, 0.0, 0.0, 1.0),
+                )
+            cv_dis = layout.canvas(height=60.0, enabled=False)
+            calls['hover'] = cv_dis.hovered
+            with layout.panel('Hidden', default_open=False):
+                layout.canvas(height=60.0)
+
+        ctx.build(draw_ui)
+        created = fake.create_count
+        ctx.build(draw_ui)
+        self.assertEqual(fake.create_count, created)
+        self.assertFalse(calls['hover'])
+
 
 if __name__ == '__main__':
     unittest.main()

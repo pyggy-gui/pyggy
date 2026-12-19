@@ -6,7 +6,9 @@ natively via ``QtGui.QPainter`` inside a standard ``QtWidgets.QWidget``.
 Designed for both standalone PySide apps and VFX DCCs (Nuke, Maya, Houdini).
 """
 
+import sys
 import time
+from collections import OrderedDict
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -126,7 +128,7 @@ def _qt_mods(mods: Any) -> int:
     if mods & _SHIFT_MOD:
         out |= common.MOD_SHIFT
     if mods & _CTRL_MOD:
-        out |= common.MOD_CTRL
+        out |= common.MOD_ACCEL
     if mods & _ALT_MOD:
         out |= common.MOD_ALT
     return out
@@ -176,8 +178,15 @@ def _qcolor(rgba: common.Color) -> Any:
     return QtGui.QColor(r, g, b, a)
 
 
-def _qfont(font_name: str | None, font_size: float) -> Any:
-    font = QtGui.QFont(font_name) if font_name else QtGui.QFont()
+def _qfont(
+    font_name: str | list[str] | tuple[str, ...] | None,
+    font_size: float,
+) -> Any:
+    if isinstance(font_name, (list, tuple)):
+        name = font_name[0] if font_name else None
+    else:
+        name = font_name
+    font = QtGui.QFont(name) if name else QtGui.QFont()
     font.setPointSizeF(max(6.0, font_size))
     return font
 
@@ -442,11 +451,10 @@ class _QtCaret:
         self._clamp()
 
     def _hit_index(self, gl_x: float, gl_y: float) -> int:
-        font = _qfont(
+        _, fm = self._cache._get_font_metrics(
             self._doc.style.get('font_name'),
             float(self._doc.style.get('font_size', 10.0)),
         )
-        fm = QtGui.QFontMetricsF(font)
         line_h = max(14.0, fm.lineSpacing())
         qt_x = gl_x - self._layout.x + self._layout.view_x
         qt_y = (
@@ -460,16 +468,21 @@ class _QtCaret:
         else:
             row = 0
         off, line_str = lines[row]
-        best = 0
-        best_dist = abs(qt_x)
-        for idx in range(1, len(line_str) + 1):
-            w = fm.horizontalAdvance(line_str[:idx])
-            dist = abs(qt_x - w)
-            if dist <= best_dist:
-                best_dist = dist
-                best = idx
+        if qt_x <= 0.0 or not line_str:
+            return off
+        lo, hi = 0, len(line_str)
+        while lo < hi:
+            mid = (lo + hi) // 2
+            if fm.horizontalAdvance(line_str[:mid]) < qt_x:
+                lo = mid + 1
             else:
-                break
+                hi = mid
+        best = lo
+        if lo > 0:
+            d_hi = abs(qt_x - fm.horizontalAdvance(line_str[:lo]))
+            d_lo = abs(qt_x - fm.horizontalAdvance(line_str[:lo - 1]))
+            if d_lo <= d_hi:
+                best = lo - 1
         return off + best
 
     def _count_click(self, x: float, y: float) -> int:
@@ -488,7 +501,9 @@ class _QtCaret:
     def _select_word(self, idx: int) -> None:
         txt = self._doc.text
         start = end = idx
-        while start > 0 and (txt[start - 1].isalnum() or txt[start - 1] == '_'):
+        while start > 0 and (
+            txt[start - 1].isalnum() or txt[start - 1] == '_'
+        ):
             start -= 1
         while end < len(txt) and (txt[end].isalnum() or txt[end] == '_'):
             end += 1
@@ -566,37 +581,93 @@ class QtPainterCache:
         self._seq = 0
         self._text_bundles: dict[Any, dict[str, Any]] = {}
         self._used_text_keys: set[Any] = set()
+        self._text_stale: dict[Any, int] = {}
         self._scissors: dict[Any, _QtScissor] = {}
-        self._images: dict[str, Any] = {}
+        self._used_scissors: set[Any] = set()
+        self._scissor_stale: dict[Any, int] = {}
+        self._images: OrderedDict[str, Any] = OrderedDict()
+        self._wheel_pixmaps: OrderedDict[tuple[int, int, int], Any] = (
+            OrderedDict()
+        )
         self._image_exts: frozenset[str] | None = None
-        self._font_metrics: dict[tuple[str | None, float], Any] = {}
+        self._font_metrics: dict[tuple[Any, float], tuple[Any, Any]] = {}
+        self._text_widths: dict[tuple[Any, float, str], float] = {}
+
+    def _get_font_metrics(
+        self,
+        font_name: str | list[str] | tuple[str, ...] | None,
+        font_size: float,
+    ) -> tuple[Any, Any]:
+        f_key = (
+            tuple(font_name) if isinstance(font_name, list) else font_name
+        )
+        key = (f_key, font_size)
+        pair = self._font_metrics.get(key)
+        if pair is None:
+            font = _qfont(font_name, font_size)
+            pair = (font, QtGui.QFontMetricsF(font))
+            self._font_metrics[key] = pair
+        return pair
 
     def text_width(
         self,
         content: str,
-        font_name: str | None,
+        font_name: str | list[str] | tuple[str, ...] | None,
         font_size: float,
     ) -> float:
         """Return the rendered width of content in pixels."""
-        key = (font_name, font_size)
-        metrics = self._font_metrics.get(key)
-        if metrics is None:
-            metrics = QtGui.QFontMetricsF(_qfont(font_name, font_size))
-            self._font_metrics[key] = metrics
-        return metrics.horizontalAdvance(content)
+        if not content:
+            return 0.0
+        f_key = (
+            tuple(font_name) if isinstance(font_name, list) else font_name
+        )
+        w_key = (f_key, font_size, content)
+        cached = self._text_widths.get(w_key)
+        if cached is not None:
+            return cached
+        _, metrics = self._get_font_metrics(font_name, font_size)
+        width = float(metrics.horizontalAdvance(content))
+        if len(self._text_widths) >= 2048:
+            self._text_widths.clear()
+        self._text_widths[w_key] = width
+        return width
 
     def begin_frame(self) -> None:
         """Reset per-frame draw command list."""
         self._draw_list.clear()
         self._seq = 0
         self._used_text_keys.clear()
+        self._used_scissors.clear()
 
     def end_frame(self) -> None:
-        """Hide text bundles not used on this frame."""
+        """Hide unused text bundles and prune stale editors and scissors."""
+        stale_txt: list[Any] = []
         for key, bundle in self._text_bundles.items():
-            if key not in self._used_text_keys:
+            if key in self._used_text_keys:
+                self._text_stale[key] = 0
+            else:
                 bundle['layout'].visible = False
                 bundle['caret'].visible = False
+                cnt = self._text_stale.get(key, 0) + 1
+                self._text_stale[key] = cnt
+                if cnt >= 60:
+                    stale_txt.append(key)
+        for key in stale_txt:
+            self._text_bundles.pop(key, None)
+            self._text_stale.pop(key, None)
+
+        stale_sc: list[Any] = []
+        for s_key in self._scissors:
+            if s_key in self._used_scissors:
+                self._scissor_stale[s_key] = 0
+            else:
+                cnt = self._scissor_stale.get(s_key, 0) + 1
+                self._scissor_stale[s_key] = cnt
+                if cnt >= 60:
+                    stale_sc.append(s_key)
+        for s_key in stale_sc:
+            self._scissors.pop(s_key, None)
+            self._scissor_stale.pop(s_key, None)
 
     def prune_hidden(self) -> None:
         """Remove inactive cached text editors."""
@@ -606,13 +677,22 @@ class QtPainterCache:
         ]
         for key in stale:
             self._text_bundles.pop(key, None)
+            self._text_stale.pop(key, None)
 
     def delete_all(self) -> None:
         """Clear all cached commands, scissors, editors, and images."""
         self._draw_list.clear()
         self._text_bundles.clear()
+        self._text_stale.clear()
         self._scissors.clear()
+        self._scissor_stale.clear()
         self._images.clear()
+        self._wheel_pixmaps.clear()
+        self._text_widths.clear()
+
+    def peek_scissor(self, key: Any) -> _QtScissor | None:
+        """Return an existing clip node without mutating it"""
+        return self._scissors.get(key)
 
     def _push(
         self,
@@ -638,6 +718,7 @@ class QtPainterCache:
         parent: Any = None,
     ) -> _QtScissor:
         """Create or update a cached nested QPainter clip node."""
+        self._used_scissors.add(key)
         par = parent if isinstance(parent, _QtScissor) else None
         node = self._scissors.get(key)
         if node is None:
@@ -821,9 +902,11 @@ class QtPainterCache:
             try:
                 mtime = path.stat().st_mtime
             except OSError:
+                self._images.pop(path_str, None)
                 return None
             cached = self._images.get(path_str)
             if cached is not None and cached[0] == mtime:
+                self._images.move_to_end(path_str)
                 return cached[1]
             pix = QtGui.QPixmap()
             if path.suffix.lower() == '.svg':
@@ -832,6 +915,9 @@ class QtPainterCache:
                 pix = QtGui.QPixmap(path_str)
             result = None if pix.isNull() else pix
             self._images[path_str] = (mtime, result)
+            self._images.move_to_end(path_str)
+            while len(self._images) > 256:
+                self._images.popitem(last=False)
             return result
         if isinstance(source, QtGui.QIcon):
             pix = source.pixmap(64, 64)
@@ -989,20 +1075,18 @@ class QtPainterCache:
         y = self.win_height - gy - h
         bw = p['border']
         inset = bw * 0.5 if bw > 0.0 else 0.0
-        path = _rounded_rect_path(
-            x + inset,
-            y + inset,
-            max(0.5, w - 2.0 * inset),
-            max(0.5, h - 2.0 * inset),
-            p['radii'],
-        )
+        rx, ry = x + inset, y + inset
+        rw, rh = max(0.5, w - 2.0 * inset), max(0.5, h - 2.0 * inset)
+        radii = p['radii']
         painter.setBrush(QtGui.QBrush(_qcolor(p['color'])))
         if bw > 0.0:
-            pen = QtGui.QPen(_qcolor(p['border_color']), bw)
-            painter.setPen(pen)
+            painter.setPen(QtGui.QPen(_qcolor(p['border_color']), bw))
         else:
             painter.setPen(_NO_PEN)
-        painter.drawPath(path)
+        if radii == (0.0, 0.0, 0.0, 0.0):
+            painter.drawRect(QtCore.QRectF(rx, ry, rw, rh))
+        else:
+            painter.drawPath(_rounded_rect_path(rx, ry, rw, rh, radii))
 
     def _paint_v_grad(self, painter: Any, p: dict[str, Any]) -> None:
         gx, gy, w, h = p['gl_rect']
@@ -1012,13 +1096,9 @@ class QtPainterCache:
         y = self.win_height - gy - h
         bw = p['border']
         inset = bw * 0.5 if bw > 0.0 else 0.0
-        path = _rounded_rect_path(
-            x + inset,
-            y + inset,
-            max(0.5, w - 2.0 * inset),
-            max(0.5, h - 2.0 * inset),
-            p['radii'],
-        )
+        rx, ry = x + inset, y + inset
+        rw, rh = max(0.5, w - 2.0 * inset), max(0.5, h - 2.0 * inset)
+        radii = p['radii']
         grad = QtGui.QLinearGradient(x, y, x, y + h)
         grad.setColorAt(0.0, _qcolor(p['top_color']))
         grad.setColorAt(1.0, _qcolor(p['bottom_color']))
@@ -1027,7 +1107,58 @@ class QtPainterCache:
             painter.setPen(QtGui.QPen(_qcolor(p['border_color']), bw))
         else:
             painter.setPen(_NO_PEN)
-        painter.drawPath(path)
+        if radii == (0.0, 0.0, 0.0, 0.0):
+            painter.drawRect(QtCore.QRectF(rx, ry, rw, rh))
+        else:
+            painter.drawPath(_rounded_rect_path(rx, ry, rw, rh, radii))
+
+    def _get_wheel_pixmap(self, rad: float, value: float) -> Any:
+        dpr = 2.0
+        diam = max(4, int(round(rad * 2.0)))
+        val_key = int(round(value * 255.0))
+        key = (diam, val_key, 2)
+        pix = self._wheel_pixmaps.get(key)
+        if pix is not None:
+            self._wheel_pixmaps.move_to_end(key)
+            return pix
+        px_sz = max(4, int(round(diam * dpr)))
+        pix = QtGui.QPixmap(px_sz, px_sz)
+        pix.setDevicePixelRatio(dpr)
+        pix.fill(QtGui.QColor(0, 0, 0, 0))
+        wp = QtGui.QPainter(pix)
+        wp.setRenderHint(_ANTIALIAS, True)
+        c = diam * 0.5
+        r_px = max(1.0, c)
+        circle = QtGui.QPainterPath()
+        circle.addEllipse(QtCore.QPointF(c, c), r_px, r_px)
+        wp.setClipPath(circle)
+        conical = QtGui.QConicalGradient(c, c, 0.0)
+        v = value
+        stops = (
+            (0.0, (v, 0.0, 0.0, 1.0)),
+            (1.0 / 6.0, (v, v, 0.0, 1.0)),
+            (2.0 / 6.0, (0.0, v, 0.0, 1.0)),
+            (3.0 / 6.0, (0.0, v, v, 1.0)),
+            (4.0 / 6.0, (0.0, 0.0, v, 1.0)),
+            (5.0 / 6.0, (v, 0.0, v, 1.0)),
+            (1.0, (v, 0.0, 0.0, 1.0)),
+        )
+        for pos, col in stops:
+            conical.setColorAt(pos, _qcolor(col))
+        wp.setPen(_NO_PEN)
+        wp.setBrush(QtGui.QBrush(conical))
+        wp.drawEllipse(QtCore.QPointF(c, c), r_px, r_px)
+        radial = QtGui.QRadialGradient(c, c, r_px)
+        radial.setColorAt(0.0, _qcolor((v, v, v, 1.0)))
+        radial.setColorAt(1.0, _qcolor((v, v, v, 0.0)))
+        wp.setBrush(QtGui.QBrush(radial))
+        wp.drawEllipse(QtCore.QPointF(c, c), r_px, r_px)
+        wp.end()
+        self._wheel_pixmaps[key] = pix
+        self._wheel_pixmaps.move_to_end(key)
+        while len(self._wheel_pixmaps) > 16:
+            self._wheel_pixmaps.popitem(last=False)
+        return pix
 
     def _paint_color_wheel(self, painter: Any, p: dict[str, Any]) -> None:
         gx, gy, w, h = p['gl_rect']
@@ -1042,35 +1173,16 @@ class QtPainterCache:
         v = p['value']
         alpha = p['alpha']
         inner_r = max(1.0, rad - bw * 0.5)
+        pix = self._get_wheel_pixmap(inner_r, v)
+        target = QtCore.QRectF(
+            cx - inner_r, cy - inner_r, inner_r * 2.0, inner_r * 2.0,
+        )
+        src = QtCore.QRectF(0.0, 0.0, pix.width(), pix.height())
 
         painter.save()
         if alpha < 0.999:
             painter.setOpacity(alpha)
-        circle = QtGui.QPainterPath()
-        circle.addEllipse(QtCore.QPointF(cx, cy), inner_r, inner_r)
-        painter.setClipPath(circle, _INTERSECT_CLIP)
-
-        conical = QtGui.QConicalGradient(cx, cy, 0.0)
-        stops = (
-            (0.0, (v, 0.0, 0.0, 1.0)),
-            (1.0 / 6.0, (v, v, 0.0, 1.0)),
-            (2.0 / 6.0, (0.0, v, 0.0, 1.0)),
-            (3.0 / 6.0, (0.0, v, v, 1.0)),
-            (4.0 / 6.0, (0.0, 0.0, v, 1.0)),
-            (5.0 / 6.0, (v, 0.0, v, 1.0)),
-            (1.0, (v, 0.0, 0.0, 1.0)),
-        )
-        for pos, col in stops:
-            conical.setColorAt(pos, _qcolor(col))
-        painter.setPen(_NO_PEN)
-        painter.setBrush(QtGui.QBrush(conical))
-        painter.drawEllipse(QtCore.QPointF(cx, cy), inner_r, inner_r)
-
-        radial = QtGui.QRadialGradient(cx, cy, inner_r)
-        radial.setColorAt(0.0, _qcolor((v, v, v, 1.0)))
-        radial.setColorAt(1.0, _qcolor((v, v, v, 0.0)))
-        painter.setBrush(QtGui.QBrush(radial))
-        painter.drawEllipse(QtCore.QPointF(cx, cy), inner_r, inner_r)
+        painter.drawPixmap(target, pix, src)
         painter.restore()
 
         if bw > 0.0:
@@ -1154,23 +1266,23 @@ class QtPainterCache:
         content = p['text']
         if not content:
             return
-        font = _qfont(p['font_name'], p['font_size'])
+        font, fm = self._get_font_metrics(p['font_name'], p['font_size'])
         painter.setFont(font)
         painter.setPen(_qcolor(p['color']))
-        fm = QtGui.QFontMetricsF(font)
-        tw = fm.horizontalAdvance(content)
         x = p['x']
         ax = p['anchor_x']
         if ax == 'center':
-            x -= tw * 0.5
+            x -= self.text_width(content, p['font_name'], p['font_size']) * 0.5
         elif ax == 'right':
-            x -= tw
+            x -= self.text_width(content, p['font_name'], p['font_size'])
         y_qt = self.win_height - p['y']
         ay = p['anchor_y']
         if ay == 'top':
             baseline = y_qt + fm.ascent()
         elif ay == 'bottom':
             baseline = y_qt - fm.descent()
+        elif ay == 'baseline':
+            baseline = y_qt
         else:
             baseline = y_qt + (fm.ascent() - fm.descent()) * 0.5
         painter.drawText(QtCore.QPointF(x, baseline), content)
@@ -1182,21 +1294,28 @@ class QtPainterCache:
         caret: _QtCaret = bundle['caret']
         theme = p['theme']
 
-        font = _qfont(theme['font_name'], theme['font_size'])
-        fm = QtGui.QFontMetricsF(font)
+        font, fm = self._get_font_metrics(
+            theme['font_name'], theme['font_size'],
+        )
         line_h = max(14.0, fm.lineSpacing())
         lines = _split_lines_with_offsets(doc.text)
         layout.content_height = max(line_h, len(lines) * line_h)
 
         # Keep caret horizontally visible in single-line fields
         if not layout.multiline:
-            cx_adv = fm.horizontalAdvance(doc.text[:caret.position])
-            if cx_adv - layout.view_x > layout.width - 4.0:
-                layout.view_x = max(0.0, cx_adv - layout.width + 8.0)
-            elif cx_adv - layout.view_x < 0.0:
-                layout.view_x = max(0.0, cx_adv - 8.0)
+            total_w = fm.horizontalAdvance(doc.text)
+            if total_w <= layout.width - 4.0:
+                layout.view_x = 0.0
+            else:
+                cx_adv = fm.horizontalAdvance(doc.text[:caret.position])
+                if cx_adv - layout.view_x > layout.width - 4.0:
+                    layout.view_x = max(0.0, cx_adv - layout.width + 8.0)
+                elif cx_adv - layout.view_x < 0.0:
+                    layout.view_x = max(0.0, cx_adv - 8.0)
         else:
             layout.view_x = 0.0
+            max_scroll = max(0.0, layout.content_height - layout.height)
+            layout.view_y = max(-max_scroll, min(0.0, layout.view_y))
 
         box = QtCore.QRectF(layout.x, layout.y, layout.width, layout.height)
         painter.save()
@@ -1340,6 +1459,7 @@ class PyggyWidget(QtWidgets.QWidget):
 
         def fire() -> None:
             self._timers.pop(fn, None)
+            timer.deleteLater()
             fn(delay)
 
         timer.timeout.connect(fire)
@@ -1486,7 +1606,8 @@ class PyggyWidget(QtWidgets.QWidget):
             mods |= common.MOD_SHIFT
         if qt_k in _QT_KEY_TO_MOTION and self.ui.focused_editor is not None:
             motion = _QT_KEY_TO_MOTION[qt_k]
-            if mods & common.MOD_SHIFT:
+            is_del = motion in (common.MOTION_BACKSPACE, common.MOTION_DELETE)
+            if (mods & common.MOD_SHIFT) and not is_del:
                 self.ui.on_text_motion_select(motion)
             else:
                 self.ui.on_text_motion(motion)
@@ -1500,9 +1621,12 @@ class PyggyWidget(QtWidgets.QWidget):
                 super().keyPressEvent(event)
                 return
         txt = event.text()
+        ctrl_only = bool(mods & common.MOD_ACCEL) and not (
+            mods & common.MOD_ALT
+        )
         if (
             txt
-            and not (mods & common.MOD_CTRL)
+            and not ctrl_only
             and (ord(txt[0]) >= 32 or txt in ('\r', '\n'))
         ):
             self.ui.on_text(txt)
@@ -1513,6 +1637,15 @@ class PyggyWidget(QtWidgets.QWidget):
             self.ui.on_key_release(
                 _QT_KEY_TO_SYMBOL[qt_k], _qt_mods(event.modifiers()),
             )
+
+    def leaveEvent(self, event: Any) -> None:  # noqa: N802
+        self.ui.on_mouse_leave()
+        super().leaveEvent(event)
+
+    def focusOutEvent(self, event: Any) -> None:  # noqa: N802
+        if self.ui.focused_id is not None:
+            self.ui.clear_focus(commit=True)
+        super().focusOutEvent(event)
 
     def _drops_enabled(self) -> bool:
         return bool(

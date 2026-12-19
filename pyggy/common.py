@@ -126,9 +126,13 @@ def parse_shortcut(combo: str) -> tuple[int, int]:
 
     mods = 0
     sym = 0
-    parts = [p.strip() for p in key_str.split('+') if p.strip()]
-    if not parts and '+' in key_str:
+    if key_str == '+':
         parts = ['plus']
+    elif key_str.endswith('++'):
+        head = [p.strip() for p in key_str[:-2].split('+') if p.strip()]
+        parts = [*head, 'plus']
+    else:
+        parts = [p.strip() for p in key_str.split('+') if p.strip()]
     for part in parts:
         mod_bit = _MOD_NAMES.get(part)
         if mod_bit is not None:

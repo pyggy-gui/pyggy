@@ -23,31 +23,45 @@ class Canvas:
         max_zoom: float = 5.0,
         border: bool = True,
         bg_color: Color | None = None,
+        enabled: bool = True,
+        suppressed: bool = False,
     ) -> None:
         self.ui = ui
         self.id = canvas_id
         self.rect: Rect = rect
         self.pan_zoom = pan_zoom
-        self.min_zoom = min_zoom
-        self.max_zoom = max_zoom
+        self.min_zoom = max(0.01, float(min_zoom))
+        self.max_zoom = max(self.min_zoom, float(max_zoom))
         self.border = border
         self.bg_color = bg_color
+        self._enabled = enabled
+        self._suppressed = suppressed
         self._state = ui.get_canvas_state(canvas_id)
         self._draw_ops: list[Callable[[Any], None]] = []
 
         # Public Pyglet 2.x Batch and clipped ScissorGroup
         self.batch = ui.batch
         self.group: Any = None
-        if rect[2] > 0.0 and rect[3] > 0.0:
+        if not suppressed and rect[2] > 0.0 and rect[3] > 0.0:
             inner = self._inner_rect()
             scissor_px = graphics.to_gl_scissor(
                 inner, ui.win_height, ui.pixel_ratio,
             )
+            peek = getattr(ui.cache, 'peek_scissor', None)
+            prev_sc = peek((canvas_id, 'clip')) if peek is not None else None
+            sc_order = (
+                prev_sc.order
+                if prev_sc is not None
+                else ui.layer(graphics.LAYER_WIDGET)
+            )
+            sc_parent = (
+                prev_sc.parent if prev_sc is not None else ui.current_clip
+            )
             self.group = ui.cache.get_scissor(
                 (canvas_id, 'clip'),
                 scissor_px,
-                order=ui.layer(graphics.LAYER_WIDGET),
-                parent=ui.current_clip,
+                order=sc_order,
+                parent=sc_parent,
             )
 
         # Filtered pointer state (computed once for this frame)
@@ -62,7 +76,8 @@ class Canvas:
         self.left_dragging = False
         self.right_pressed = False
         self.scroll_y = 0.0
-        self._update_events()
+        if enabled and not suppressed:
+            self._update_events()
 
     def __enter__(self) -> 'Canvas':
         return self
@@ -529,10 +544,11 @@ class Canvas:
             c_major = major_color or theme['canvas_grid_major']
             c_axis = axis_color or theme['canvas_axis']
 
-            eff_step = step
-            z = self._state['zoom']
+            eff_step = max(1e-3, float(step))
+            eff_major = max(2, int(major_every))
+            z = max(1e-3, float(self._state['zoom']))
             while eff_step * z < 14.0:
-                eff_step *= major_every
+                eff_step *= eff_major
 
             wx0, wy0 = self.local_to_world(0.0, 0.0)
             wx1, wy1 = self.local_to_world(self.width, self.height)
@@ -549,7 +565,7 @@ class Canvas:
                 gx, _ = self.world_to_gl(wx, 0.0)
                 if ix == 0:
                     col = c_axis
-                elif ix % major_every == 0:
+                elif ix % eff_major == 0:
                     col = c_major
                 else:
                     col = c_minor
@@ -570,7 +586,7 @@ class Canvas:
                 _, gy = self.world_to_gl(0.0, wy)
                 if iy == 0:
                     col = c_axis
-                elif iy % major_every == 0:
+                elif iy % eff_major == 0:
                     col = c_major
                 else:
                     col = c_minor

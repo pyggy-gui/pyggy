@@ -86,11 +86,13 @@ def normalize_color(value: Any) -> tuple[float, float, float, float]:
 
 
 def _normalize_theme_values(theme: dict[str, Any]) -> None:
-    """Ensure color entries loaded from JSON lists are stored as RGBA."""
+    """Ensure color entries are stored as 4-float RGBA tuples"""
     for key, default_val in DEFAULT_THEME.items():
         if key not in theme:
             theme[key] = default_val
-        elif isinstance(default_val, tuple) and isinstance(theme[key], list):
+        elif isinstance(default_val, tuple) and isinstance(
+            theme[key], (list, tuple),
+        ):
             theme[key] = normalize_color(theme[key])
 
 

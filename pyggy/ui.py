@@ -1,5 +1,6 @@
 """UI context, event routing, clipboard helper, and event-driven App window."""
 
+import os
 import shutil
 import subprocess
 import time
@@ -28,6 +29,10 @@ def _detect_clipboard_cmd(
     if mode not in _CLIPBOARD_CACHE:
         found: list[str] | None = None
         for cmd in candidates:
+            if cmd[0].startswith('wl-') and not os.environ.get(
+                'WAYLAND_DISPLAY',
+            ):
+                continue
             if shutil.which(cmd[0]) is not None:
                 found = cmd
                 break
@@ -190,6 +195,9 @@ class UiContext:
         self.needs_redraw = True
         self.force_sync = False
         self.modified_ids: set[Any] = set()
+        self._post_draw_modified: set[Any] = set()
+        self._in_post_draw = False
+        self._editor_seen = False
         self._caret_timer_active = False
 
         # Pointer and modifier state (Top-Left coordinates)
@@ -341,9 +349,13 @@ class UiContext:
         self.active_id = None
         self.drag_state = None
         self.scroll_drag = None
+        self.split_drag = None
+        self.table_edit_pending = None
+        self.menu_result = None
         self.canvas_pan_id = None
         self.canvas_left_id = None
         self.selection_states.clear()
+        self.color_states.clear()
         self.force_sync = True
         if hasattr(self.cache, 'prune_hidden'):
             self.cache.prune_hidden()
@@ -441,8 +453,10 @@ class UiContext:
         self.request_redraw()
 
     def mark_modified(self, widget_id: Any) -> None:
-        """Record that widget_id mutated data on this frame."""
+        """Record that widget_id mutated data on this frame"""
         self.modified_ids.add(widget_id)
+        if self._in_post_draw:
+            self._post_draw_modified.add(widget_id)
         self.request_redraw()
 
     def was_modified(self, widget_id: Any) -> bool:
@@ -474,10 +488,10 @@ class UiContext:
             return False
         if self.open_menu is not None:
             kind = self.open_menu['kind']
-            is_dd_btn = (
-                kind == 'dropdown'
-                and rect == self.open_menu.get('rect')
+            anchor = self.open_menu.get('anchor_rect') or self.open_menu.get(
+                'rect',
             )
+            is_dd_btn = kind == 'dropdown' and rect == anchor
             is_bar_item = (
                 kind == 'menu_bar'
                 and isinstance(widget_id, tuple)
@@ -516,6 +530,8 @@ class UiContext:
     ) -> None:
         """Open a floating context menu at pos (or pointer position)."""
         px, py = (self.mouse_x, self.mouse_y) if pos is None else pos
+        if self.focused_id is not None:
+            self.clear_focus(commit=True)
         self._cancel_tooltip()
         self.open_menu = {
             'id': menu_id,
@@ -731,6 +747,7 @@ class UiContext:
         multiline: bool,
     ) -> None:
         """Refresh the metadata of the currently focused text editor."""
+        self._editor_seen = True
         self.focused_editor = {
             'id': widget_id,
             'bundle': bundle,
@@ -796,6 +813,9 @@ class UiContext:
         self.overlay_rect = None
         self.popup_nodes.clear()
         self._frame_tooltip = None
+        self._editor_seen = False
+        self._in_post_draw = False
+        self._post_draw_modified = set()
         self._next_rects = {}
         self._next_rect_clips = {}
         self._next_focusables = []
@@ -811,11 +831,21 @@ class UiContext:
         draw_fn(self.layout)
         self.layout.solve()
 
-        # Solve any open floating popup on the overlay layer
-        if self.popup_nodes:
-            self._solve_popups()
+        # Solve any open floating popup and menu overlays on top
+        self._in_post_draw = True
+        try:
+            if self.popup_nodes:
+                self._solve_popups()
+            if self.open_popup is not None:
+                open_pid = self.open_popup['id']
+                if not any(p['id'] == open_pid for p in self.popup_nodes):
+                    self.open_popup = None
 
-        widgets.draw_menu_overlay(self)
+            widgets.draw_menu_overlay(self)
+        finally:
+            self._in_post_draw = False
+        if self.focused_editor is not None and not self._editor_seen:
+            self.clear_focus(commit=False)
         self._update_tooltip()
         self.cache.end_frame()
         self.rects = self._next_rects
@@ -853,7 +883,8 @@ class UiContext:
         self.dropped_files = []
         self._drop_pos = None
         self.force_sync = False
-        self.modified_ids.clear()
+        self.modified_ids = self._post_draw_modified
+        self._post_draw_modified = set()
 
     def _solve_popups(self) -> None:
         """Lay out and render open popup panels on top of the main UI."""
@@ -929,12 +960,21 @@ class UiContext:
         self.mouse_dy -= dy
         self.request_redraw()
 
+    def on_mouse_leave(self) -> None:
+        """Reset pointer hover state when cursor leaves the viewport"""
+        self.mouse_x = -1.0
+        self.mouse_y = -1.0
+        self._cancel_tooltip()
+        self.request_redraw()
+
     def on_mouse_press(
         self, x: float, y: float, button: int, modifiers: int,
     ) -> None:
         """Handle left/middle/right mouse press and outside-click unfocus."""
         self.mouse_x = x
         self.mouse_y = self.win_height - y
+        self.mouse_dx = 0.0
+        self.mouse_dy = 0.0
         self.shift_down = bool(modifiers & common.MOD_SHIFT)
         self.alt_down = bool(modifiers & common.MOD_ALT)
         self.ctrl_down = bool(modifiers & common.MOD_ACCEL)
@@ -953,7 +993,14 @@ class UiContext:
             return
 
         if self.focused_editor is not None:
-            if self.point_in_rect(self.focused_editor['rect']):
+            ed_id = self.focused_editor['id']
+            ed_clip = self.rect_clips.get(ed_id)
+            in_clip = ed_clip is None or self.point_in_rect(ed_clip)
+            if (
+                self.open_menu is None
+                and in_clip
+                and self.point_in_rect(self.focused_editor['rect'])
+            ):
                 caret = self.focused_editor['bundle']['caret']
                 caret.on_mouse_press(x, y, button, modifiers)
                 self.request_redraw()
@@ -992,15 +1039,15 @@ class UiContext:
         """Route drag to focused Caret, canvas pan, or draggable widgets."""
         self.mouse_x = x
         self.mouse_y = self.win_height - y
-        self.mouse_dx += dx
-        self.mouse_dy -= dy
         self.shift_down = bool(modifiers & common.MOD_SHIFT)
         self.alt_down = bool(modifiers & common.MOD_ALT)
         self.ctrl_down = bool(modifiers & common.MOD_ACCEL)
+        if not (buttons & (common.MOUSE_LEFT | common.MOUSE_MIDDLE)):
+            return
+        self.mouse_dx += dx
+        self.mouse_dy -= dy
         if buttons & common.MOUSE_MIDDLE:
             self.request_redraw()
-            return
-        if not (buttons & common.MOUSE_LEFT):
             return
         lx, ly = self._last_click_pos
         if abs(self.mouse_x - lx) > 6.0 or abs(self.mouse_y - ly) > 6.0:
@@ -1048,15 +1095,18 @@ class UiContext:
         if (
             editor is not None
             and editor['multiline']
+            and self.open_menu is None
             and self.point_in_rect(editor['rect'])
         ):
-            txt_layout = editor['bundle']['layout']
-            if txt_layout.content_height > txt_layout.height:
-                editor['bundle']['caret'].on_mouse_scroll(
-                    x, y, scroll_x, scroll_y,
-                )
-                self.request_redraw()
-                return
+            ed_clip = self.rect_clips.get(editor['id'])
+            if ed_clip is None or self.point_in_rect(ed_clip):
+                txt_layout = editor['bundle']['layout']
+                if txt_layout.content_height > txt_layout.height:
+                    editor['bundle']['caret'].on_mouse_scroll(
+                        x, y, scroll_x, scroll_y,
+                    )
+                    self.request_redraw()
+                    return
 
         self.scroll_dx += scroll_x
         self.scroll_dy += scroll_y
@@ -1093,6 +1143,7 @@ class UiContext:
         if (
             symbol in (common.KEY_TAB, common.KEY_ISO_LEFT_TAB)
             and self.open_menu is None
+            and not (modifiers & (common.MOD_ACCEL | common.MOD_ALT))
         ):
             backward = (
                 symbol == common.KEY_ISO_LEFT_TAB
@@ -1144,7 +1195,7 @@ class UiContext:
             return False
 
         editor = self.focused_editor
-        if editor is not None:
+        if editor is not None and self.open_menu is None:
             if (
                 symbol in (common.KEY_RETURN, common.KEY_ENTER)
                 and not editor['multiline']
@@ -1159,7 +1210,7 @@ class UiContext:
                     self.focused_id = prev_id[0]
                 return True
 
-            if ctrl:
+            if ctrl and not (modifiers & (common.MOD_SHIFT | common.MOD_ALT)):
                 bundle = editor['bundle']
                 caret = bundle['caret']
                 if symbol == common.KEY_A:
@@ -1230,7 +1281,7 @@ class UiContext:
             self.request_redraw()
             return True
         editor = self.focused_editor
-        if editor is None:
+        if editor is None or self.open_menu is not None:
             return False
         if not editor['multiline']:
             text_value = (
@@ -1248,21 +1299,24 @@ class UiContext:
         return True
 
     def on_text_motion(self, motion: int) -> bool:
-        """Route cursor navigation exclusively to the focused Caret."""
+        """Route cursor navigation exclusively to the focused Caret"""
         editor = self.focused_editor
-        if editor is None:
+        if editor is None or self.open_menu is not None:
             return False
         if motion in (common.MOTION_COPY, common.MOTION_PASTE):
             return True
+        doc = editor['bundle']['doc']
+        before = doc.text
         editor['bundle']['caret'].on_text_motion(motion)
-        self._sync_editor_change()
+        if doc.text != before:
+            self._sync_editor_change()
         self.request_redraw()
         return True
 
     def on_text_motion_select(self, motion: int) -> bool:
-        """Route selection motions exclusively to the focused Caret."""
+        """Route selection motions exclusively to the focused Caret"""
         editor = self.focused_editor
-        if editor is None:
+        if editor is None or self.open_menu is not None:
             return False
         editor['bundle']['caret'].on_text_motion_select(motion)
         self.request_redraw()
@@ -1429,6 +1483,15 @@ class App:
         @win.event
         def on_mouse_motion(x: float, y: float, dx: float, dy: float) -> None:
             self.ui.on_mouse_motion(x, y, dx, dy)
+
+        @win.event
+        def on_mouse_leave(_x: float, _y: float) -> None:
+            self.ui.on_mouse_leave()
+
+        @win.event
+        def on_deactivate() -> None:
+            if self.ui.focused_id is not None:
+                self.ui.clear_focus(commit=True)
 
         @win.event
         def on_mouse_press(

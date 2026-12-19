@@ -1,5 +1,6 @@
 """Pyglet 2.x primitive cache, SDF rounded boxes, chevrons, and clipping."""
 
+from collections import OrderedDict
 from pathlib import Path
 from typing import Any
 
@@ -283,12 +284,21 @@ class ScissorGroup(graphics.Group):
         super().__init__(order=order, parent=parent)
         self.scissor_rect: tuple[int, int, int, int] = (x, y, width, height)
 
+    def _ancestor_scissor(self) -> 'ScissorGroup | None':
+        cur = self.parent
+        while cur is not None:
+            if isinstance(cur, ScissorGroup):
+                return cur
+            cur = cur.parent
+        return None
+
     def set_rect(self, x: int, y: int, width: int, height: int) -> None:
         """Update scissor box in OpenGL bottom-left framebuffer pixels."""
         x0, y0 = x, y
         x1, y1 = x + max(0, width), y + max(0, height)
-        if isinstance(self.parent, ScissorGroup):
-            px, py, pw, ph = self.parent.scissor_rect
+        anc = self._ancestor_scissor()
+        if anc is not None:
+            px, py, pw, ph = anc.scissor_rect
             x0 = max(x0, px)
             y0 = max(y0, py)
             x1 = min(x1, px + pw)
@@ -300,8 +310,9 @@ class ScissorGroup(graphics.Group):
         gl.glScissor(*self.scissor_rect)
 
     def unset_state(self) -> None:
-        if isinstance(self.parent, ScissorGroup):
-            gl.glScissor(*self.parent.scissor_rect)
+        anc = self._ancestor_scissor()
+        if anc is not None:
+            gl.glScissor(*anc.scissor_rect)
         else:
             gl.glDisable(gl.GL_SCISSOR_TEST)
 
@@ -486,7 +497,9 @@ class PrimitiveCache:
         self.groups: dict[tuple[int, graphics.Group | None], graphics.Group]
         self.groups = {}
         self._scissor_groups: dict[Any, ScissorGroup] = {}
-        self._textures: dict[str, tuple[float, Any]] = {}
+        self._used_scissors: set[Any] = set()
+        self._scissor_stale: dict[Any, int] = {}
+        self._textures: OrderedDict[str, tuple[float, Any]] = OrderedDict()
         self._image_exts: frozenset[str] | None = None
         self._shader_groups: dict[
             tuple[str, int, graphics.Group | None], _ShaderGroup
@@ -496,6 +509,7 @@ class PrimitiveCache:
         self._poly_program: shader.ShaderProgram | None = None
         self._wheel_program: shader.ShaderProgram | None = None
         self._fonts: dict[tuple[Any, float], Any] = {}
+        self._text_widths: dict[tuple[Any, float, str], float] = {}
 
     def text_width(
         self,
@@ -504,16 +518,26 @@ class PrimitiveCache:
         font_size: float,
     ) -> float:
         """Return the rendered width of content in pixels."""
-        key = (
-            tuple(font_name) if isinstance(font_name, list) else font_name,
-            font_size,
+        if not content:
+            return 0.0
+        f_key = (
+            tuple(font_name) if isinstance(font_name, list) else font_name
         )
+        w_key = (f_key, font_size, content)
+        cached = self._text_widths.get(w_key)
+        if cached is not None:
+            return cached
+        key = (f_key, font_size)
         font = self._fonts.get(key)
         if font is None:
             font = pyglet.font.load(font_name, font_size)
             self._fonts[key] = font
         glyphs, _ = font.get_glyphs(content)
-        return float(sum(glyph.advance for glyph in glyphs))
+        width = float(sum(glyph.advance for glyph in glyphs))
+        if len(self._text_widths) >= 2048:
+            self._text_widths.clear()
+        self._text_widths[w_key] = width
+        return width
 
     def _get_box_program(self) -> shader.ShaderProgram:
         if self._box_program is None:
@@ -560,6 +584,18 @@ class PrimitiveCache:
             self.groups[key] = group
         return group
 
+    def _drop_parent_groups(self, old_parent: graphics.Group) -> None:
+        stale_g = [k for k in self.groups if k[1] is old_parent]
+        for k in stale_g:
+            self.groups.pop(k, None)
+        stale_s = [k for k in self._shader_groups if k[2] is old_parent]
+        for k in stale_s:
+            self._shader_groups.pop(k, None)
+
+    def peek_scissor(self, key: Any) -> ScissorGroup | None:
+        """Return an existing ScissorGroup without mutating it"""
+        return self._scissor_groups.get(key)
+
     def get_scissor(
         self,
         key: Any,
@@ -568,8 +604,11 @@ class PrimitiveCache:
         parent: graphics.Group | None = None,
     ) -> ScissorGroup:
         """Return a persistent ScissorGroup updated in place."""
+        self._used_scissors.add(key)
         group = self._scissor_groups.get(key)
         if group is None or group.parent is not parent or group.order != order:
+            if group is not None:
+                self._drop_parent_groups(group)
             group = ScissorGroup(order=order, parent=parent)
             self._scissor_groups[key] = group
         group.set_rect(*scissor_rect)
@@ -599,6 +638,7 @@ class PrimitiveCache:
     def begin_frame(self) -> None:
         """Reset per-frame usage tracking."""
         self.used_keys.clear()
+        self._used_scissors.clear()
 
     def end_frame(self) -> None:
         """Hide unused primitives and prune entries stale past threshold."""
@@ -630,6 +670,21 @@ class PrimitiveCache:
         for key in to_delete:
             _delete_entry(self.entries.pop(key))
 
+        stale_sc: list[Any] = []
+        for s_key in self._scissor_groups:
+            if s_key in self._used_scissors:
+                self._scissor_stale[s_key] = 0
+            else:
+                cnt = self._scissor_stale.get(s_key, 0) + 1
+                self._scissor_stale[s_key] = cnt
+                if cnt >= _STALE_FRAME_LIMIT:
+                    stale_sc.append(s_key)
+        for s_key in stale_sc:
+            old_sc = self._scissor_groups.pop(s_key, None)
+            self._scissor_stale.pop(s_key, None)
+            if old_sc is not None:
+                self._drop_parent_groups(old_sc)
+
     def prune_hidden(self) -> None:
         """Immediately free all currently hidden cache entries."""
         to_delete = [
@@ -639,11 +694,30 @@ class PrimitiveCache:
             _delete_entry(self.entries.pop(key))
 
     def delete_all(self) -> None:
-        """Delete every Pyglet primitive owned by this cache."""
+        """Delete every Pyglet primitive and shader owned by this cache."""
         for entry in self.entries.values():
             _delete_entry(entry)
         self.entries.clear()
         self.used_keys.clear()
+        self._used_scissors.clear()
+        self._scissor_stale.clear()
+        self._scissor_groups.clear()
+        self.groups.clear()
+        self._shader_groups.clear()
+        self._textures.clear()
+        self._fonts.clear()
+        self._text_widths.clear()
+        for attr in (
+            '_box_program', '_chevron_program',
+            '_poly_program', '_wheel_program',
+        ):
+            prog = getattr(self, attr)
+            if prog is not None:
+                try:
+                    prog.delete()
+                except Exception:
+                    pass
+                setattr(self, attr, None)
 
     def rect(
         self,
@@ -709,7 +783,7 @@ class PrimitiveCache:
         _, _, w, h = gl_rect
 
         if entry is not None and entry['group'] is not group:
-            entry['obj'].delete()
+            _delete_entry(entry)
             entry = None
 
         if entry is None:
@@ -792,7 +866,7 @@ class PrimitiveCache:
         _, _, w, h = gl_rect
 
         if entry is not None and entry['group'] is not group:
-            entry['obj'].delete()
+            _delete_entry(entry)
             entry = None
 
         if entry is None:
@@ -872,7 +946,7 @@ class PrimitiveCache:
         entry = self.entries.get(key)
 
         if entry is not None and entry['group'] is not group:
-            entry['obj'].delete()
+            _delete_entry(entry)
             entry = None
 
         if entry is None:
@@ -948,7 +1022,7 @@ class PrimitiveCache:
         entry = self.entries.get(key)
 
         if entry is not None and entry['group'] is not group:
-            entry['obj'].delete()
+            _delete_entry(entry)
             entry = None
 
         if entry is None:
@@ -1077,7 +1151,7 @@ class PrimitiveCache:
         if entry is not None and (
             entry['group'] is not group or entry['count'] != vert_count
         ):
-            entry['obj'].delete()
+            _delete_entry(entry)
             entry = None
 
         if entry is None:
@@ -1147,9 +1221,11 @@ class PrimitiveCache:
             try:
                 mtime = path.stat().st_mtime
             except OSError:
+                self._textures.pop(key, None)
                 return None
             cached = self._textures.get(key)
             if cached is not None and cached[0] == mtime:
+                self._textures.move_to_end(key)
                 return cached[1]
             loaded: Any = None
             if path.suffix.lower() != '.svg':
@@ -1158,6 +1234,9 @@ class PrimitiveCache:
                 except Exception:
                     loaded = None
             self._textures[key] = (mtime, loaded)
+            self._textures.move_to_end(key)
+            while len(self._textures) > 256:
+                self._textures.popitem(last=False)
             return loaded
         return source
 
@@ -1404,13 +1483,18 @@ class PrimitiveCache:
             })
             txt_layout.selection_background_color = sel_bg
             txt_layout.selection_color = sel_txt
-            bundle['caret'].color = caret_col
+            caret_obj = bundle['caret']
+            was_vis = caret_obj.visible
+            caret_obj.color = caret_col
+            if not was_vis:
+                caret_obj.visible = False
             entry['style'] = style_key
         if entry['parent'] is not parent or entry['order'] != order:
             new_group = _VisibilityGroup(order=order, parent=parent)
             old_caret = bundle['caret']
             was_vis = old_caret.visible
             old_pos = old_caret.position
+            old_mark = old_caret.mark
             old_caret.delete()
             bundle['vis_group'] = new_group
             txt_layout.group = new_group
@@ -1420,8 +1504,11 @@ class PrimitiveCache:
                 color=caret_col,
                 window=None,
             )
+            doc_len = len(bundle['doc'].text)
             new_caret.visible = was_vis
-            new_caret.position = min(old_pos, len(bundle['doc'].text))
+            new_caret.position = min(old_pos, doc_len)
+            if old_mark is not None:
+                new_caret.mark = min(old_mark, doc_len)
             bundle['caret'] = new_caret
             entry['parent'] = parent
             entry['order'] = order

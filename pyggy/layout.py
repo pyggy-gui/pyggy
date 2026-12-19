@@ -145,6 +145,11 @@ def _sync_panes_open(
                 take = max(0.05, min(restore, weights[nbr] * 0.6))
                 weights[idx] = take
                 weights[nbr] = max(0.05, weights[nbr] - take)
+    total = sum(weights)
+    if total > 1e-6 and abs(total - 1.0) > 1e-6:
+        inv = 1.0 / total
+        for idx in range(len(weights)):
+            weights[idx] *= inv
 
 
 def _update_split_drag(
@@ -450,24 +455,31 @@ def _solve_children_column(
     stretches = [c for c in flow if c['kind'] == 'stretch']
 
     if not stretches:
+        last_fill = -1
+        for idx in range(total - 1, -1, -1):
+            if _has_fill_height(flow[idx]):
+                last_fill = idx
+                break
+        fill_reserve = 0.0
+        if 0 <= last_fill < total - 1:
+            tail = flow[last_fill + 1:]
+            fill_reserve = (
+                sum(_measure_height(c, w, ui) for c in tail)
+                + gap * len(tail)
+            )
         cy = y
         bottom = (y + avail_h) if avail_h is not None else None
         for idx, child in enumerate(flow):
             mask = _child_mask(corner_mask, align, False, idx, total)
-            after = flow[idx + 1:]
-            if after and _has_fill_height(child) and not any(
-                _has_fill_height(c) for c in after
-            ):
-                reserve = (
-                    sum(_measure_height(c, w, ui) for c in after)
-                    + gap * len(after)
-                )
+            if idx == last_fill and last_fill < total - 1:
                 base_avail = (
                     (bottom - cy)
                     if bottom is not None
                     else _fill_height(cy, ui)
                 )
-                child_avail: float | None = max(40.0, base_avail - reserve)
+                child_avail: float | None = max(
+                    40.0, base_avail - fill_reserve,
+                )
             else:
                 child_avail = (
                     max(40.0, bottom - cy) if bottom is not None else None
@@ -570,8 +582,8 @@ def _solve_frame(
         max(1.0, fw - 2.0),
         max(1.0, fh - 2.0),
     )
-    scroll_state = ui.get_scroll(node['id'])
-    scroll_y = scroll_state[1] if scrollable else 0.0
+    scroll_state = ui.get_scroll(node['id']) if scrollable else None
+    scroll_y = scroll_state[1] if scroll_state is not None else 0.0
 
     # Push nested ScissorGroup and Top-Left clip rect
     prev_clip = ui.current_clip
@@ -595,12 +607,13 @@ def _solve_frame(
         _ALL_CORNERS,
         0,
         ui,
+        avail_h=max(40.0, fh - 2.0 * pad),
     )
 
     ui.current_clip = prev_clip
     ui.current_clip_rect = prev_clip_rect
 
-    if scrollable:
+    if scrollable and scroll_state is not None:
         total_content_h = inner_h + 2.0 * pad
         views.handle_scrollbar_v(
             ui, node['id'], view_rect, total_content_h, scroll_state,
@@ -789,12 +802,15 @@ def _solve_column(
     raw_w = node.get('weights')
     resizable = node.get('resizable', False)
     if raw_w is None and not resizable:
+        exp_h = node.get('height')
+        eff_avail = exp_h if exp_h is not None else avail_h
         col_h = _solve_children_column(
             children, x, y, w, node['spacing'], node['align'],
-            corner_mask, box_depth, ui, avail_h=avail_h,
+            corner_mask, box_depth, ui, avail_h=eff_avail,
         )
-        ui.store_rect(node['id'], (x, y, w, col_h))
-        return col_h
+        out_h = exp_h if exp_h is not None else col_h
+        ui.store_rect(node['id'], (x, y, w, out_h))
+        return out_h
     flow = [c for c in children if not c.get('absolute')]
     absolute = [c for c in children if c.get('absolute')]
     total = len(flow)
@@ -911,6 +927,7 @@ def _solve_stretch_row(
         ns_idx += 1
         if ns_idx < ns_total:
             cx += gap
+    ui.store_rect(node['id'], (x, y, w, max_h))
     return max_h
 
 
@@ -950,6 +967,7 @@ def _solve_row(
             )
             cx += item_w + gap
             max_h = max(max_h, ch)
+        ui.store_rect(node['id'], (x, y, w, max_h))
         return max_h
 
     span = max(1.0, w - gap * max(0, total - 1))
@@ -1348,11 +1366,26 @@ class Layout:
         max_zoom: float = 5.0,
         border: bool = True,
         bg_color: graphics.Color | None = None,
+        enabled: bool = True,
     ) -> canvas_mod.Canvas:
         """Create a clipped 2D custom canvas (flat or ``with``)."""
         target = self._target()
+        if target._suppressed:
+            return canvas_mod.Canvas(
+                self.ui,
+                (),
+                (0.0, 0.0, 0.0, 0.0),
+                pan_zoom=pan_zoom,
+                min_zoom=min_zoom,
+                max_zoom=max_zoom,
+                border=border,
+                bg_color=bg_color,
+                enabled=False,
+                suppressed=True,
+            )
         cid = self._next_id(target, 'canvas')
         is_abs = x is not None or y is not None
+        is_en = self._is_enabled(target, enabled)
         pad = self.ui.theme['padding']
         if is_abs:
             cx = 0.0 if x is None else x
@@ -1372,25 +1405,30 @@ class Layout:
             fallback_h = 240.0 if height is None else height
             rect = self.ui.rects.get(cid, (0.0, 0.0, 200.0, fallback_h))
 
-        cv = canvas_mod.Canvas(
-            self.ui,
-            cid,
-            rect,
-            pan_zoom=pan_zoom,
-            min_zoom=min_zoom,
-            max_zoom=max_zoom,
-            border=border,
-            bg_color=bg_color,
+        cv = self._run_in_target_context(
+            target,
+            lambda: canvas_mod.Canvas(
+                self.ui,
+                cid,
+                rect,
+                pan_zoom=pan_zoom,
+                min_zoom=min_zoom,
+                max_zoom=max_zoom,
+                border=border,
+                bg_color=bg_color,
+                enabled=is_en,
+            ),
         )
-        if not target._suppressed:
-            target._node['children'].append({
-                'kind': 'canvas',
-                'id': cid,
-                'absolute': is_abs,
-                'height': height,
-                'canvas': cv,
-            })
-            target._last_widget_id = cid
+        target._node['children'].append({
+            'kind': 'canvas',
+            'id': cid,
+            'absolute': is_abs,
+            'height': height,
+            'enabled': is_en,
+            'canvas': cv,
+        })
+        target._last_widget_id = cid
+        target._last_widget_enabled = is_en
         return cv
 
     def menu_bar(
@@ -1487,7 +1525,8 @@ class Layout:
         target = self._target()
         if target._suppressed:
             return prop.get_prop(data, key)
-        wid = self._next_id(target, 'tabs', id(data), key)
+        owner_id = getattr(data, 'prop_id', id(data))
+        wid = self._next_id(target, 'tabs', owner_id, key)
         is_en = self._is_enabled(target, enabled)
         norm = widgets.normalize_items(items)
         h = (
@@ -1537,7 +1576,8 @@ class Layout:
         target = self._target()
         if target._suppressed:
             return False
-        wid = self._next_id(target, 'tree', id(data), active_key)
+        owner_id = getattr(data, 'prop_id', id(data))
+        wid = self._next_id(target, 'tree', owner_id, active_key)
         is_en = self._is_enabled(target, enabled)
         changed = self._interact(
             target,
@@ -1974,6 +2014,8 @@ class Layout:
         target = self._target()
         if target._suppressed or not self._is_enabled(target, enabled):
             return False
+        if self.ui.open_menu is not None:
+            return False
         if self.ui.open_popup is not None and not target._in_overlay:
             return False
         return self.ui.consume_shortcut(combo, when_typing=when_typing)
@@ -2028,7 +2070,11 @@ class Layout:
                 self.ui, wid, rect, text, align=align, color=col,
             )
 
-        hint_w = max(40.0, self.ui.text_width(text) + 16.0)
+        hint_w = (
+            max(40.0, self.ui.text_width(text) + 16.0)
+            if target._node.get('kind') == 'row'
+            else None
+        )
         self._add_leaf(target, wid, h, render, enabled=is_en, hint_w=hint_w)
 
     def button(
@@ -2063,7 +2109,9 @@ class Layout:
             ),
         )
         if width is not None:
-            hint_w = width
+            hint_w: float | None = width
+        elif target._node.get('kind') != 'row':
+            hint_w = None
         elif icon is not None and not text:
             hint_w = max(h + 4.0, 28.0)
         elif icon is not None:
@@ -2126,7 +2174,8 @@ class Layout:
         target = self._target()
         if target._suppressed:
             return False
-        wid = self._next_id(target, 'list', id(data), active_index_key)
+        owner_id = getattr(data, 'prop_id', id(data))
+        wid = self._next_id(target, 'list', owner_id, active_index_key)
         is_en = self._is_enabled(target, enabled)
         changed = self._interact(
             target,
@@ -2186,7 +2235,8 @@ class Layout:
         target = self._target()
         if target._suppressed:
             return False
-        wid = self._next_id(target, 'grid', id(data), active_index_key)
+        owner_id = getattr(data, 'prop_id', id(data))
+        wid = self._next_id(target, 'grid', owner_id, active_index_key)
         is_en = self._is_enabled(target, enabled)
         changed = self._interact(
             target,
@@ -2251,7 +2301,8 @@ class Layout:
         target = self._target()
         if target._suppressed:
             return False
-        wid = self._next_id(target, 'table', id(data), active_index_key)
+        owner_id = getattr(data, 'prop_id', id(data))
+        wid = self._next_id(target, 'table', owner_id, active_index_key)
         is_en = self._is_enabled(target, enabled)
         changed = self._interact(
             target,

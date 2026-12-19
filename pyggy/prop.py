@@ -4,6 +4,7 @@ This module has zero Pyglet dependency and never mutates application data
 with UI state.
 """
 
+import math
 from typing import Any
 
 
@@ -73,11 +74,12 @@ def parse_number(
     if not text:
         return None
     try:
-        parsed: int | float = int(round(float(text))) if is_int else (
-            float(text)
-        )
+        raw_float = float(text)
     except ValueError:
         return None
+    if not math.isfinite(raw_float):
+        return None
+    parsed: int | float = int(round(raw_float)) if is_int else raw_float
     clamped = clamp_value(parsed, min_val, max_val)
     return int(round(clamped)) if is_int else float(clamped)
 
