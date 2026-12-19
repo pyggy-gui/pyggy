@@ -2349,12 +2349,142 @@ class TestNavigationAndWidgets(unittest.TestCase):
         # Click chevron button -> opens dropdown and picks a preset
         click_at(ctx, draw_ui, bx + bw * 0.5, by + bh * 0.5)
         self.assertIsNotNone(ctx.open_menu)
+        # Clicking chevron again toggles dropdown closed
+        click_at(ctx, draw_ui, bx + bw * 0.5, by + bh * 0.5)
+        self.assertIsNone(ctx.open_menu)
+        # Re-open and pick via Enter
+        click_at(ctx, draw_ui, bx + bw * 0.5, by + bh * 0.5)
+        self.assertIsNotNone(ctx.open_menu)
         ctx.on_key_press(common.KEY_DOWN, 0)
         ctx.build(draw_ui)
         ctx.on_key_press(common.KEY_ENTER, 0)
         ctx.build(draw_ui)
         self.assertIsNone(ctx.open_menu)
         self.assertEqual(data['preset'], 'srgb')
+
+        # Editable combobox still renders and edits when items=[]
+        empty_data = {'val': 'init'}
+
+        def draw_empty(layout: Any) -> None:
+            layout.prop(
+                empty_data, 'val', label='val', widget='enum',
+                items=[], editable=True,
+            )
+
+        ctx.build(draw_empty)
+        eid = next(
+            k for k in ctx.rects if isinstance(k, tuple) and 'val' in k
+        )
+        ex, ey, ew, eh = ctx.rects[eid]
+        click_at(ctx, draw_empty, ex + ew * 0.65, ey + eh * 0.5)
+        ctx.on_key_press(common.KEY_A, common.MOD_ACCEL)
+        ctx.on_text('typed')
+        ctx.on_key_press(common.KEY_ENTER, 0)
+        ctx.build(draw_empty)
+        self.assertEqual(empty_data['val'], 'typed')
+
+    def test_prop_modified_flags_and_table_list_enum(self) -> None:
+        from pyggy import common
+
+        ctx, _ = make_headless_ui(460.0, 320.0)
+        data = {'mode': 'a', 'gain': 1.0, 'row': 0}
+        rows = [['shot_01', 'low', 0.5]]
+        cols = [
+            {'key': 0, 'label': 'name'},
+            {'key': 1, 'label': 'prio', 'items': ['low', 'high']},
+            {
+                'key': 2, 'label': 'val', 'widget': 'slider',
+                'min_val': 0.0, 'max_val': 1.0,
+            },
+        ]
+        events: list[str] = []
+
+        def draw_ui(layout: Any) -> None:
+            if layout.prop(
+                data, 'mode', label='mode', widget='enum', items=['a', 'b'],
+            ):
+                events.append('enum')
+            if layout.prop(data, 'gain', label='gain', min_val=0.0):
+                events.append('float')
+            if layout.table(
+                cols, rows, data, 'row', editable=True, height=120.0,
+            ):
+                events.append('table')
+
+        ctx.build(draw_ui)
+        events.clear()
+
+        # Dropdown selection sets modified flag on the next frame
+        mid = next(
+            k for k in ctx.rects if isinstance(k, tuple) and 'mode' in k
+        )
+        mx, my, mw, mh = ctx.rects[mid]
+        click_at(ctx, draw_ui, mx + mw * 0.75, my + mh * 0.5)
+        ctx.on_key_press(common.KEY_DOWN, 0)
+        ctx.build(draw_ui)
+        ctx.on_key_press(common.KEY_ENTER, 0)
+        ctx.build(draw_ui)
+        ctx.build(draw_ui)
+        self.assertEqual(data['mode'], 'b')
+        self.assertIn('enum', events)
+
+        # Typed number commit sets modified flag on the next frame
+        events.clear()
+        fid = next(
+            k for k in ctx.rects if isinstance(k, tuple) and 'gain' in k
+        )
+        fx, fy, fw, fh = ctx.rects[fid]
+        click_at(ctx, draw_ui, fx + fw * 0.5, fy + fh * 0.5)
+        ctx.on_text('3.5')
+        ctx.on_key_press(common.KEY_ENTER, 0)
+        ctx.build(draw_ui)
+        self.assertAlmostEqual(data['gain'], 3.5)
+        self.assertIn('float', events)
+
+        # List-backed table row enum dropdown works cleanly (no TypeError)
+        tid = next(
+            k for k in ctx.rects if isinstance(k, tuple) and 'table' in k
+        )
+        tx, ty, tw, _th = ctx.rects[tid]
+        row_y = ty + 2.0 + ctx.theme['panel_header_height'] + 12.0
+        col1_chev_x = tx + tw * 0.64
+        click_at(ctx, draw_ui, col1_chev_x, row_y)
+        self.assertIsNotNone(ctx.open_menu)
+        ctx.on_key_press(common.KEY_DOWN, 0)
+        ctx.build(draw_ui)
+        ctx.on_key_press(common.KEY_ENTER, 0)
+        ctx.build(draw_ui)
+        self.assertEqual(rows[0][1], 'high')
+
+        # Table slider inline edit clamps typed number to [min_val, max_val]
+        ctx.table_edit_pending = (tid, 0, 2)
+        ctx.build(draw_ui)
+        ctx.on_text('9.5')
+        ctx.on_key_press(common.KEY_ENTER, 0)
+        ctx.build(draw_ui)
+        self.assertAlmostEqual(rows[0][2], 1.0)
+
+    def test_dialogs_error_fallback_chain(self) -> None:
+        from unittest import mock
+        from pyggy import dialogs
+
+        with (
+            mock.patch.object(dialogs, '_custom_backend', None),
+            mock.patch.object(dialogs.sys, 'platform', 'linux'),
+            mock.patch.dict(dialogs.os.environ, {'XDG_CURRENT_DESKTOP': ''}),
+            mock.patch.object(
+                dialogs.shutil, 'which',
+                side_effect=lambda name: '/usr/bin/zenity'
+                if name == 'zenity' else None,
+            ),
+            mock.patch.object(dialogs, '_run_cli', return_value=(255, '')),
+            mock.patch.object(
+                dialogs, '_tkinter_dialog', return_value='/tmp/fallback.txt',
+            ) as m_tk,
+        ):
+            res = dialogs.file_dialog(mode='open')
+            self.assertEqual(res, '/tmp/fallback.txt')
+            m_tk.assert_called_once()
 
 
 if __name__ == '__main__':

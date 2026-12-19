@@ -58,7 +58,7 @@ def draw_icon(
     """Render a built-in glyph or aspect-preserving image icon inside rect"""
     if source is None:
         return False
-    if isinstance(source, str) and source in glyph_names:
+    if isinstance(source, str) and source in _GLYPH_STROKES:
         draw_glyph(
             ui, key, rect, source, color or ui.theme['text'],
             order, parent=parent,
@@ -680,11 +680,17 @@ def draw_menu_overlay(ui: Any) -> None:
                 color=theme['text'] if clr_hot else theme['text_muted'],
             )
             if clr_hot and ui.mouse_pressed:
+                query = ''
+                tokens = []
+                items = all_items
+                offsets, raw_content_h = _menu_item_offsets(items, row_h)
+                content_h = max(row_h, raw_content_h)
+                max_scroll = max(0.0, content_h - list_h)
+                scroll_y = 0.0
                 menu['query'] = ''
                 menu['scroll'] = 0.0
                 menu['kb_idx'] = None
                 ui.request_redraw()
-                return
         txt_x = sr[0] + s_ico + 10.0
         disp = f'{query}|' if query else 'filter...'
         disp_col = theme['text'] if query else theme['text_muted']
@@ -693,9 +699,16 @@ def draw_menu_overlay(ui: Any) -> None:
             disp_col, graphics.LAYER_OVERLAY_CONTENT, parent=None,
         )
 
-    current = (
-        prop.get_prop(menu['data'], menu['key']) if is_dropdown else object()
-    )
+    get_val = menu.get('get_val')
+    set_val = menu.get('set_val')
+    if is_dropdown:
+        current = (
+            get_val()
+            if get_val is not None
+            else prop.get_prop(menu['data'], menu['key'])
+        )
+    else:
+        current = object()
     selectable = [
         i for i, (v, lbl, _ic) in enumerate(items)
         if not _is_separator_item(v, lbl)
@@ -756,7 +769,12 @@ def draw_menu_overlay(ui: Any) -> None:
                 chosen_val = items[kb_idx][0]
                 if is_dropdown:
                     if current != chosen_val:
-                        prop.set_prop(menu['data'], menu['key'], chosen_val)
+                        if set_val is not None:
+                            set_val(chosen_val)
+                        else:
+                            prop.set_prop(
+                                menu['data'], menu['key'], chosen_val,
+                            )
                         ui.mark_modified(mid)
                 else:
                     ui.menu_result = (mid, chosen_val)
@@ -781,7 +799,7 @@ def draw_menu_overlay(ui: Any) -> None:
     menu['scroll'] = scroll_y
 
     has_sb = max_scroll > 0.5
-    sb_w = (theme['scrollbar_width'] + 3.0) if has_sb else 0.0
+    sb_w = (theme['scrollbar_width'] + 5.0) if has_sb else 0.0
     list_x = menu_x + 2.0
     list_y = menu_y + 2.0 + search_h
     list_w = max(1.0, menu_w - 4.0 - sb_w)
@@ -865,8 +883,9 @@ def draw_menu_overlay(ui: Any) -> None:
         )
         return
 
-    in_list = ui.point_in_rect(list_rect)
-    pool_size = max(16, int(list_h // max(1.0, row_h)) + 4)
+    in_list = not dragging_sb and ui.point_in_rect(list_rect)
+    min_step = max(1.0, min(row_h, _SEP_HEIGHT))
+    pool_size = max(16, int(list_h // min_step) + 4)
     for idx, (item_val, item_lbl, item_ico) in enumerate(items):
         y_off, i_h = offsets[idx]
         cy = list_y + y_off - scroll_y
@@ -927,7 +946,10 @@ def draw_menu_overlay(ui: Any) -> None:
         if hovered and ui.mouse_pressed:
             if is_dropdown:
                 if current != item_val:
-                    prop.set_prop(menu['data'], menu['key'], item_val)
+                    if set_val is not None:
+                        set_val(item_val)
+                    else:
+                        prop.set_prop(menu['data'], menu['key'], item_val)
                     ui.mark_modified(mid)
             else:
                 ui.menu_result = (mid, item_val)

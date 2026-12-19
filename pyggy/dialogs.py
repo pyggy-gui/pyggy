@@ -51,7 +51,11 @@ def _normalize_filters(
         if isinstance(pats, str):
             tokens = pats.replace(';', ' ').replace(',', ' ').split()
         else:
-            tokens = [str(p) for p in pats]
+            tokens = []
+            for p in pats:
+                tokens.extend(
+                    str(p).replace(';', ' ').replace(',', ' ').split(),
+                )
         norm = [n for n in (_norm_pattern(t) for t in tokens) if n]
         if norm:
             out.append((str(label), norm))
@@ -117,8 +121,10 @@ def _zenity_dialog(
         code, out = _run_cli(cmd)
     except OSError:
         return UNHANDLED
-    if code != 0:
+    if code == 1:
         return [] if multiple else None
+    if code != 0:
+        return UNHANDLED
     lines = [ln for ln in out.splitlines() if ln]
     if multiple:
         return lines
@@ -163,8 +169,10 @@ def _kdialog_dialog(
         code, out = _run_cli(cmd)
     except OSError:
         return UNHANDLED
-    if code != 0:
+    if code == 1:
         return [] if multiple else None
+    if code != 0:
+        return UNHANDLED
     lines = [ln for ln in out.splitlines() if ln]
     if multiple:
         return lines
@@ -172,7 +180,8 @@ def _kdialog_dialog(
 
 
 def _as_escape(text: str) -> str:
-    return text.replace('\\', '\\\\').replace('"', '\\"')
+    clean = text.replace('\r', ' ').replace('\n', ' ')
+    return clean.replace('\\', '\\\\').replace('"', '\\"')
 
 
 def _macos_dialog(
@@ -188,8 +197,10 @@ def _macos_dialog(
     prompt = _as_escape(title)
     loc = ''
     if directory:
-        d_esc = _as_escape(str(Path(directory).expanduser()))
-        loc = f' default location (POSIX file "{d_esc}")'
+        d_path = Path(directory).expanduser().resolve()
+        if d_path.is_dir():
+            d_esc = _as_escape(str(d_path))
+            loc = f' default location (POSIX file "{d_esc}")'
 
     if mode == 'dir':
         script = f'POSIX path of (choose folder with prompt "{prompt}"{loc})'
@@ -204,11 +215,17 @@ def _macos_dialog(
             f'{loc}{d_name})'
         )
     else:
+        has_any = any('*' in pats for _, pats in filters)
         exts: list[str] = []
-        for _, pats in filters:
-            for pat in pats:
-                if pat.startswith('*.') and len(pat) > 2:
-                    exts.append(pat[2:])
+        if not has_any:
+            for _, pats in filters:
+                for pat in pats:
+                    if (
+                        pat.startswith('*.')
+                        and len(pat) > 2
+                        and '*' not in pat[2:]
+                    ):
+                        exts.append(pat[2:])
         of_type = ''
         if exts:
             quoted = ', '.join(f'"{_as_escape(e)}"' for e in exts)
@@ -233,8 +250,10 @@ def _macos_dialog(
         code, out = _run_cli(['osascript', '-e', script])
     except OSError:
         return UNHANDLED
-    if code != 0:
+    if code == 1:
         return [] if multiple else None
+    if code != 0:
+        return UNHANDLED
     lines = [ln for ln in out.splitlines() if ln]
     if multiple:
         return lines
@@ -255,8 +274,15 @@ def _tkinter_dialog(
     except Exception:
         return UNHANDLED
 
-    root = tk.Tk()
+    try:
+        root = tk.Tk()
+    except Exception:
+        return UNHANDLED
     root.withdraw()
+    try:
+        root.attributes('-topmost', True)
+    except Exception:
+        pass
     try:
         kwargs: dict[str, Any] = {'title': title}
         if directory:
@@ -265,7 +291,10 @@ def _tkinter_dialog(
             res = filedialog.askdirectory(**kwargs)
             return str(res) if res else None
         if filters:
-            ftypes = [(lbl, ' '.join(pats)) for lbl, pats in filters]
+            ftypes = [
+                (lbl, ' '.join('*.*' if p == '*' else p for p in pats))
+                for lbl, pats in filters
+            ]
             if not any('*' in pats for _, pats in filters):
                 ftypes.append(('All files', '*.*'))
             kwargs['filetypes'] = ftypes

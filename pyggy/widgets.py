@@ -434,7 +434,8 @@ def _render_text_box(
         parent=ui.current_clip,
     )
 
-    current_text = str(prop.get_prop(data, key))
+    raw_text = prop.get_prop(data, key)
+    current_text = '' if raw_text is None else str(raw_text)
     doc = bundle['doc']
     caret = bundle['caret']
 
@@ -641,7 +642,7 @@ def interact_prop_number(
                 ui, widget_id, rect, data, key, value, is_int,
                 min_val, max_val, precision,
             )
-    return changed
+    return changed or ui.was_modified(widget_id)
 
 
 def render_prop_number(
@@ -922,7 +923,7 @@ def interact_prop_vec(
             min_val, max_val, step, precision,
         ):
             changed = True
-    return changed
+    return changed or ui.was_modified(widget_id)
 
 
 def render_prop_vec(
@@ -1296,7 +1297,7 @@ def interact_prop_color(
             0.0, 1.0, 0.01, 2,
         ):
             changed = True
-    return changed
+    return changed or ui.was_modified(widget_id)
 
 
 def render_prop_color(
@@ -1484,7 +1485,7 @@ def build_color_popup(
         wheel=wheel,
     ):
         if parent_wid is not None:
-            popup_layout.ui.modified_ids.add(parent_wid)
+            popup_layout.ui.mark_modified(parent_wid)
 
 
 def _enum_editable_rects(rect: Rect, border: float) -> tuple[Rect, Rect]:
@@ -1509,7 +1510,7 @@ def interact_prop_enum(
 ) -> bool:
     """Process radio or dropdown clicks and keyboard focus for an enum."""
     norm = normalize_items(items)
-    if not norm or rect is None:
+    if rect is None or (not norm and not editable):
         return ui.was_modified(widget_id)
     _, ctrl_rect = _split_ctrl_rect(rect, label, ui.theme)
 
@@ -1520,36 +1521,32 @@ def interact_prop_enum(
         and ui.open_menu is None
     ):
         current = prop.get_prop(data, key)
-        values = [val for val, _, _ in norm]
-        cur_idx = values.index(current) if current in values else 0
-        if ui.consume_key(graphics.KEY_LEFT) or ui.consume_key(
-            graphics.KEY_UP,
-        ):
-            nxt = values[(cur_idx - 1) % len(values)]
-            if nxt != current:
-                prop.set_prop(data, key, nxt)
-                ui.mark_modified(widget_id)
-                return True
-        elif ui.consume_key(graphics.KEY_RIGHT) or ui.consume_key(
-            graphics.KEY_DOWN,
-        ):
-            nxt = values[(cur_idx + 1) % len(values)]
-            if nxt != current:
-                prop.set_prop(data, key, nxt)
-                ui.mark_modified(widget_id)
-                return True
-        elif not expand and (
-            ui.consume_key(graphics.KEY_SPACE)
-            or ui.consume_key(graphics.KEY_ENTER)
-        ):
-            is_open_kb = (
-                ui.open_menu is not None
-                and ui.open_menu['kind'] == 'dropdown'
-                and ui.open_menu['id'] == widget_id
-            )
-            if is_open_kb:
-                ui.close_menu()
-            else:
+        values = [
+            val for val, lbl, _ in norm
+            if not overlays._is_separator_item(val, lbl)
+        ]
+        if values:
+            cur_idx = values.index(current) if current in values else 0
+            if ui.consume_key(graphics.KEY_LEFT) or ui.consume_key(
+                graphics.KEY_UP,
+            ):
+                nxt = values[(cur_idx - 1) % len(values)]
+                if nxt != current:
+                    prop.set_prop(data, key, nxt)
+                    ui.mark_modified(widget_id)
+                    return True
+            elif ui.consume_key(graphics.KEY_RIGHT) or ui.consume_key(
+                graphics.KEY_DOWN,
+            ):
+                nxt = values[(cur_idx + 1) % len(values)]
+                if nxt != current:
+                    prop.set_prop(data, key, nxt)
+                    ui.mark_modified(widget_id)
+                    return True
+            elif not expand and (
+                ui.consume_key(graphics.KEY_SPACE)
+                or ui.consume_key(graphics.KEY_ENTER)
+            ):
                 if searchable and ui.focused_editor is not None:
                     ui.clear_focus(commit=True)
                 ui.open_menu = {
@@ -1563,7 +1560,7 @@ def interact_prop_enum(
                     'query': '',
                     'scroll': 0.0,
                 }
-            ui.request_redraw()
+                ui.request_redraw()
 
     if expand:
         current = prop.get_prop(data, key)
@@ -1584,7 +1581,7 @@ def interact_prop_enum(
     )
     if editable:
         _, btn_rect = _enum_editable_rects(ctrl_rect, ui.theme['border_width'])
-        if interact_click(ui, (widget_id, 'dd_btn'), btn_rect):
+        if norm and interact_click(ui, (widget_id, 'dd_btn'), btn_rect):
             if is_open:
                 ui.close_menu()
             else:
@@ -1639,7 +1636,7 @@ def render_prop_enum(
 ) -> None:
     """Render an enum property as expanded radio buttons or a dropdown."""
     norm = normalize_items(items)
-    if not norm:
+    if not norm and not editable:
         return
     if not editable:
         if ui.focused_id == widget_id and ui.disabled:
@@ -1930,6 +1927,8 @@ def interact_tabs(
             if ui.handle_button_click(close_id, close_hovered):
                 on_close(val)
                 ui.mark_modified(widget_id)
+                current = prop.get_prop(data, key)
+                break
         hovered = ui.hit_test(tab_rect, tab_id) and not close_hovered
         if hovered:
             ui.hot_id = tab_id

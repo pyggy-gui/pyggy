@@ -44,7 +44,10 @@ def main() -> None:
     render_cfg = RenderConfig()
     theme = pyggy.make_theme()
     status = {'message': 'ready (0% idle cpu event-driven loop)'}
-    docs = {'names': ['shot_010', 'shot_020', 'shot_030'], 'active': 'shot_010'}
+    docs = {
+        'names': ['shot_010', 'shot_020', 'shot_030'],
+        'active': 'shot_010',
+    }
     shots = [
         f'sq{seq:03d}_sh{sh:03d}'
         for seq in range(10, 50, 10)

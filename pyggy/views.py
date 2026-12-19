@@ -29,10 +29,15 @@ def handle_scrollbar_v(
         and ui.scroll_dy != 0.0
         and ui.open_menu is None
         and (ui.open_popup is None or ui.in_overlay)
+        and (
+            ui.current_clip_rect is None
+            or ui.point_in_rect(ui.current_clip_rect)
+        )
         and ui.point_in_rect(view_rect)
     ):
+        step = max(36.0, ui.theme['row_height'] * 3.0)
         new_y = max(
-            0.0, min(max_scroll, scroll_state[1] - ui.scroll_dy * 36.0),
+            0.0, min(max_scroll, scroll_state[1] - ui.scroll_dy * step),
         )
         if new_y != scroll_state[1]:
             scroll_state[1] = new_y
@@ -73,12 +78,25 @@ def handle_scrollbar_v(
             0.0, min(1.0, (ui.mouse_y - ty - thumb_h * 0.5) / thumb_travel),
         )
         scroll_state[1] = click_ratio * max_scroll
+        ui.scroll_drag = {
+            'id': drag_key,
+            'start_mouse': ui.mouse_y,
+            'start_scroll': scroll_state[1],
+            'max_scroll': max_scroll,
+            'travel': thumb_travel,
+        }
+        ratio = scroll_state[1] / max_scroll
+        thumb_y = ty + ratio * thumb_travel
+        thumb_rect = (tx, thumb_y, sb_w, thumb_h)
         ui.request_redraw()
 
     dragging = (
         ui.scroll_drag is not None and ui.scroll_drag['id'] == drag_key
     )
-    if dragging and ui.mouse_down:
+    if dragging and (ui.disabled or not ui.mouse_down):
+        ui.scroll_drag = None
+        dragging = False
+    elif dragging:
         dy = ui.mouse_y - ui.scroll_drag['start_mouse']
         delta = (dy / ui.scroll_drag['travel']) * ui.scroll_drag['max_scroll']
         new_y = max(
@@ -452,7 +470,7 @@ def interact_list_view(
     item_w = max(1.0, w - 2.0 * pad - (sb_w if has_sb else 0.0))
     view_rect = (x + pad, y + pad, item_w, view_h)
     scroll_state = ui.get_scroll(widget_id)
-    scroll_y = scroll_state[1]
+    scroll_y = max(0.0, min(max(0.0, content_h - view_h), scroll_state[1]))
     order = range(count)
     sel_info = _read_selection(
         ui, widget_id, data, active_index_key, selection_key, cast_int=True,
@@ -462,14 +480,8 @@ def interact_list_view(
     changed = False
 
     if ui.hit_test(view_rect, widget_id) and ui.mouse_pressed:
-        hit_idx: int | None = None
-        for idx in range(count):
-            iy = y + pad + idx * row_h - scroll_y
-            if iy + row_h < y + pad or iy > y + h - pad:
-                continue
-            if ui.point_in_rect((x + pad, iy, item_w, row_h)):
-                hit_idx = idx
-                break
+        cand = int((ui.mouse_y - (y + pad) + scroll_y) // max(1.0, row_h))
+        hit_idx: int | None = cand if 0 <= cand < count else None
 
         if hit_idx is not None:
             ui.focus_widget(widget_id)
@@ -510,24 +522,25 @@ def interact_list_view(
             return changed
 
         page = max(1, int(view_h // max(1.0, row_h)))
-        base = 0 if cur_idx is None else max(0, min(count - 1, cur_idx))
+        has_cur = cur_idx is not None and 0 <= cur_idx < count
+        base = cur_idx if has_cur else 0
         nxt: int | None = None
         extend = False
         for key_code, target_idx in (
-            (graphics.KEY_UP, max(0, base - 1) if cur_idx is not None else 0),
+            (graphics.KEY_UP, max(0, base - 1) if has_cur else 0),
             (
                 graphics.KEY_DOWN,
-                min(count - 1, base + 1) if cur_idx is not None else 0,
+                min(count - 1, base + 1) if has_cur else 0,
             ),
             (graphics.KEY_HOME, 0),
             (graphics.KEY_END, count - 1),
             (
                 graphics.KEY_PAGEUP,
-                max(0, base - page) if cur_idx is not None else 0,
+                max(0, base - page) if has_cur else 0,
             ),
             (
                 graphics.KEY_PAGEDOWN,
-                min(count - 1, base + page) if cur_idx is not None else 0,
+                min(count - 1, base + page) if has_cur else 0,
             ),
         ):
             hit, shifted = _consume_nav_key(ui, key_code, is_multi)
@@ -568,13 +581,17 @@ def render_list_view(
     radii: Radii | None = None,
 ) -> None:
     """Render a Blender UIList-style scrollable selectable list."""
+    if ui.disabled and ui.focused_id == widget_id:
+        ui.clear_focus(commit=False)
+    if not ui.disabled:
+        ui.register_focusable(widget_id, lambda: ui.focus_widget(widget_id))
     theme = ui.theme
     r = theme['corner_radius']
     rad = (r, r, r, r) if radii is None else radii
     x, y, w, h = rect
     pad = 2.0
     row_h = theme['row_height']
-    focused = ui.focused_id == widget_id
+    focused = not ui.disabled and ui.focused_id == widget_id
 
     ui.draw_box(
         (widget_id, 'lv_bg'), rect, theme['frame_bg'],
@@ -605,10 +622,18 @@ def render_list_view(
     item_r = max(0.0, r - 1.5)
     t_pad = theme['text_padding']
 
-    for idx, item in enumerate(items):
+    count = len(items)
+    step_h = max(1.0, row_h)
+    first = max(0, int(scroll_y // step_h))
+    last = min(count, int((scroll_y + view_h) // step_h) + 2)
+    pool_size = max(16, int(view_h // step_h) + 4)
+
+    for idx in range(first, last):
+        item = items[idx]
         iy = y + pad + idx * row_h - scroll_y
         if iy + row_h < y + pad or iy > y + h - pad:
             continue
+        slot = idx % pool_size
         item_rect = (x + pad, iy, item_w, row_h)
         selected = idx in sel_set
         hovered = in_view and ui.point_in_rect(item_rect)
@@ -619,7 +644,7 @@ def render_list_view(
                 item_r, selected, (idx - 1) in sel_set, (idx + 1) in sel_set,
             )
             ui.draw_rect(
-                (widget_id, 'lv_row', idx), item_rect, bg, 0,
+                (widget_id, 'lv_row', slot), item_rect, bg, 0,
                 radii=row_rad, parent=clip_group,
             )
 
@@ -647,13 +672,13 @@ def render_list_view(
             ico_sz = max(10.0, row_h - 8.0)
             ico_rect = (lbl_x, iy + (row_h - ico_sz) * 0.5, ico_sz, ico_sz)
             if overlays.draw_icon(
-                ui, (widget_id, 'lv_ico', idx), ico_rect, ico_src,
+                ui, (widget_id, 'lv_ico', slot), ico_rect, ico_src,
                 1, parent=clip_group, color=fg,
             ):
                 lbl_x += ico_sz + 6.0
 
         ui.draw_text(
-            (widget_id, 'lv_lbl', idx), caption, lbl_x, iy + row_h * 0.5,
+            (widget_id, 'lv_lbl', slot), caption, lbl_x, iy + row_h * 0.5,
             fg, 1, parent=clip_group,
         )
 
@@ -772,7 +797,7 @@ def interact_tree_view(
     )
     view_rect = (x + pad, y + pad, item_w, view_h)
     scroll_state = ui.get_scroll(widget_id)
-    scroll_y = scroll_state[1]
+    scroll_y = max(0.0, min(max(0.0, content_h - view_h), scroll_state[1]))
     sel_info = _read_selection(
         ui, widget_id, data, active_key, selection_key,
     )
@@ -781,14 +806,8 @@ def interact_tree_view(
     changed = False
 
     if ui.hit_test(view_rect, widget_id) and ui.mouse_pressed:
-        hit_i: int | None = None
-        for idx in range(count):
-            iy = y + pad + idx * row_h - scroll_y
-            if iy + row_h < y + pad or iy > y + h - pad:
-                continue
-            if ui.point_in_rect((x + pad, iy, item_w, row_h)):
-                hit_i = idx
-                break
+        cand = int((ui.mouse_y - (y + pad) + scroll_y) // max(1.0, row_h))
+        hit_i: int | None = cand if 0 <= cand < count else None
 
         if hit_i is not None:
             ui.focus_widget(widget_id)
@@ -951,13 +970,17 @@ def render_tree_view(
     radii: Radii | None = None,
 ) -> None:
     """Render a Blender Outliner-style collapsible hierarchical tree_view."""
+    if ui.disabled and ui.focused_id == widget_id:
+        ui.clear_focus(commit=False)
+    if not ui.disabled:
+        ui.register_focusable(widget_id, lambda: ui.focus_widget(widget_id))
     theme = ui.theme
     r = theme['corner_radius']
     rad = (r, r, r, r) if radii is None else radii
     x, y, w, h = rect
     pad = 2.0
     row_h = theme['row_height']
-    focused = ui.focused_id == widget_id
+    focused = not ui.disabled and ui.focused_id == widget_id
 
     ui.draw_box(
         (widget_id, 'tv_bg'), rect, theme['frame_bg'],
@@ -991,11 +1014,19 @@ def render_tree_view(
     in_view = ui.hit_test(clip_rect, widget_id)
     item_r = max(0.0, r - 1.5)
 
-    for idx, row in enumerate(rows):
+    count = len(rows)
+    step_h = max(1.0, row_h)
+    first = max(0, int(scroll_y // step_h))
+    last = min(count, int((scroll_y + view_h) // step_h) + 2)
+    pool_size = max(16, int(view_h // step_h) + 4)
+
+    for idx in range(first, last):
+        row = rows[idx]
         nid, lbl, depth, has_kids, is_open, ico, node = row[:7]
         iy = y + pad + idx * row_h - scroll_y
         if iy + row_h < y + pad or iy > y + h - pad:
             continue
+        slot = idx % pool_size
         item_rect = (x + pad, iy, item_w, row_h)
         selected = nid in sel_set
         hovered = in_view and ui.point_in_rect(item_rect)
@@ -1007,9 +1038,9 @@ def render_tree_view(
 
         if bg is not None:
             prev_s = idx > 0 and rows[idx - 1][0] in sel_set
-            next_s = idx + 1 < len(rows) and rows[idx + 1][0] in sel_set
+            next_s = idx + 1 < count and rows[idx + 1][0] in sel_set
             ui.draw_rect(
-                (widget_id, 'tv_row', idx), item_rect, bg, 0,
+                (widget_id, 'tv_row', slot), item_rect, bg, 0,
                 radii=_row_sel_radii(item_r, selected, prev_s, next_s),
                 parent=clip_group,
             )
@@ -1018,7 +1049,7 @@ def render_tree_view(
         cy = iy + row_h * 0.5
         if has_kids:
             ui.cache.chevron(
-                (widget_id, 'tv_ch', idx),
+                (widget_id, 'tv_ch', slot),
                 x + pad + indent + 10.0,
                 ui.win_height - cy,
                 6.0,
@@ -1036,12 +1067,12 @@ def render_tree_view(
             cb_r = min(3.0, r)
             cb_bg = theme['accent'] if chk_val else theme['input_bg']
             ui.draw_box(
-                (widget_id, 'tv_cb', idx), cb_rect, cb_bg, theme['border'],
+                (widget_id, 'tv_cb', slot), cb_rect, cb_bg, theme['border'],
                 1, radii=(cb_r, cb_r, cb_r, cb_r), parent=clip_group,
             )
             if chk_val:
                 ui.cache.chevron(
-                    (widget_id, 'tv_ck', idx),
+                    (widget_id, 'tv_ck', slot),
                     cb_rect[0] + cb_sz * 0.5,
                     ui.win_height - (cb_rect[1] + cb_sz * 0.5),
                     cb_sz * 0.56,
@@ -1057,13 +1088,13 @@ def render_tree_view(
             ico_sz = max(10.0, row_h - 8.0)
             ico_rect = (lbl_x, iy + (row_h - ico_sz) * 0.5, ico_sz, ico_sz)
             if overlays.draw_icon(
-                ui, (widget_id, 'tv_ico', idx), ico_rect, ico,
+                ui, (widget_id, 'tv_ico', slot), ico_rect, ico,
                 1, parent=clip_group, color=fg,
             ):
                 lbl_x += ico_sz + 5.0
 
         ui.draw_text(
-            (widget_id, 'tv_lbl', idx), lbl, lbl_x, cy,
+            (widget_id, 'tv_lbl', slot), lbl, lbl_x, cy,
             fg, 1, parent=clip_group,
         )
 
@@ -1169,6 +1200,8 @@ def _open_table_enum_menu(
         'data': row,
         'key': key,
         'items': items,
+        'get_val': lambda: _read_table_cell(row, key),
+        'set_val': lambda v: _set_table_cell(row, key, v),
     }
     ui.request_redraw()
 
@@ -1291,15 +1324,24 @@ def _set_table_cell(row: Any, key: Any, value: Any) -> None:
         setattr(row, str(key), value)
 
 
-def _write_table_cell(row: Any, key: Any, raw: str, orig_val: Any) -> bool:
+def _write_table_cell(
+    row: Any,
+    key: Any,
+    raw: str,
+    orig_val: Any,
+    min_val: float | int | None = None,
+    max_val: float | int | None = None,
+) -> bool:
     """Parse raw using orig_val's type and write back to row."""
     if isinstance(orig_val, int) and not isinstance(orig_val, bool):
-        parsed = prop.parse_number(raw, True)
+        parsed = prop.parse_number(raw, True, min_val=min_val, max_val=max_val)
         if parsed is None:
             return False
         new_val: Any = int(parsed)
     elif isinstance(orig_val, float):
-        parsed = prop.parse_number(raw, False)
+        parsed = prop.parse_number(
+            raw, False, min_val=min_val, max_val=max_val,
+        )
         if parsed is None:
             return False
         new_val = float(parsed)
@@ -1449,8 +1491,10 @@ def _interact_table_keys(
         )
         cell_val = _read_table_cell(rows[current_idx], c_key)
         if norm_items and has_sel:
+            scroll_st = ui.get_scroll(widget_id)
+            _rows_ensure_visible(cur_vis, row_h, content_h, body_h, scroll_st)
             cx, cw = spans[cur_col]
-            iy = y_body + cur_vis * row_h - ui.get_scroll(widget_id)[1]
+            iy = y_body + cur_vis * row_h - scroll_st[1]
             _open_table_enum_menu(
                 ui, widget_id, (cx, iy, cw, row_h),
                 rows[current_idx], c_key, norm_items,
@@ -1460,6 +1504,11 @@ def _interact_table_keys(
             ui.mark_modified(widget_id)
             return True
         else:
+            if has_sel:
+                _rows_ensure_visible(
+                    cur_vis, row_h, content_h, body_h,
+                    ui.get_scroll(widget_id),
+                )
             ui.table_edit_pending = (widget_id, current_idx, cur_col)
             ui.request_redraw()
     return None
@@ -1514,6 +1563,7 @@ def interact_table(
         ui.focused_id == widget_id
         and ui.focused_editor is None
         and ui.open_menu is None
+        and ui.pressed_keys
         and rows
     ):
         kb_res = _interact_table_keys(
@@ -1567,24 +1617,28 @@ def interact_table(
     # Row click selection & inline cell interactions
     body_rect = (x + pad, y_body, item_w, body_h)
     if (
-        not rows
-        or not ui.hit_test(body_rect, widget_id)
+        not ui.hit_test(body_rect, widget_id)
         or not ui.mouse_pressed
     ):
         return ui.was_modified(widget_id)
 
-    ui.focus_widget(widget_id)
-    scroll_y = ui.get_scroll(widget_id)[1]
-    vis_idx = int((ui.mouse_y - y_body + scroll_y) // row_h)
+    scroll_y = max(
+        0.0, min(max(0.0, content_h - body_h), ui.get_scroll(widget_id)[1]),
+    )
+    vis_idx = int((ui.mouse_y - y_body + scroll_y) // max(1.0, row_h))
     sort_col, sort_desc = ui.get_table_sort(widget_id)
     order = _sorted_table_indices(rows, cols, sort_col, sort_desc)
     if not (0 <= vis_idx < len(order)):
+        if ui.focused_id == widget_id:
+            ui.focused_id = None
         if _clear_selection(
             ui, widget_id, data, active_index_key, selection_key,
             cast_int=True,
         ):
             return True
         return ui.was_modified(widget_id)
+
+    ui.focus_widget(widget_id)
 
     orig_idx = order[vis_idx]
     changed, _ = _apply_click_selection(
@@ -1813,6 +1867,8 @@ def _render_table_edit_cell(
     just_started: bool,
     in_body: bool,
     body_clip: Any,
+    min_val: float | int | None = None,
+    max_val: float | int | None = None,
 ) -> None:
     """Render an inline text input editor inside an active table cell."""
     theme = ui.theme
@@ -1843,7 +1899,9 @@ def _render_table_edit_cell(
     cell_id = (widget_id, 't_edit', orig_idx, col_idx)
 
     def _commit(raw: str) -> None:
-        if _write_table_cell(row_obj, key, raw, val):
+        if _write_table_cell(
+            row_obj, key, raw, val, min_val=min_val, max_val=max_val,
+        ):
             ui.mark_modified(widget_id)
 
     if just_started:
@@ -2150,11 +2208,18 @@ def render_table(
     current_idx = sel_info['cursor']
     in_body = ui.hit_test(body_clip_rect, widget_id)
 
-    visible_rows: list[tuple[int, int, float, Color]] = []
-    for vis_idx, orig_idx in enumerate(order):
+    step_h = max(1.0, row_h)
+    first_v = max(0, int(scroll_y // step_h))
+    last_v = min(len(order), int((scroll_y + body_h) // step_h) + 2)
+    pool_size = max(16, int(body_h // step_h) + 4)
+
+    visible_rows: list[tuple[int, int, int, float, Color]] = []
+    for vis_idx in range(first_v, last_v):
+        orig_idx = order[vis_idx]
         iy = y_body + vis_idx * row_h - scroll_y
         if iy + row_h < y_body or iy > y_body + body_h:
             continue
+        slot = vis_idx % pool_size
         row_rect = (x + pad, iy, item_w, row_h)
         selected = orig_idx in sel_set
         hovered = in_body and ui.point_in_rect(row_rect)
@@ -2165,11 +2230,11 @@ def render_table(
                 vis_idx + 1 < len(order) and order[vis_idx + 1] in sel_set
             )
             ui.draw_rect(
-                (widget_id, 'tb_row', vis_idx), row_rect, bg, 0,
+                (widget_id, 'tb_row', slot), row_rect, bg, 0,
                 radii=_row_sel_radii(item_r, selected, prev_s, next_s),
                 parent=body_clip,
             )
-        visible_rows.append((vis_idx, orig_idx, iy, fg))
+        visible_rows.append((slot, vis_idx, orig_idx, iy, fg))
 
     edit_orig: int | None = None
     edit_col: int | None = None
@@ -2218,7 +2283,7 @@ def render_table(
         else:
             tx = cx + t_pad
 
-        for vis_idx, orig_idx, iy, fg in visible_rows:
+        for slot, _vis_idx, orig_idx, iy, fg in visible_rows:
             row_obj = rows[orig_idx]
             val = _read_table_cell(row_obj, key)
             cell_rect = (cx, iy, cw, row_h)
@@ -2227,6 +2292,7 @@ def render_table(
                 _render_table_edit_cell(
                     ui, widget_id, row_obj, key, val, orig_idx, col_idx,
                     cell_rect, item_r, just_started, in_body, body_clip,
+                    min_val=col_spec['min_val'], max_val=col_spec['max_val'],
                 )
                 continue
 
@@ -2248,22 +2314,27 @@ def render_table(
             row_sel = orig_idx in sel_set
             if c_widget == 'button':
                 _render_table_button_cell(
-                    ui, widget_id, col_spec, row_obj, col_idx, vis_idx,
+                    ui, widget_id, col_spec, row_obj, col_idx, slot,
                     cell_rect, in_body, cclip,
                 )
             elif c_widget == 'slider':
                 _render_table_slider_cell(
-                    ui, widget_id, col_spec, val, col_idx, vis_idx,
+                    ui, widget_id, col_spec, val, col_idx, slot,
                     cell_rect, editable, in_body, cclip,
+                )
+            elif col_spec['items'] is not None:
+                _render_table_text_cell(
+                    ui, widget_id, col_spec, row_obj, val, col_idx, slot,
+                    cell_rect, tx, fg, row_sel, editable, cclip,
                 )
             elif isinstance(val, bool):
                 _render_table_bool_cell(
-                    ui, widget_id, key, align, val, col_idx, vis_idx,
+                    ui, widget_id, key, align, val, col_idx, slot,
                     cell_rect, row_sel, editable, in_body, cclip,
                 )
             else:
                 _render_table_text_cell(
-                    ui, widget_id, col_spec, row_obj, val, col_idx, vis_idx,
+                    ui, widget_id, col_spec, row_obj, val, col_idx, slot,
                     cell_rect, tx, fg, row_sel, editable, cclip,
                 )
 
@@ -2277,10 +2348,16 @@ def _fit_label(ui: Any, text: str, max_w: float, font_size: float) -> str:
     """Truncate text with ellipsis so it stays within max_w pixels."""
     if not text or ui.text_width(text, font_size) <= max_w:
         return text
-    for end in range(len(text) - 1, 0, -1):
-        if ui.text_width(text[:end] + '..', font_size) <= max_w:
-            return text[:end] + '..'
-    return text[:1]
+    lo, hi = 1, len(text) - 1
+    best = 0
+    while lo <= hi:
+        mid = (lo + hi) // 2
+        if ui.text_width(text[:mid] + '..', font_size) <= max_w:
+            best = mid
+            lo = mid + 1
+        else:
+            hi = mid - 1
+    return (text[:best] + '..') if best > 0 else text[:1]
 
 
 def _grid_extract_item(
@@ -2450,7 +2527,8 @@ def interact_grid_view(
         rect, count, item_size, spacing, mode, show_label, ui.theme,
     )
     scroll_state = ui.get_scroll(widget_id)
-    scroll_y = scroll_state[1]
+    max_sy = max(0.0, m['content_h'] - m['view_rect'][3])
+    scroll_y = max(0.0, min(max_sy, scroll_state[1]))
     order = range(count)
     sel_info = _read_selection(
         ui, widget_id, data, active_index_key, selection_key, cast_int=True,
@@ -2518,35 +2596,36 @@ def interact_grid_view(
         cols = m['cols']
         page_rows = max(1, int(m['view_rect'][3] // max(1.0, m['stride_y'])))
         page = page_rows * cols
-        base = 0 if cur_idx is None else max(0, min(count - 1, cur_idx))
+        has_cur = cur_idx is not None and 0 <= cur_idx < count
+        base = cur_idx if has_cur else 0
         nxt: int | None = None
         extend = False
         for key_code, target_idx in (
             (
                 graphics.KEY_LEFT,
-                max(0, base - 1) if cur_idx is not None else 0,
+                max(0, base - 1) if has_cur else 0,
             ),
             (
                 graphics.KEY_RIGHT,
-                min(count - 1, base + 1) if cur_idx is not None else 0,
+                min(count - 1, base + 1) if has_cur else 0,
             ),
             (
                 graphics.KEY_UP,
-                max(0, base - cols) if cur_idx is not None else 0,
+                max(0, base - cols) if has_cur else 0,
             ),
             (
                 graphics.KEY_DOWN,
-                min(count - 1, base + cols) if cur_idx is not None else 0,
+                min(count - 1, base + cols) if has_cur else 0,
             ),
             (graphics.KEY_HOME, 0),
             (graphics.KEY_END, count - 1),
             (
                 graphics.KEY_PAGEUP,
-                max(0, base - page) if cur_idx is not None else 0,
+                max(0, base - page) if has_cur else 0,
             ),
             (
                 graphics.KEY_PAGEDOWN,
-                min(count - 1, base + page) if cur_idx is not None else 0,
+                min(count - 1, base + page) if has_cur else 0,
             ),
         ):
             hit, shifted = _consume_nav_key(ui, key_code, is_multi)
@@ -2632,6 +2711,7 @@ def _render_grid_preview(
 def _render_grid_list_row(
     ui: Any,
     widget_id: Any,
+    slot: int,
     idx: int,
     t_rect: Rect,
     m: dict[str, Any],
@@ -2659,7 +2739,7 @@ def _render_grid_list_row(
         )
     )
     ui.draw_box(
-        (widget_id, 'g_tile', idx), t_rect, row_bg,
+        (widget_id, 'g_tile', slot), t_rect, row_bg,
         theme['focus_border'] if selected else theme['border'], 1,
         radii=tile_rad, parent=clip_group,
     )
@@ -2671,11 +2751,11 @@ def _render_grid_list_row(
         thumb_rect = (tx + 4.0, ty + 4.0, thumb_w, thumb_h)
         if has_img:
             ui.draw_rect(
-                (widget_id, 'g_pbg', idx), thumb_rect, theme['input_bg'], 1,
+                (widget_id, 'g_pbg', slot), thumb_rect, theme['input_bg'], 1,
                 radii=inner_rad, parent=clip_group,
             )
         _render_grid_preview(
-            ui, widget_id, idx, thumb_rect, has_img, img_src, col,
+            ui, widget_id, slot, thumb_rect, has_img, img_src, col,
             fit, clip_group, inner_rad,
         )
         text_x = tx + thumb_w + 12.0
@@ -2685,16 +2765,16 @@ def _render_grid_list_row(
     sub_fg = theme['text_on_accent'] if selected else theme['text_muted']
     if sub and th >= 36.0:
         ui.draw_text(
-            (widget_id, 'g_lbl', idx), _fit_label(ui, lbl, avail_tw, font_sz),
+            (widget_id, 'g_lbl', slot), _fit_label(ui, lbl, avail_tw, font_sz),
             text_x, ty + th * 0.36, fg, 4, size=font_sz, parent=clip_group,
         )
         ui.draw_text(
-            (widget_id, 'g_sub', idx), _fit_label(ui, sub, avail_tw, sub_sz),
+            (widget_id, 'g_sub', slot), _fit_label(ui, sub, avail_tw, sub_sz),
             text_x, ty + th * 0.68, sub_fg, 4, size=sub_sz, parent=clip_group,
         )
     elif lbl:
         ui.draw_text(
-            (widget_id, 'g_lbl', idx), _fit_label(ui, lbl, avail_tw, font_sz),
+            (widget_id, 'g_lbl', slot), _fit_label(ui, lbl, avail_tw, font_sz),
             text_x, ty + th * 0.5, fg, 4, size=font_sz, parent=clip_group,
         )
 
@@ -2829,10 +2909,14 @@ def render_grid_view(
     radii: Radii | None = None,
 ) -> None:
     """Render a virtualized selectable grid or list of tiles."""
+    if ui.disabled and ui.focused_id == widget_id:
+        ui.clear_focus(commit=False)
+    if not ui.disabled:
+        ui.register_focusable(widget_id, lambda: ui.focus_widget(widget_id))
     theme = ui.theme
     r = theme['corner_radius']
     rad = (r, r, r, r) if radii is None else radii
-    focused = ui.focused_id == widget_id
+    focused = not ui.disabled and ui.focused_id == widget_id
     count = len(items)
     m = _grid_metrics(rect, count, item_size, spacing, mode, show_label, theme)
 
@@ -2877,9 +2961,12 @@ def render_grid_view(
         m['rows'] - 1,
         int((scroll_y + view_rect[3]) // max(1.0, m['stride_y'])) + 1,
     )
+    vis_rows = int(view_rect[3] // max(1.0, m['stride_y'])) + 4
+    pool_size = max(16, vis_rows * m['cols'])
     for idx in range(
         first_row * m['cols'], min(count, (last_row + 1) * m['cols']),
     ):
+        slot = idx % pool_size
         t_rect = _grid_tile_rect(rect, m, idx, scroll_y)
         selected = idx in sel_set
         hovered = in_view and ui.point_in_rect(t_rect)
@@ -2889,11 +2976,11 @@ def render_grid_view(
         )
         if is_list:
             _render_grid_list_row(
-                ui, widget_id, idx, t_rect, m, parsed, selected, hovered,
+                ui, widget_id, slot, idx, t_rect, m, parsed, selected, hovered,
                 fit, tile_rad, inner_rad, clip_group,
             )
         else:
             _render_grid_tile(
-                ui, widget_id, idx, t_rect, m, parsed, selected, hovered,
+                ui, widget_id, slot, t_rect, m, parsed, selected, hovered,
                 fit, show_label, tile_rad, inner_rad, pill_r, clip_group,
             )
