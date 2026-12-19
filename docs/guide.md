@@ -492,7 +492,7 @@ layout.button(icon=play_icon)
 layout.button('Play', icon=play_icon)
 
 # Built-in line icons, drawn without fonts or images so they look the same
-# with every font (see pyggy.overlays.glyph_names or demos/demo_glyphs.py):
+# with every font (see pyggy.glyph_names / pyggy.icons or demos/demo_glyphs.py)
 # 'plus', 'minus', 'close', 'check', 'left', 'right', 'up', 'down',
 # 'edit', 'trash', 'refresh', 'import', 'export', 'save', 'copy',
 # 'undo', 'redo', 'file', 'folder', 'options', 'filter', 'home',

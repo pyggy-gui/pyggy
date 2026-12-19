@@ -8,7 +8,7 @@ __version__ = '0.0.6'
 if TYPE_CHECKING:
     from pyggy.canvas import Canvas
     from pyggy.dialogs import file_dialog
-    from pyggy.graphics import ScissorGroup
+    from pyggy.icons import glyph_names
     from pyggy.layout import Layout
     from pyggy.prop import get_prop, set_prop
     from pyggy.theme import (
@@ -18,18 +18,26 @@ if TYPE_CHECKING:
         make_theme,
         save_theme,
     )
-    from pyggy.ui import App, UiContext, run
+    from pyggy.ui import (
+        App,
+        UiContext,
+        clipboard_get,
+        clipboard_set,
+        run,
+    )
 
 _EXPORTS: dict[str, tuple[str, str]] = {
     'App': ('pyggy.ui', 'App'),
     'Canvas': ('pyggy.canvas', 'Canvas'),
     'DEFAULT_THEME': ('pyggy.theme', 'DEFAULT_THEME'),
     'Layout': ('pyggy.layout', 'Layout'),
-    'ScissorGroup': ('pyggy.graphics', 'ScissorGroup'),
     'UiContext': ('pyggy.ui', 'UiContext'),
     'bind_theme': ('pyggy.theme', 'bind_theme'),
+    'clipboard_get': ('pyggy.ui', 'clipboard_get'),
+    'clipboard_set': ('pyggy.ui', 'clipboard_set'),
     'file_dialog': ('pyggy.dialogs', 'file_dialog'),
     'get_prop': ('pyggy.prop', 'get_prop'),
+    'glyph_names': ('pyggy.icons', 'glyph_names'),
     'load_theme': ('pyggy.theme', 'load_theme'),
     'make_theme': ('pyggy.theme', 'make_theme'),
     'run': ('pyggy.ui', 'run'),

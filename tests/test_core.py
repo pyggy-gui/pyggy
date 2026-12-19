@@ -842,6 +842,39 @@ class TestLayoutAndWidgets(unittest.TestCase):
         self.assertEqual(fake.create_count, created)
         self.assertFalse(calls['hover'])
 
+    def test_top_level_exports_icons_module_and_qt_run(self) -> None:
+        import pyggy
+        from pyggy import icons, overlays, ui as ui_mod
+
+        self.assertIs(pyggy.glyph_names, icons.glyph_names)
+        self.assertIs(overlays.glyph_names, icons.glyph_names)
+        self.assertIs(pyggy.clipboard_get, ui_mod.clipboard_get)
+        self.assertIs(pyggy.clipboard_set, ui_mod.clipboard_set)
+        self.assertFalse(hasattr(pyggy, 'ScissorGroup'))
+
+        import os
+        os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
+        from pyggy import qt as pyggy_qt
+
+        app = (
+            pyggy_qt.QtWidgets.QApplication.instance()
+            or pyggy_qt.QtWidgets.QApplication([])
+        )
+        w = pyggy_qt.run(
+            lambda layout: layout.label('hello'),
+            title='qt run test',
+            width=260,
+            height=180,
+            resizable=False,
+            icon='star',
+        )
+        self.assertIsInstance(w, pyggy_qt.PyggyWidget)
+        self.assertEqual(w.windowTitle(), 'qt run test')
+        self.assertEqual(w.width(), 260)
+        self.assertEqual(w.height(), 180)
+        w.close()
+        self.assertIsNotNone(app)
+
 
 if __name__ == '__main__':
     unittest.main()

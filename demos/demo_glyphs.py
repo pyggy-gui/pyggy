@@ -9,7 +9,6 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 import pyggy  # noqa: E402
-from pyggy import overlays, ui as ui_mod  # noqa: E402
 
 
 def main() -> None:
@@ -20,7 +19,7 @@ def main() -> None:
         'picked': '',
         'status': 'click any icon to copy its name to clipboard',
     }
-    all_names = list(overlays.glyph_names)
+    all_names = list(pyggy.glyph_names)
 
     def draw_ui(layout: pyggy.Layout) -> None:
         top = layout.row(weights=[0.46, 0.36, 0.18])
@@ -49,7 +48,7 @@ def main() -> None:
                     selected=state['picked'] == name,
                 ):
                     state['picked'] = name
-                    ui_mod.clipboard_set(name)
+                    pyggy.clipboard_set(name)
                     state['status'] = f"copied '{name}' to clipboard"
                 strip.tooltip(name)
             strip.stretch()
@@ -65,7 +64,7 @@ def main() -> None:
                     name, icon=name, selected=state['picked'] == name,
                 ):
                     state['picked'] = name
-                    ui_mod.clipboard_set(name)
+                    pyggy.clipboard_set(name)
                     state['status'] = f"copied '{name}' to clipboard"
 
         layout.label(state['status'], muted=True)

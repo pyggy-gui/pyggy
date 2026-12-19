@@ -13,9 +13,9 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
-from pyggy import common, dialogs, overlays, theme as theme_mod
+from pyggy import common, dialogs, icons, theme as theme_mod
 from pyggy.layout import Layout
-from pyggy.ui import FileDropFunc, UiContext
+from pyggy.ui import DrawFunc, FileDropFunc, UiContext
 
 try:
     from PySide6 import QtCore, QtGui, QtWidgets
@@ -1709,10 +1709,10 @@ def make_pixmap(
     alpha_scale: float = 1.0,
 ) -> QtGui.QPixmap:
     """Render a built-in pyggy line icon into a HiDPI QPixmap"""
-    strokes = overlays._GLYPH_STROKES.get(name)
+    strokes = icons._GLYPH_STROKES.get(name)
     if strokes is None:
         raise ValueError(
-            f'Unknown icon {name!r}; expected one of {overlays.glyph_names}',
+            f'Unknown icon {name!r}; expected one of {icons.glyph_names}',
         )
     dpr = 2.0
     px_size = max(4, int(round(size * dpr)))
@@ -1720,7 +1720,7 @@ def make_pixmap(
     pix.setDevicePixelRatio(dpr)
     pix.fill(QtGui.QColor(0, 0, 0, 0))
 
-    is_small = name in overlays._SMALL_GLYPHS
+    is_small = name in icons._SMALL_GLYPHS
     scale = 0.56 if is_small else 0.78
     r = size * scale * 0.5
     cx = size * 0.5
@@ -1816,6 +1816,49 @@ def _qt_file_dialog(
 dialogs.register_dialog_backend(_qt_file_dialog)
 
 
+def run(
+    draw_fn: DrawFunc,
+    title: str = 'pyggy',
+    width: int = 800,
+    height: int = 600,
+    resizable: bool = True,
+    theme: dict[str, Any] | None = None,
+    icon: str | Path | Any | None = None,
+    on_file_drop: FileDropFunc | None = None,
+    file_drops: bool = True,
+) -> PyggyWidget:
+    """Create and run a standalone Qt window hosting a PyggyWidget"""
+    app = QtWidgets.QApplication.instance()
+    owns_app = app is None
+    if app is None:
+        app = QtWidgets.QApplication([])
+    widget = PyggyWidget(
+        draw_fn,
+        theme=theme,
+        on_file_drop=on_file_drop,
+        file_drops=file_drops,
+    )
+    widget.setWindowTitle(title)
+    if resizable:
+        widget.resize(width, height)
+    else:
+        widget.setFixedSize(width, height)
+    if icon is not None:
+        if isinstance(icon, QtGui.QIcon):
+            widget.setWindowIcon(icon)
+        elif isinstance(icon, str) and icon in icons._GLYPH_STROKES:
+            widget.setWindowIcon(make_icon(icon))
+        elif isinstance(icon, (str, Path)):
+            widget.setWindowIcon(QtGui.QIcon(str(icon)))
+        elif isinstance(icon, QtGui.QPixmap):
+            widget.setWindowIcon(QtGui.QIcon(icon))
+    widget.show()
+    if owns_app:
+        exec_fn = getattr(app, 'exec', None) or getattr(app, 'exec_')
+        exec_fn()
+    return widget
+
+
 __all__ = [
     'QT_BINDING',
     'PyggyWidget',
@@ -1823,4 +1866,5 @@ __all__ = [
     'configure_opengl',
     'make_icon',
     'make_pixmap',
+    'run',
 ]
