@@ -1247,15 +1247,15 @@ class PrimitiveCache:
         gl_rect: Rect,
         order: int,
         parent: graphics.Group | None = None,
-        opacity: int = 255,
+        opacity: float = 1.0,
     ) -> Any:
         """Create or dirty-update a Pyglet 2.x Sprite inside the Batch."""
         img = self.resolve_image(source)
         if img is None:
             return None
         self.used_keys.add(key)
-        if self.alpha_scale < 0.999:
-            opacity = max(0, min(255, int(round(opacity * self.alpha_scale))))
+        alpha = max(0.0, min(1.0, float(opacity))) * self.alpha_scale
+        op_u8 = max(0, min(255, int(round(alpha * 255.0))))
         gx, gy, w, h = gl_rect
         img_w = max(1.0, float(img.width))
         img_h = max(1.0, float(img.height))
@@ -1271,14 +1271,14 @@ class PrimitiveCache:
             )
             obj.scale_x = sx
             obj.scale_y = sy
-            obj.opacity = opacity
+            obj.opacity = op_u8
             self.entries[key] = {
                 'kind': 'sprite',
                 'obj': obj,
                 'visible': True,
                 'img': img,
                 'geom': geom,
-                'opacity': opacity,
+                'opacity': op_u8,
                 'group': group,
             }
             return obj
@@ -1296,9 +1296,9 @@ class PrimitiveCache:
             obj.scale_x = sx
             obj.scale_y = sy
             entry['geom'] = geom
-        if entry['opacity'] != opacity:
-            obj.opacity = opacity
-            entry['opacity'] = opacity
+        if entry['opacity'] != op_u8:
+            obj.opacity = op_u8
+            entry['opacity'] = op_u8
         if entry['group'] is not group:
             obj.group = group
             entry['group'] = group

@@ -52,7 +52,7 @@ def draw_icon(
     source: Any,
     order: int,
     parent: Any = None,
-    opacity: int = 255,
+    opacity: float = 1.0,
     color: graphics.Color | None = None,
 ) -> bool:
     """Render a built-in glyph or aspect-preserving image icon inside rect"""

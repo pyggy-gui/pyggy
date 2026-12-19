@@ -480,7 +480,7 @@ layout.image(
     height=140,
     fit='contain',  # 'contain' | 'cover' | 'stretch'
     border=True,
-    opacity=255,  # 0..255
+    opacity=1.0,  # 0.0..1.0
 )
 ```
 
@@ -564,7 +564,7 @@ Scrollable selectable list bound to an integer active index:
 items = ['Cube', 'Sphere', 'Camera', 'Key Light']
 app_data['selected_idx'] = 0
 
-if layout.list_view(items, app_data, 'selected_idx', height=140):
+if layout.list_view(app_data, 'selected_idx', items, height=140):
     print('Selected:', items[app_data['selected_idx']])
 
 # Dict items with automatic label and per-row icons (or custom icon_fn):
@@ -572,13 +572,13 @@ items = [
     {'label': 'sh010.exr', 'icon': file_icon},
     {'label': 'dailies.mov', 'icon': play_icon},
 ]
-layout.list_view(items, app_data, 'selected_idx', height=140)
+layout.list_view(app_data, 'selected_idx', items, height=140)
 
 # Custom label, icon, and double-click/Enter activation:
 layout.list_view(
-    objects,
     app_data,
     'selected_idx',
+    objects,
     height=140,  # or None to fill remaining height
     label_fn=lambda obj: f"{obj['name']} ({obj['type']})",
     icon_fn=lambda obj: icon_for_type(obj['type']),
@@ -601,9 +601,9 @@ items = [
 app_data['selected_idx'] = 0
 
 if layout.grid_view(
-    items,
     app_data,
     'selected_idx',
+    items,
     item_size=(140, 100),  # (w, h) or single float; resizable live
     spacing=6,
     mode='grid',  # 'grid' | 'list'
@@ -639,9 +639,9 @@ app_data['tree'] = [
 ]
 
 layout.tree_view(
-    app_data['tree'],
     app_data,
     'active',
+    app_data['tree'],
     height=180,  # or None to fill remaining height
     name_key='name',
     label_key='label',
@@ -665,7 +665,7 @@ Data-driven, sortable, resizable, scrollable multi-column table bound directly t
   - **Enum dropdown**: `{'key': 'status', 'items': ['queued', 'done']}` or per-row `{'key': 'version', 'items': lambda row: row['versions']}` (click chevron, double-click, or `Space`/`Enter`/`F2`).
   - **Slider**: `{'key': 'exposure', 'widget': 'slider', 'min_val': -2.0, 'max_val': 2.0}` (drag horizontally or double-click / `F2` to type).
   - **Button**: `{'key': 'action', 'widget': 'button', 'text': 'reset', 'on_click': fn}` (`fn(row)` receives the clicked row; `text` may also be a callable `fn(row)`).
-- Supports arrow-key cell navigation (`Up`/`Down`/`Left`/`Right`/`Home`/`End` with auto-scroll), visual-only header sorting (never mutates `rows`), and deselection (`Ctrl+Click` on the active row or click empty area below rows sets `data[active_index_key] = None`; `Esc` clears focus).
+- Supports arrow-key cell navigation (`Up`/`Down`/`Left`/`Right`/`Home`/`End` with auto-scroll), visual-only header sorting (never mutates `rows`), optional `on_activate=lambda idx, row: ...` on read-only double-click / `Enter`, and deselection (`Ctrl+Click` on the active row or click empty area below rows sets `data[key] = None`; `Esc` clears focus).
 
 ```python
 app_data['selected'] = 0
@@ -675,6 +675,8 @@ app_data['shots'] = [
 ]
 
 layout.table(
+    app_data,
+    'selected',
     columns=[
         ('ok', 'ok', 'center'),
         'shot',
@@ -684,8 +686,6 @@ layout.table(
         {'key': 'action', 'widget': 'button', 'text': 'reset', 'on_click': reset_shot},
     ],
     rows=app_data['shots'],
-    data=app_data,
-    active_index_key='selected',
     weights=[0.45, 0.9, 0.95, 1.45, 1.15, 0.85],
     editable=True,
     height=210,
@@ -698,17 +698,17 @@ All four collection views support multi-selection automatically when the bound v
 
 ```python
 state = {'selected': []}  # list[int] (or list of node keys for tree_view)
-layout.list_view(items, state, 'selected')
-layout.grid_view(items, state, 'selected')
-layout.table(columns, rows, state, 'selected')
-layout.tree_view(nodes, state, 'selected')
+layout.list_view(state, 'selected', items)
+layout.grid_view(state, 'selected', items)
+layout.table(state, 'selected', columns, rows)
+layout.tree_view(state, 'selected', nodes)
 ```
 
 If you also want a separate active/cursor item alongside the selection (e.g. for an inspector pane), pass `selection_key='selected'`:
 
 ```python
 state = {'active': 0, 'selected': [0]}
-layout.list_view(items, state, 'active', selection_key='selected')
+layout.list_view(state, 'active', items, selection_key='selected')
 ```
 
 Supported interactions:
@@ -738,7 +738,7 @@ layout.tooltip('Recompute lighting cache')
 Attaches a right-click menu to the **immediately preceding widget**:
 
 ```python
-layout.list_view(items, app_data, 'selected_idx', height=140)
+layout.list_view(app_data, 'selected_idx', items, height=140)
 action = layout.context_menu(['Duplicate', '---', 'Delete'])
 if action == 'Duplicate':
     duplicate_selected()

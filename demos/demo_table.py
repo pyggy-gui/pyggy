@@ -77,6 +77,8 @@ def main() -> None:
         shots = app_data['shots']
 
         layout.table(
+            app_data,
+            'selected',
             columns=[
                 ('ok', 'ok', 'center'),
                 'shot',
@@ -99,8 +101,6 @@ def main() -> None:
                 },
             ],
             rows=shots,
-            data=app_data,
-            active_index_key='selected',
             weights=[0.45, 0.9, 0.95, 1.45, 1.15, 0.85],
             editable=True,
             height=210.0,

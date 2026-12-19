@@ -732,10 +732,9 @@ def main() -> None:
                 stream.get_frame(local_f) if stream is not None else None
             )
             if frame_img is not None:
-                op = max(0, min(255, int(round(active['opacity'] * 255))))
                 vp.image(
                     frame_img, height=None, fit='contain',
-                    border=False, opacity=op,
+                    border=False, opacity=float(active['opacity']),
                 )
             else:
                 vp.stretch()

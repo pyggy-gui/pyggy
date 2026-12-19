@@ -98,23 +98,23 @@ def main() -> None:
             state[sel_key] = []
 
         if tab == 'list':
-            layout.list_view(list_items, state, 'list_sel', height=None)
+            layout.list_view(state, 'list_sel', list_items, height=None)
         elif tab == 'grid':
             layout.grid_view(
-                grid_items, state, 'grid_sel',
+                state, 'grid_sel', grid_items,
                 item_size=(120.0, 84.0), height=None,
             )
         elif tab == 'table':
             layout.table(
+                state,
+                'table_sel',
                 columns=['shot', ('frames', 'frames', 'right'), 'approved'],
                 rows=table_rows,
-                data=state,
-                active_index_key='table_sel',
                 editable=True,
                 height=None,
             )
         else:
-            layout.tree_view(tree_nodes, state, 'tree_sel', height=None)
+            layout.tree_view(state, 'tree_sel', tree_nodes, height=None)
 
         sel = state[sel_key]
         layout.label(f'selected ({len(sel)}): {sel}', muted=True)

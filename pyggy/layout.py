@@ -1558,9 +1558,9 @@ class Layout:
 
     def tree_view(
         self,
-        nodes: list[Any] | tuple[Any, ...],
         data: Any,
-        active_key: str,
+        key: str,
+        nodes: list[Any] | tuple[Any, ...],
         height: float | None = 180.0,
         name_key: str = 'name',
         label_key: str = 'label',
@@ -1577,7 +1577,7 @@ class Layout:
         if target._suppressed:
             return False
         owner_id = getattr(data, 'prop_id', id(data))
-        wid = self._next_id(target, 'tree', owner_id, active_key)
+        wid = self._next_id(target, 'tree', owner_id, key)
         is_en = self._is_enabled(target, enabled)
         changed = self._interact(
             target,
@@ -1588,7 +1588,7 @@ class Layout:
                 self.ui.rects.get(wid),
                 nodes,
                 data,
-                active_key,
+                key,
                 name_key=name_key,
                 label_key=label_key,
                 children_key=children_key,
@@ -1608,7 +1608,7 @@ class Layout:
                 rect,
                 nodes,
                 data,
-                active_key,
+                key,
                 name_key=name_key,
                 label_key=label_key,
                 children_key=children_key,
@@ -1628,7 +1628,7 @@ class Layout:
         height: float = 150.0,
         fit: str = 'contain',
         border: bool = True,
-        opacity: int = 255,
+        opacity: float = 1.0,
         enabled: bool = True,
     ) -> None:
         """Display a cached image/texture (file path or Pyglet image)."""
@@ -2159,9 +2159,9 @@ class Layout:
 
     def list_view(
         self,
-        items: list[Any] | tuple[Any, ...],
         data: Any,
-        active_index_key: str,
+        key: str,
+        items: list[Any] | tuple[Any, ...],
         height: float | None = 140.0,
         label_fn: Callable[[Any], str] | None = None,
         icon_key: str | None = 'icon',
@@ -2175,7 +2175,7 @@ class Layout:
         if target._suppressed:
             return False
         owner_id = getattr(data, 'prop_id', id(data))
-        wid = self._next_id(target, 'list', owner_id, active_index_key)
+        wid = self._next_id(target, 'list', owner_id, key)
         is_en = self._is_enabled(target, enabled)
         changed = self._interact(
             target,
@@ -2186,7 +2186,7 @@ class Layout:
                 self.ui.rects.get(wid),
                 items,
                 data,
-                active_index_key,
+                key,
                 on_activate=on_activate,
                 selection_key=selection_key,
             ),
@@ -2201,7 +2201,7 @@ class Layout:
                 rect,
                 items,
                 data,
-                active_index_key,
+                key,
                 label_fn=label_fn,
                 icon_key=icon_key,
                 icon_fn=icon_fn,
@@ -2214,9 +2214,9 @@ class Layout:
 
     def grid_view(
         self,
-        items: list[Any] | tuple[Any, ...],
         data: Any,
-        active_index_key: str,
+        key: str,
+        items: list[Any] | tuple[Any, ...],
         item_size: float | tuple[float, float] = (140.0, 100.0),
         spacing: float = 6.0,
         mode: str = 'grid',
@@ -2236,7 +2236,7 @@ class Layout:
         if target._suppressed:
             return False
         owner_id = getattr(data, 'prop_id', id(data))
-        wid = self._next_id(target, 'grid', owner_id, active_index_key)
+        wid = self._next_id(target, 'grid', owner_id, key)
         is_en = self._is_enabled(target, enabled)
         changed = self._interact(
             target,
@@ -2247,7 +2247,7 @@ class Layout:
                 self.ui.rects.get(wid),
                 items,
                 data,
-                active_index_key,
+                key,
                 item_size=item_size,
                 spacing=spacing,
                 mode=mode,
@@ -2266,7 +2266,7 @@ class Layout:
                 rect,
                 items,
                 data,
-                active_index_key,
+                key,
                 item_size=item_size,
                 spacing=spacing,
                 mode=mode,
@@ -2285,15 +2285,16 @@ class Layout:
 
     def table(
         self,
+        data: Any,
+        key: str,
         columns: list[Any] | tuple[Any, ...],
         rows: list[Any] | tuple[Any, ...],
-        data: Any,
-        active_index_key: str,
         weights: list[float] | tuple[float, ...] | None = None,
         resizable: bool = True,
         sortable: bool = True,
         editable: bool | list[Any] | tuple[Any, ...] | set[Any] = False,
         height: float | None = 180.0,
+        on_activate: Callable[[int, Any], None] | None = None,
         selection_key: str | None = None,
         enabled: bool = True,
     ) -> bool:
@@ -2302,7 +2303,7 @@ class Layout:
         if target._suppressed:
             return False
         owner_id = getattr(data, 'prop_id', id(data))
-        wid = self._next_id(target, 'table', owner_id, active_index_key)
+        wid = self._next_id(target, 'table', owner_id, key)
         is_en = self._is_enabled(target, enabled)
         changed = self._interact(
             target,
@@ -2314,11 +2315,12 @@ class Layout:
                 columns,
                 rows,
                 data,
-                active_index_key,
+                key,
                 weights=weights,
                 resizable=resizable,
                 sortable=sortable,
                 editable=editable,
+                on_activate=on_activate,
                 selection_key=selection_key,
             ),
         )
@@ -2333,7 +2335,7 @@ class Layout:
                 columns,
                 rows,
                 data,
-                active_index_key,
+                key,
                 weights=weights,
                 resizable=resizable,
                 sortable=sortable,

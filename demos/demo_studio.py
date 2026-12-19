@@ -64,7 +64,7 @@ def make_default_data() -> dict[str, Any]:
         'active_tab': 'item',
         'selected_id': 'hero',
         'image_fit': 'contain',
-        'opacity': 255,
+        'opacity': 1.0,
         'tint': [0.9, 0.9, 0.9],
         'notes': 'select nodes in the outliner tree or switch tabs.',
         'next_id': 10,
@@ -267,7 +267,7 @@ def main() -> None:
         if ui_state['panes'][0]:
             if p := left.panel('outliner (tree_view)'):
                 p.tree_view(
-                    app_data['tree'], app_data, 'selected_id', height=188,
+                    app_data, 'selected_id', app_data['tree'], height=188,
                 )
                 p.tooltip(
                     'click chevron to fold, row to select, right-click menu',
@@ -312,7 +312,7 @@ def main() -> None:
                         get_preview_image(),
                         height=140,
                         fit=str(app_data['image_fit']),
-                        opacity=int(app_data['opacity']),
+                        opacity=float(app_data['opacity']),
                     )
                     p.prop(
                         app_data, 'image_fit', label='fit', widget='enum',
@@ -321,7 +321,7 @@ def main() -> None:
                     p.prop(app_data, 'tint', widget='color')
                     p.prop(
                         app_data, 'opacity',
-                        widget='slider', min_val=30, max_val=255, step=1,
+                        widget='slider', min_val=0.1, max_val=1.0, step=0.02,
                     )
                 elif tab == 'notes':
                     p.prop(
@@ -348,7 +348,7 @@ def main() -> None:
         )
         cv.draw_image(
             'preview', get_preview_image(), 82.0, 100.0, 376.0, 226.0,
-            opacity=int(app_data['opacity']), order=20,
+            opacity=float(app_data['opacity']), order=20,
         )
         hud = (
             f'zoom: {int(round(cv.zoom * 100))}%  |  '

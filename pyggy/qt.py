@@ -942,16 +942,16 @@ class QtPainterCache:
         gl_rect: common.Rect,
         order: int,
         parent: Any = None,
-        opacity: int = 255,
+        opacity: float = 1.0,
     ) -> None:
         pix = self.resolve_image(source)
         if pix is None:
             return
-        eff_op = max(0, min(255, int(round(opacity * self.alpha_scale))))
+        eff_op = max(0.0, min(1.0, float(opacity) * self.alpha_scale))
         self._push('sprite', order, parent, {
             'pixmap': pix,
             'gl_rect': gl_rect,
-            'opacity': eff_op / 255.0,
+            'opacity': eff_op,
         })
 
     def label(

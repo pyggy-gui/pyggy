@@ -2030,7 +2030,7 @@ def render_image_widget(
     source: Any,
     fit: str = 'contain',
     border: bool = True,
-    opacity: int = 255,
+    opacity: float = 1.0,
     radii: Radii | None = None,
 ) -> None:
     """Render a cached image/texture inside a clipped layout box."""

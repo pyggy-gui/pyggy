@@ -121,7 +121,7 @@ class TestNavigationAndWidgets(unittest.TestCase):
         }
 
         def draw_ui(layout: Any) -> None:
-            layout.tree_view(data['tree'], data, 'selected', height=160)
+            layout.tree_view(data, 'selected', data['tree'], height=160)
 
         ctx.build(draw_ui)
         # Click Child 1 (row 1: y_tl = 8 + 2 + 24 + 12 = 46, x = 80)
@@ -146,15 +146,19 @@ class TestNavigationAndWidgets(unittest.TestCase):
         img = FakeImage(200, 100)
 
         def draw_ui(layout: Any) -> None:
-            layout.image(img, height=100, fit='contain')
+            layout.image(img, height=100, fit='contain', opacity=0.5)
             cv = layout.canvas(x=20, y=140, width=300, height=200)
-            cv.draw_image('spr', img, 10.0, 20.0, 100.0, 50.0)
+            cv.draw_image(
+                'spr', img, 10.0, 20.0, 100.0, 50.0, opacity=0.25,
+            )
 
         ctx.build(draw_ui)
         sprites = [
             e for e in fake.entries.values() if e['kind'] == 'sprite'
         ]
         self.assertEqual(len(sprites), 2)
+        self.assertAlmostEqual(sprites[0]['state']['opacity'], 0.5)
+        self.assertAlmostEqual(sprites[1]['state']['opacity'], 0.25)
         # Contain fit of 200x100 inside ~580x96 => preserves 2:1 aspect ratio
         w_rect = sprites[0]['state']['rect']
         self.assertAlmostEqual(w_rect[2] / w_rect[3], 2.0, places=2)
@@ -217,7 +221,7 @@ class TestNavigationAndWidgets(unittest.TestCase):
                 data, 'val', widget='slider', min_val=0.0, max_val=10.0,
             )
             col.tabs(data, 'tab', ['a', 'b'])
-            col.list_view(['One', 'Two'], data, 'item_idx', height=60.0)
+            col.list_view(data, 'item_idx', ['One', 'Two'], height=60.0)
 
             if layout.button('Locked', enabled=False):
                 clicks.append('locked')
@@ -772,14 +776,14 @@ class TestNavigationAndWidgets(unittest.TestCase):
         def draw_ui(layout: Any) -> None:
             changed_log.append(
                 layout.table(
+                    data,
+                    'active',
                     columns=[
                         'shot',
                         ('frames', 'len', 'right'),
                         'status',
                     ],
                     rows=data['rows'],
-                    data=data,
-                    active_index_key='active',
                     weights=[1.0, 1.0, 1.0],
                     height=180.0,
                 ),
@@ -852,10 +856,10 @@ class TestNavigationAndWidgets(unittest.TestCase):
 
         def draw_ui(layout: Any) -> None:
             layout.table(
+                data,
+                'active',
                 columns=['shot', 'frames', 'approved'],
                 rows=data['rows'],
-                data=data,
-                active_index_key='active',
                 editable=True,
                 height=160.0,
             )
@@ -977,14 +981,14 @@ class TestNavigationAndWidgets(unittest.TestCase):
 
         def draw_ui(layout: Any) -> None:
             layout.table(
+                data,
+                'active',
                 columns=[
                     'shot',
                     {'key': 'status', 'items': ['queued', 'done', 'error']},
                     {'key': 'version', 'items': lambda r: r['versions']},
                 ],
                 rows=data['rows'],
-                data=data,
-                active_index_key='active',
                 editable=True,
                 height=160.0,
             )
@@ -1049,6 +1053,8 @@ class TestNavigationAndWidgets(unittest.TestCase):
 
         def draw_ui(layout: Any) -> None:
             layout.table(
+                data,
+                'active',
                 columns=[
                     'shot',
                     {
@@ -1068,8 +1074,6 @@ class TestNavigationAndWidgets(unittest.TestCase):
                     },
                 ],
                 rows=data['rows'],
-                data=data,
-                active_index_key='active',
                 editable=True,
                 height=160.0,
             )
@@ -1270,11 +1274,11 @@ class TestNavigationAndWidgets(unittest.TestCase):
             row.button(icon='plus', width=28)
             row.button(icon='left', width=28)
             layout.list_view(
-                [{'label': 'add', 'icon': 'plus'}], data, 'sel', height=36,
+                data, 'sel', [{'label': 'add', 'icon': 'plus'}], height=36,
             )
             layout.tree_view(
-                [{'label': 'next', 'icon': 'right'}],
-                data, 'tree_sel', height=36,
+                data, 'tree_sel',
+                [{'label': 'next', 'icon': 'right'}], height=36,
             )
             layout.prop(
                 data, 'mode', widget='enum',
@@ -1388,11 +1392,11 @@ class TestNavigationAndWidgets(unittest.TestCase):
                 items=[('exr', 'exr', ico_a), ('mov', 'mov', ico_b)],
             )
             layout.list_view(
-                data['list_items'], data, 'active_list', height=72.0,
+                data, 'active_list', data['list_items'], height=72.0,
             )
             layout.context_menu([('del', 'delete', ico_b)])
             layout.tree_view(
-                data['tree'], data, 'active_tree', height=72.0,
+                data, 'active_tree', data['tree'], height=72.0,
             )
 
         ctx.build(draw_ui)
@@ -1540,16 +1544,16 @@ class TestNavigationAndWidgets(unittest.TestCase):
 
         def draw_ui(layout: Any) -> None:
             layout.list_view(
-                items,
                 data,
                 'list_idx',
+                items,
                 height=100.0,
                 on_activate=lambda i, it: activated.append(('list', (i, it))),
             )
             layout.tree_view(
-                tree,
                 data,
                 'tree_id',
+                tree,
                 height=140.0,
                 on_activate=lambda nid, _n: activated.append(('tree', nid)),
             )
@@ -1643,7 +1647,7 @@ class TestNavigationAndWidgets(unittest.TestCase):
         data: dict[str, Any] = {'active': (0, 0)}
 
         def draw_ui(layout: Any) -> None:
-            layout.tree_view(nodes, data, 'active', height=160.0)
+            layout.tree_view(data, 'active', nodes, height=160.0)
 
         ctx.build(draw_ui)
         tv_key = next(
@@ -1668,7 +1672,7 @@ class TestNavigationAndWidgets(unittest.TestCase):
         data = {'active': 0}
 
         def draw_ui(layout: Any) -> None:
-            layout.list_view(['a', 'b'], data, 'active', height=None)
+            layout.list_view(data, 'active', ['a', 'b'], height=None)
             layout.button('footer')
 
         ctx.build(draw_ui)
@@ -1817,7 +1821,7 @@ class TestNavigationAndWidgets(unittest.TestCase):
         state: dict[str, Any] = {'selected': []}
 
         def draw_ui(layout: Any) -> None:
-            layout.list_view(items, state, 'selected', height=220.0)
+            layout.list_view(state, 'selected', items, height=220.0)
 
         ctx.build(draw_ui)
         lv_id = next(
@@ -1879,7 +1883,7 @@ class TestNavigationAndWidgets(unittest.TestCase):
 
         def draw_dual(layout: Any) -> None:
             layout.list_view(
-                items, dual, 'active', height=220.0, selection_key='sel',
+                dual, 'active', items, height=220.0, selection_key='sel',
             )
 
         ctx.build(draw_dual)
@@ -1908,7 +1912,7 @@ class TestNavigationAndWidgets(unittest.TestCase):
 
         def draw_grid(layout: Any) -> None:
             layout.grid_view(
-                g_items, g_state, 'sel', item_size=(120.0, 70.0), height=220.0,
+                g_state, 'sel', g_items, item_size=(120.0, 70.0), height=220.0,
             )
 
         ctx.build(draw_grid)
@@ -1936,10 +1940,10 @@ class TestNavigationAndWidgets(unittest.TestCase):
 
         def draw_table(layout: Any) -> None:
             layout.table(
+                t_state,
+                'sel',
                 columns=['shot', 'ok'],
                 rows=t_rows,
-                data=t_state,
-                active_index_key='sel',
                 editable=True,
                 height=180.0,
             )
@@ -1991,7 +1995,7 @@ class TestNavigationAndWidgets(unittest.TestCase):
         tr_state: dict[str, Any] = {'sel': []}
 
         def draw_tree(layout: Any) -> None:
-            layout.tree_view(nodes, tr_state, 'sel', height=180.0)
+            layout.tree_view(tr_state, 'sel', nodes, height=180.0)
 
         tr_ctx.build(draw_tree)
         tv_id = next(
@@ -2407,7 +2411,7 @@ class TestNavigationAndWidgets(unittest.TestCase):
             if layout.prop(data, 'gain', label='gain', min_val=0.0):
                 events.append('float')
             if layout.table(
-                cols, rows, data, 'row', editable=True, height=120.0,
+                data, 'row', cols, rows, editable=True, height=120.0,
             ):
                 events.append('table')
 
@@ -2485,6 +2489,52 @@ class TestNavigationAndWidgets(unittest.TestCase):
             res = dialogs.file_dialog(mode='open')
             self.assertEqual(res, '/tmp/fallback.txt')
             m_tk.assert_called_once()
+
+    def test_table_on_activate_double_click_and_enter(self) -> None:
+        from pyggy import common
+
+        ctx, _ = make_headless_ui(420.0, 260.0)
+        state: dict[str, Any] = {'active': 0}
+        rows = [
+            {'shot': 'sh010', 'note': 'ok'},
+            {'shot': 'sh020', 'note': 'wip'},
+        ]
+        activated: list[tuple[int, str]] = []
+
+        def draw_ui(layout: Any) -> None:
+            layout.table(
+                state,
+                'active',
+                columns=['shot', 'note'],
+                rows=rows,
+                editable=['note'],
+                height=140.0,
+                on_activate=lambda i, r: activated.append((i, str(r['shot']))),
+            )
+
+        ctx.build(draw_ui)
+        tid = next(
+            k for k in ctx.rects if isinstance(k, tuple) and 'table' in k
+        )
+        tx, ty, tw, _ = ctx.rects[tid]
+        row1_y = ty + 2.0 + ctx.theme['panel_header_height'] + 24.0 + 12.0
+        # Double-click read-only col 0 -> triggers on_activate
+        click_at(ctx, draw_ui, tx + tw * 0.25, row1_y)
+        click_at(ctx, draw_ui, tx + tw * 0.25, row1_y)
+        self.assertEqual(activated, [(1, 'sh020')])
+
+        # Enter on focused read-only col 0 -> triggers on_activate
+        ctx.on_key_press(common.KEY_ENTER, 0)
+        ctx.build(draw_ui)
+        self.assertEqual(activated, [(1, 'sh020'), (1, 'sh020')])
+
+        # Move to editable col 1 and press Enter -> edits, no on_activate
+        ctx.on_key_press(common.KEY_RIGHT, 0)
+        ctx.build(draw_ui)
+        ctx.on_key_press(common.KEY_ENTER, 0)
+        ctx.build(draw_ui)
+        self.assertEqual(len(activated), 2)
+        self.assertIsNotNone(ctx.focused_editor)
 
 
 if __name__ == '__main__':

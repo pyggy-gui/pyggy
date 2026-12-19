@@ -103,9 +103,9 @@ def main() -> None:
 
         w = float(state['size'])
         layout.grid_view(
-            items,
             state,
             'selected',
+            items,
             item_size=(w, round(w * 0.65)),
             spacing=float(state['spacing']),
             mode=str(state['mode']),

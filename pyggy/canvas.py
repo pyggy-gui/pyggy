@@ -461,7 +461,7 @@ class Canvas:
         y: float,
         w: float | None = None,
         h: float | None = None,
-        opacity: int = 255,
+        opacity: float = 1.0,
         order: int = 18,
         space: str = 'world',
     ) -> None:

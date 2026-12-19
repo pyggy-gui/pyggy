@@ -1400,6 +1400,7 @@ def _interact_table_keys(
     content_h: float,
     row_h: float,
     editable: Any,
+    on_activate: Callable[[int, Any], None] | None = None,
     selection_key: str | None = None,
 ) -> bool | None:
     """Handle keyboard navigation/activation when table is focused."""
@@ -1468,11 +1469,15 @@ def _interact_table_keys(
         ui.request_redraw()
         return ui.was_modified(widget_id)
 
-    if not (
+    is_enter = (
         ui.consume_key(graphics.KEY_ENTER)
-        or ui.consume_key(graphics.KEY_F1 + 1)
+        or ui.consume_key(graphics.KEY_RETURN)
+    )
+    is_edit_key = (
+        ui.consume_key(graphics.KEY_F1 + 1)
         or ui.consume_key(graphics.KEY_SPACE)
-    ):
+    )
+    if not (is_enter or is_edit_key):
         return None
 
     if current_idx is None or not (0 <= current_idx < len(rows)):
@@ -1511,6 +1516,8 @@ def _interact_table_keys(
                 )
             ui.table_edit_pending = (widget_id, current_idx, cur_col)
             ui.request_redraw()
+    elif is_enter and on_activate is not None:
+        on_activate(current_idx, rows[current_idx])
     return None
 
 
@@ -1526,6 +1533,7 @@ def interact_table(
     resizable: bool = True,
     sortable: bool = True,
     editable: bool | list[Any] | tuple[Any, ...] | set[Any] = False,
+    on_activate: Callable[[int, Any], None] | None = None,
     selection_key: str | None = None,
 ) -> bool:
     """Process keyboard nav, cell edit, column resize, sort, and row clicks."""
@@ -1569,6 +1577,7 @@ def interact_table(
         kb_res = _interact_table_keys(
             ui, widget_id, cols, rows, data, active_index_key,
             spans, y_body, body_h, content_h, row_h, editable,
+            on_activate=on_activate,
             selection_key=selection_key,
         )
         if kb_res is not None:
@@ -1733,6 +1742,8 @@ def interact_table(
         elif ui.double_clicked:
             ui.table_edit_pending = (widget_id, orig_idx, clicked_col)
             ui.request_redraw()
+    elif ui.double_clicked and on_activate is not None:
+        on_activate(orig_idx, rows[orig_idx])
 
     return changed or ui.was_modified(widget_id)
 

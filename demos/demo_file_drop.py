@@ -81,7 +81,7 @@ def main() -> None:
 
         if items:
             frame.list_view(
-                items, zone, 'active', height=None, icon_key='icon',
+                zone, 'active', items, height=None, icon_key='icon',
             )
         else:
             frame.stretch()

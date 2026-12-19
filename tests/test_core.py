@@ -373,14 +373,15 @@ class FakeCache:
         gl_rect: Any,
         order: int,
         parent: Any = None,
-        opacity: int = 255,
+        opacity: float = 1.0,
     ) -> Any:
+        eff_op = max(0.0, min(1.0, float(opacity) * self.alpha_scale))
         return self._upsert('sprite', key_id, {
             'img': source,
             'rect': gl_rect,
             'order': order,
             'parent': parent,
-            'opacity': opacity,
+            'opacity': eff_op,
         })
 
 

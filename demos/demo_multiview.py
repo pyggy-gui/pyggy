@@ -323,7 +323,7 @@ def main() -> None:
         # --- View 3: All Keys (list_view + toggles + sliders) ---
         if p := left.panel('view 3: list & toggles (same data)'):
             p.list_view(
-                keys, app_data, 'active_key', height=106,
+                app_data, 'active_key', keys, height=106,
                 label_fn=lambda k: (
                     f"{k['label']}  (t={k['time']:.1f}, v={k['value']:.2f})"
                     + ('' if k['enabled'] else ' [off]')

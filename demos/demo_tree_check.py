@@ -34,7 +34,7 @@ def main() -> None:
     state: dict[str, Any] = {'active': (0, 0)}
 
     def draw_ui(layout: pyggy.Layout) -> None:
-        layout.tree_view(nodes, state, 'active', height=200.0)
+        layout.tree_view(state, 'active', nodes, height=200.0)
         checked = [
             f"{folder['label']}/{child['label']}"
             for folder in nodes

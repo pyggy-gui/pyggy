@@ -131,9 +131,9 @@ def main() -> None:
         if p := right.panel('scene objects (list_view + right-click)'):
             objs: list[dict[str, Any]] = app_data['objects']
             p.list_view(
-                objs,
                 app_data,
                 'active_object',
+                objs,
                 height=168,
                 label_fn=lambda o: (
                     f"{o['name']}" if o['visible'] else f"{o['name']} (hidden)"

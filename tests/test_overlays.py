@@ -200,7 +200,7 @@ class TestOverlaysAndScroll(unittest.TestCase):
         chosen: list[str] = []
 
         def draw_ui(layout: Any) -> None:
-            layout.list_view(data['items'], data, 'active', height=120)
+            layout.list_view(data, 'active', data['items'], height=120)
             act = layout.context_menu(['Rename', 'Delete'])
             if act is not None:
                 chosen.append(act)
@@ -326,9 +326,9 @@ class TestOverlaysAndScroll(unittest.TestCase):
 
         def draw_ui(layout: Any) -> None:
             layout.grid_view(
-                items,
                 state,
                 'idx',
+                items,
                 item_size=(120.0, 80.0),
                 spacing=6.0,
                 mode=state['mode'],

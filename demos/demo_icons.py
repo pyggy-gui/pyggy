@@ -255,9 +255,9 @@ def build_demo() -> tuple[dict[str, Any], Any]:
         left = split.column()
         left.label('list view', muted=True)
         if left.list_view(
-            list_items,
             state,
             'list_idx',
+            list_items,
             height=180.0,
             on_activate=lambda _i, it: state.__setitem__(
                 'status', f"opened list: {it['label']}",
@@ -279,9 +279,9 @@ def build_demo() -> tuple[dict[str, Any], Any]:
         right = split.column()
         right.label('tree view', muted=True)
         if right.tree_view(
-            tree_nodes,
             state,
             'tree_id',
+            tree_nodes,
             height=180.0,
             on_activate=lambda nid, _nd: state.__setitem__(
                 'status', f'opened tree: {nid}',
