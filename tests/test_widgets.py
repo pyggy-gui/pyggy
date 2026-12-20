@@ -2924,6 +2924,108 @@ class TestNavigationAndWidgets(unittest.TestCase):
         bid = next(k for k in ctx.rects if isinstance(k, tuple) and 'b' in k)
         self.assertAlmostEqual(ctx.rects[bid][3], 110.0)
 
+    def test_hover_ctrl_c_ctrl_v_copy_paste_on_props(self) -> None:
+        from pyggy import common
+
+        ctx, _ = make_headless_ui(420.0, 360.0)
+        clip = {'text': ''}
+        ctx.hooks['clipboard_get'] = lambda: clip['text']
+        ctx.hooks['clipboard_set'] = lambda s: clip.__setitem__('text', s)
+
+        data: dict[str, Any] = {
+            'c1': (0.2, 0.4, 0.8, 0.9),
+            'c2': (0.0, 0.0, 0.0, 1.0),
+            'n1': 42,
+            'n2': 5,
+            'v1': [1.0, 2.0, 3.0],
+            'v2': [0.0, 0.0, 0.0],
+            'mode': 'lin',
+            'flag': True,
+        }
+        changed_keys: list[str] = []
+
+        def draw_ui(layout: Any) -> None:
+            changed_keys.clear()
+            if layout.prop(data, 'c1', widget='color'):
+                changed_keys.append('c1')
+            if layout.prop(data, 'c2', widget='color'):
+                changed_keys.append('c2')
+            if layout.prop(data, 'n1', min_val=0, max_val=100):
+                changed_keys.append('n1')
+            if layout.prop(data, 'n2', min_val=0, max_val=30):
+                changed_keys.append('n2')
+            if layout.prop(data, 'v1'):
+                changed_keys.append('v1')
+            if layout.prop(data, 'v2'):
+                changed_keys.append('v2')
+            if layout.prop(
+                data, 'mode', widget='enum',
+                items=[('lin', 'Linear'), ('bez', 'Bezier')],
+            ):
+                changed_keys.append('mode')
+            if layout.prop(data, 'flag', widget='checkbox'):
+                changed_keys.append('flag')
+
+        ctx.build(draw_ui)
+
+        def hover_key(kname: str) -> None:
+            wid = next(
+                k for k in ctx.rects if isinstance(k, tuple) and kname in k
+            )
+            rx, ry, rw, rh = ctx.rects[wid]
+            ctx.on_mouse_motion(
+                rx + rw * 0.5, ctx.win_height - (ry + rh * 0.5), 0.0, 0.0,
+            )
+
+        # Copy c1 -> paste onto c2 (preserves tuple!)
+        hover_key('c1')
+        ctx.on_key_press(common.KEY_C, common.MOD_ACCEL)
+        ctx.build(draw_ui)
+        self.assertEqual(clip['text'], '[0.2, 0.4, 0.8, 0.9]')
+        hover_key('c2')
+        ctx.on_key_press(common.KEY_V, common.MOD_ACCEL)
+        ctx.build(draw_ui)
+        self.assertEqual(data['c2'], (0.2, 0.4, 0.8, 0.9))
+        self.assertEqual(changed_keys, ['c2'])
+
+        # Paste CSS #hex from external clipboard onto c2
+        clip['text'] = '#00ff00'
+        hover_key('c2')
+        ctx.on_key_press(common.KEY_V, common.MOD_ACCEL)
+        ctx.build(draw_ui)
+        self.assertEqual(data['c2'], (0.0, 1.0, 0.0, 0.9))
+
+        # Copy n1 (42) -> paste onto n2 (clamped to max_val=30)
+        hover_key('n1')
+        ctx.on_key_press(common.KEY_C, common.MOD_ACCEL)
+        ctx.build(draw_ui)
+        hover_key('n2')
+        ctx.on_key_press(common.KEY_V, common.MOD_ACCEL)
+        ctx.build(draw_ui)
+        self.assertEqual(data['n2'], 30)
+
+        # Copy v1 -> paste onto v2
+        hover_key('v1')
+        ctx.on_key_press(common.KEY_C, common.MOD_ACCEL)
+        ctx.build(draw_ui)
+        hover_key('v2')
+        ctx.on_key_press(common.KEY_V, common.MOD_ACCEL)
+        ctx.build(draw_ui)
+        self.assertEqual(data['v2'], [1.0, 2.0, 3.0])
+
+        # Paste enum display label + bool string
+        clip['text'] = 'Bezier'
+        hover_key('mode')
+        ctx.on_key_press(common.KEY_V, common.MOD_ACCEL)
+        ctx.build(draw_ui)
+        self.assertEqual(data['mode'], 'bez')
+
+        clip['text'] = 'false'
+        hover_key('flag')
+        ctx.on_key_press(common.KEY_V, common.MOD_ACCEL)
+        ctx.build(draw_ui)
+        self.assertFalse(data['flag'])
+
 
 if __name__ == '__main__':
     unittest.main()

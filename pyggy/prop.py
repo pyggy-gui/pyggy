@@ -5,6 +5,7 @@ with UI state.
 """
 
 from decimal import Decimal, InvalidOperation
+import json
 import math
 from typing import Any
 
@@ -225,3 +226,175 @@ def extend_number_decimal(
             return None
         new_text = text + '0'
     return new_text, len(new_text)
+
+
+def _parse_number_seq(text: str) -> list[float] | None:
+    """Parse a JSON list, tuple, or comma/space-separated sequence of floats"""
+    s = text.strip()
+    if not s:
+        return None
+    try:
+        parsed = json.loads(s)
+    except ValueError:
+        parsed = None
+    if isinstance(parsed, list) and parsed:
+        out: list[float] = []
+        for item in parsed:
+            if isinstance(item, bool) or not isinstance(item, (int, float)):
+                return None
+            fv = float(item)
+            if not math.isfinite(fv):
+                return None
+            out.append(fv)
+        return out
+    if (s.startswith('(') and s.endswith(')')) or (
+        s.startswith('[') and s.endswith(']')
+    ):
+        s = s[1:-1].strip()
+    tokens = s.replace(',', ' ').split()
+    if not tokens:
+        return None
+    out = []
+    for tok in tokens:
+        try:
+            fv = float(tok)
+        except ValueError:
+            return None
+        if not math.isfinite(fv):
+            return None
+        out.append(fv)
+    return out
+
+
+def _parse_hex_color(text: str) -> list[float] | None:
+    """Parse #RGB, #RGBA, #RRGGBB, or #RRGGBBAA into 0..1 floats"""
+    s = text.strip()
+    if not s.startswith('#'):
+        return None
+    hx = s[1:]
+    if len(hx) in (3, 4):
+        try:
+            return [int(ch * 2, 16) / 255.0 for ch in hx]
+        except ValueError:
+            return None
+    if len(hx) in (6, 8):
+        try:
+            return [
+                int(hx[i:i + 2], 16) / 255.0 for i in range(0, len(hx), 2)
+            ]
+        except ValueError:
+            return None
+    return None
+
+
+def format_prop_clipboard(value: Any, kind: str) -> str:
+    """Format a property value as readable clipboard text"""
+    if kind in ('toggle', 'checkbox'):
+        return 'true' if bool(value) else 'false'
+    if kind in ('vec', 'color'):
+        return json.dumps(list(value))
+    if kind in ('str', 'text_area', 'enum'):
+        return '' if value is None else str(value)
+    return str(value)
+
+
+def parse_prop_clipboard(
+    text: str,
+    current: Any,
+    kind: str,
+    min_val: int | float | None = None,
+    max_val: int | float | None = None,
+    items: Any = None,
+    editable: bool = False,
+    wheel: str = 'hsv',
+) -> tuple[bool, Any]:
+    """Parse clipboard text into a value compatible with a prop widget"""
+    if kind in ('int', 'float', 'slider'):
+        is_int = (
+            isinstance(current, int) and not isinstance(current, bool)
+            if kind == 'slider' else (kind == 'int')
+        )
+        parsed = parse_number(text, is_int, min_val, max_val)
+        return (True, parsed) if parsed is not None else (False, None)
+
+    if kind in ('toggle', 'checkbox'):
+        low = text.strip().lower()
+        if low in ('true', '1', 'yes', 'on'):
+            return True, True
+        if low in ('false', '0', 'no', 'off'):
+            return True, False
+        return False, None
+
+    if kind == 'text_area':
+        return True, text
+
+    if kind == 'str':
+        return True, text.replace('\r\n', ' ').replace('\r', ' ').replace(
+            '\n', ' ',
+        )
+
+    if kind == 'enum':
+        if editable:
+            return True, text.replace('\r\n', ' ').replace('\r', ' ').replace(
+                '\n', ' ',
+            )
+        raw = text.strip()
+        if not items:
+            return False, None
+        pairs: list[tuple[Any, str]] = []
+        for it in items:
+            if isinstance(it, dict):
+                val = it.get('value', it.get('id', it.get('label')))
+                lbl = str(it.get('label', val))
+                pairs.append((val, lbl))
+            elif isinstance(it, (tuple, list)) and len(it) >= 2:
+                pairs.append((it[0], str(it[1])))
+            else:
+                pairs.append((it, str(it)))
+        for val, _ in pairs:
+            if val == raw or str(val) == raw:
+                return True, val
+        low = raw.lower()
+        for val, lbl in pairs:
+            if str(val).lower() == low or lbl.lower() == low:
+                return True, val
+        return False, None
+
+    if kind == 'vec':
+        nums = _parse_number_seq(text)
+        if nums is None or len(nums) != len(current):
+            return False, None
+        out_vec: list[int | float] = []
+        for orig, num in zip(current, nums):
+            clamped = clamp_value(num, min_val, max_val)
+            if isinstance(orig, int) and not isinstance(orig, bool):
+                out_vec.append(int(round(clamped)))
+            else:
+                out_vec.append(float(clamped))
+        return True, (
+            tuple(out_vec) if isinstance(current, tuple) else out_vec
+        )
+
+    if kind == 'color':
+        nums = _parse_hex_color(text)
+        if nums is None:
+            nums = _parse_number_seq(text)
+        if nums is None or len(nums) not in (3, 4):
+            return False, None
+        count = len(current)
+        if len(nums) == 3 and count >= 4:
+            nums = [*nums, float(current[3])]
+        elif len(nums) > count:
+            nums = nums[:count]
+        out_col: list[float] = []
+        for idx, num in enumerate(nums):
+            if idx == 3:
+                num = max(0.0, min(1.0, num))
+            elif wheel == 'hsv':
+                num = max(0.0, num)
+            out_col.append(round(num, 4))
+        return True, (
+            tuple(out_col) if isinstance(current, tuple) else out_col
+        )
+
+    return False, None

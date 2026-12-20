@@ -59,6 +59,18 @@ def clipboard_set(value: str) -> bool:
     if cmd is None:
         return False
     try:
+        if cmd[0] in ('wl-copy', 'xclip'):
+            proc = subprocess.Popen(
+                cmd,
+                stdin=subprocess.PIPE,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                start_new_session=True,
+            )
+            if proc.stdin is not None:
+                proc.stdin.write(value.encode('utf-8'))
+                proc.stdin.close()
+            return True
         subprocess.run(
             cmd,
             input=value.encode('utf-8'),
@@ -1265,6 +1277,7 @@ class UiContext:
             common.KEY_LALT,
             common.KEY_RALT,
             common.KEY_LCTRL,
+            common.KEY_RCTRL,
         )
         if symbol not in bare_mods:
             self.pressed_keys.append(
@@ -1467,6 +1480,8 @@ class App:
             theme=theme,
             hooks={
                 'redraw': self._schedule_redraw,
+                'clipboard_get': self._pyglet_clipboard_get,
+                'clipboard_set': self._pyglet_clipboard_set,
                 'cursor': self._apply_cursor,
                 'mouse_lock': self._apply_mouse_lock,
                 'file_drop': on_file_drop,
@@ -1641,6 +1656,30 @@ class App:
             self._clock.schedule_once(self._finish_close, 0)
         else:
             self._finish_close(0.0)
+
+    def _pyglet_clipboard_get(self) -> str:
+        if not self._closed and self.window.context is not None:
+            getter = getattr(self.window, 'get_clipboard_text', None)
+            if callable(getter):
+                try:
+                    text = getter()
+                    if isinstance(text, str) and text:
+                        return text
+                except Exception:
+                    pass
+        return clipboard_get()
+
+    def _pyglet_clipboard_set(self, value: str) -> None:
+        _CLIPBOARD_FALLBACK[0] = value
+        if not self._closed and self.window.context is not None:
+            setter = getattr(self.window, 'set_clipboard_text', None)
+            if callable(setter):
+                try:
+                    setter(value)
+                    return
+                except Exception:
+                    pass
+        clipboard_set(value)
 
     def _apply_mouse_lock(self, locked: bool) -> None:
         if self._closed or self.window.context is None:

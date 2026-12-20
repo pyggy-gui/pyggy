@@ -1025,6 +1025,67 @@ class TestLayoutAndWidgets(unittest.TestCase):
             ),
         )
 
+    def test_prop_clipboard_format_and_parse(self) -> None:
+        from pyggy import prop
+
+        # Numbers & clamping
+        self.assertEqual(prop.format_prop_clipboard(42, 'int'), '42')
+        self.assertEqual(
+            prop.parse_prop_clipboard('99', 10, 'int', min_val=0, max_val=50),
+            (True, 50),
+        )
+        self.assertEqual(
+            prop.parse_prop_clipboard('not_a_num', 1.0, 'float'),
+            (False, None),
+        )
+        # Bool
+        self.assertEqual(prop.format_prop_clipboard(True, 'checkbox'), 'true')
+        self.assertEqual(
+            prop.parse_prop_clipboard('false', True, 'toggle'), (True, False),
+        )
+        # Enum (by value or display label)
+        items = [('lin', 'Linear'), ('bez', 'Bezier')]
+        self.assertEqual(
+            prop.parse_prop_clipboard('Bezier', 'lin', 'enum', items=items),
+            (True, 'bez'),
+        )
+        self.assertEqual(
+            prop.parse_prop_clipboard('nope', 'lin', 'enum', items=items),
+            (False, None),
+        )
+        # Vec preserves tuple vs list and int vs float
+        self.assertEqual(
+            prop.format_prop_clipboard((1, 2.5, 3), 'vec'), '[1, 2.5, 3]',
+        )
+        self.assertEqual(
+            prop.parse_prop_clipboard('4, 5.5, 6', (1, 2.5, 3), 'vec'),
+            (True, (4, 5.5, 6)),
+        )
+        self.assertEqual(
+            prop.parse_prop_clipboard('[1, 2]', [1.0, 2.0, 3.0], 'vec'),
+            (False, None),
+        )
+        # Color accepts JSON/HDR/offset and CSS #hex (preserving alpha)
+        self.assertEqual(
+            prop.format_prop_clipboard((1.5, 0.25, 0.0, 0.8), 'color'),
+            '[1.5, 0.25, 0.0, 0.8]',
+        )
+        ok, col = prop.parse_prop_clipboard(
+            '#ff8000', (0.0, 0.0, 0.0, 0.5), 'color',
+        )
+        self.assertTrue(ok)
+        self.assertIsInstance(col, tuple)
+        self.assertAlmostEqual(col[0], 1.0, places=3)
+        self.assertAlmostEqual(col[1], 128 / 255.0, places=3)
+        self.assertAlmostEqual(col[2], 0.0, places=3)
+        self.assertAlmostEqual(col[3], 0.5, places=3)
+        self.assertEqual(
+            prop.parse_prop_clipboard(
+                '[-0.2, 0.1, 0.0]', [0.0, 0.0, 0.0], 'color', wheel='offset',
+            ),
+            (True, [-0.2, 0.1, 0.0]),
+        )
+
 
 if __name__ == '__main__':
     unittest.main()

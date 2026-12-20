@@ -2340,6 +2340,45 @@ class Layout:
         )
         return changed
 
+    def _handle_prop_clipboard(
+        self,
+        wid: Any,
+        rect: Rect | None,
+        data: Any,
+        key: str,
+        value: Any,
+        kind: str,
+        min_val: int | float | None,
+        max_val: int | float | None,
+        items: Any,
+        editable: bool,
+        wheel: str,
+    ) -> bool:
+        """Handle Blender-style hover Ctrl+C / Ctrl+V on a property widget"""
+        if (
+            rect is None
+            or not self.ui.pressed_keys
+            or self.ui.focused_editor is not None
+            or self.ui.open_menu is not None
+            or not self.ui.hit_test(rect, wid)
+        ):
+            return False
+        if self.ui.consume_key(graphics.KEY_C, graphics.MOD_ACCEL):
+            self.ui.set_clipboard(prop.format_prop_clipboard(value, kind))
+            return False
+        if self.ui.consume_key(graphics.KEY_V, graphics.MOD_ACCEL):
+            clip = self.ui.get_clipboard()
+            ok, parsed = prop.parse_prop_clipboard(
+                clip, value, kind,
+                min_val=min_val, max_val=max_val,
+                items=items, editable=editable, wheel=wheel,
+            )
+            if ok and parsed != value:
+                prop.set_prop(data, key, parsed)
+                self.ui.mark_modified(wid)
+                return True
+        return False
+
     def prop(
         self,
         data: Any,
@@ -2379,6 +2418,14 @@ class Layout:
         explicit_h = None if height is _AUTO_HEIGHT else height
         h = row_h if explicit_h is None else explicit_h
         prev_rect = self.ui.rects.get(wid)
+        pasted = False
+        if is_en:
+            pasted = self._handle_prop_clipboard(
+                wid, prev_rect, data, key, value, kind,
+                min_val, max_val, items, editable, wheel,
+            )
+            if pasted:
+                value = prop.get_prop(data, key)
 
         if kind in ('toggle', 'checkbox'):
             changed = (
@@ -2394,7 +2441,7 @@ class Layout:
                 ),
                 enabled=is_en,
             )
-            return changed
+            return changed or pasted
 
         if kind in ('str', 'text_area'):
             is_area = kind == 'text_area'
@@ -2416,7 +2463,7 @@ class Layout:
                 ),
                 enabled=is_en,
             )
-            return self.ui.was_modified(wid) if is_en else False
+            return (self.ui.was_modified(wid) or pasted) if is_en else False
 
         if kind in ('int', 'float', 'slider'):
             is_int = (
@@ -2439,7 +2486,7 @@ class Layout:
                 ),
                 enabled=is_en,
             )
-            return changed
+            return changed or pasted
 
         if kind == 'vec':
             changed = (
@@ -2458,7 +2505,7 @@ class Layout:
                 ),
                 enabled=is_en,
             )
-            return changed
+            return changed or pasted
 
         if kind == 'color':
             if wheel not in ('hsv', 'offset'):
@@ -2491,7 +2538,7 @@ class Layout:
                     )
             elif not expand and self.ui.is_popup_open((wid, 'color_pop')):
                 self.ui.close_popup()
-            return changed or self.ui.was_modified(wid)
+            return changed or pasted or self.ui.was_modified(wid)
 
         if kind == 'enum':
             changed = (
@@ -2510,6 +2557,6 @@ class Layout:
                 ),
                 enabled=is_en,
             )
-            return changed
+            return changed or pasted
 
         raise ValueError(f'Unknown widget kind {kind!r}.')

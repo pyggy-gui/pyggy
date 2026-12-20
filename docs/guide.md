@@ -333,7 +333,7 @@ changed = layout.prop(
 )
 ```
 
-`layout.prop(...)` returns `True` on the frame the user modifies the value.
+`layout.prop(...)` returns `True` on the frame the user modifies the value. Hovering any `prop` widget and pressing `Ctrl+C` / `Ctrl+V` copies or pastes its value via the OS clipboard (Blender-style; colors accept both `[r, g, b(, a)]` and `#hex`).
 
 ### `str` - Single-line text & multiline `text_area`
 
@@ -342,6 +342,7 @@ changed = layout.prop(
 layout.prop(app_data, 'title', label='Name', placeholder='Untitled...')
 
 # Multiline text editor with Caret, scrolling, and OS clipboard (Ctrl+A/C/X/V)
+# Pass height=None to stretch and fill remaining vertical space
 layout.prop(
     app_data, 'notes', label='Notes', widget='text_area',
     height=120, placeholder='Write notes here...',
@@ -994,6 +995,8 @@ win.show()
 qt_app.exec()
 ```
 
+- For a standalone Qt window with the same signature as `pyggy.run(...)`, use `pyggy.qt.run(draw_ui, title=..., width=..., height=..., theme=..., icon=..., on_file_drop=...)`.
+- Set the `QT_BINDING` environment variable (`PySide6` or `PySide2`) to force a specific Qt binding; otherwise `pyggy.qt` prefers an already-imported binding or tries `PySide6` then `PySide2`.
 - Call `view.refresh()` after mutating `app_data` from Qt callbacks.
 - Call `view.invalidate()` after replacing/reloading `app_data`.
 - Pass `on_file_drop=callback` to `PyggyWidget(...)` (or call `view.set_on_file_drop(callback)`), or simply use `layout.dropped_files()` inside `draw_ui` (auto-enables `acceptDrops` on the first frame; pass `file_drops=False` to opt out).
@@ -1007,4 +1010,4 @@ qt_app.exec()
 - **Keep `draw_ui` fast and deterministic**: `draw_ui` runs only on user events (0% idle CPU), and widget IDs are derived from the layout path plus `(id(data), key)`.
 - **Keep `app_data` separate from `ui_state`**: Put persistent domain data in `app_data` and ephemeral flags (drag state, status messages, cached textures) in `ui_state`.
 - **Prefer flat sub-layouts**: `col = p.column(align=True)` keeps code concise and easy to read; use `if p := layout.panel('...'):` when you want to skip computing data for a collapsed panel.
-- **Check the demos**: See [demo_core.py](../demos/demo_core.py), [demo_overlays.py](../demos/demo_overlays.py), [demo_canvas.py](../demos/demo_canvas.py), [demo_studio.py](../demos/demo_studio.py), [demo_dialog.py](../demos/demo_dialog.py), [demo_table.py](../demos/demo_table.py), [demo_color.py](../demos/demo_color.py), [demo_timeline.py](../demos/demo_timeline.py), [demo_nla.py](../demos/demo_nla.py), [demo_grid.py](../demos/demo_grid.py), [demo_grid_pyside6.py](../demos/demo_grid_pyside6.py), [demo_icons.py](../demos/demo_icons.py), [demo_glyphs.py](../demos/demo_glyphs.py), [demo_file_drop.py](../demos/demo_file_drop.py), [demo_multiselect.py](../demos/demo_multiselect.py), [demo_tree_check.py](../demos/demo_tree_check.py), [demo_multiview.py](../demos/demo_multiview.py), and [demo_pyside6.py](../demos/demo_pyside6.py) for complete runnable examples.
+- **Check the demos**: See [demo_all.py](../demos/demo_all.py), [demo_theme_editor.py](../demos/demo_theme_editor.py), [demo_core.py](../demos/demo_core.py), [demo_overlays.py](../demos/demo_overlays.py), [demo_canvas.py](../demos/demo_canvas.py), [demo_studio.py](../demos/demo_studio.py), [demo_dialog.py](../demos/demo_dialog.py), [demo_table.py](../demos/demo_table.py), [demo_color.py](../demos/demo_color.py), [demo_timeline.py](../demos/demo_timeline.py), [demo_nla.py](../demos/demo_nla.py), [demo_grid.py](../demos/demo_grid.py), [demo_grid_pyside6.py](../demos/demo_grid_pyside6.py), [demo_icons.py](../demos/demo_icons.py), [demo_glyphs.py](../demos/demo_glyphs.py), [demo_file_drop.py](../demos/demo_file_drop.py), [demo_multiselect.py](../demos/demo_multiselect.py), [demo_tree_check.py](../demos/demo_tree_check.py), [demo_multiview.py](../demos/demo_multiview.py), and [demo_pyside6.py](../demos/demo_pyside6.py) for complete runnable examples.
