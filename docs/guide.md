@@ -327,9 +327,12 @@ changed = layout.prop(
     precision=2,
     items=None,  # for widget='enum'
     expand=False,  # radio buttons for enum; inline wheel + HDR bar for color
-    height=None,
+    height=...,  # auto by default; pass None on text_area to fill height
     enabled=True,
-    placeholder='',  # hint shown when str or text_area is empty
+    placeholder='',  # hint shown when str, text_area, or editable enum is empty
+    wheel='hsv',  # 'hsv' or 'offset' for widget='color'
+    searchable=False,  # live substring filter on enum dropdowns
+    editable=False,  # freeform combobox editing on enum dropdowns
 )
 ```
 

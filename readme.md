@@ -6,7 +6,7 @@ Lightweight, 100% Python immediate-mode UI library - zero compilation, no signal
 
 Run the exact same `draw_ui(layout)` code in two first-class backends:
 
-- **Standalone desktop windows** via **Pyglet 2.1+** (`pyggy.run` / `pyggy.App`)
+- **Standalone desktop windows** via **Pyglet 2.1+** (`pyggy.run` / `pyggy.App`) or **PySide6 / PySide2** (`pyggy.qt.run`)
 - **Embedded Qt widgets** via pure-`QPainter` **PySide6 / PySide2** (`pyggy.qt.PyggyWidget`) - zero OpenGL and zero `pyglet` required (ideal for Nuke, Maya, Houdini, and existing Qt apps)
 
 ## Philosophy
@@ -90,7 +90,7 @@ pyggy.run(
 
 ### Embedded in Qt / PySide6 / PySide2 (`pyggy.qt`)
 
-Use the exact same `draw_ui(layout)` inside any `QMainWindow`, dock, or DCC panel with pure `QPainter` rendering (zero OpenGL, zero `pyglet`):
+Use the exact same `draw_ui(layout)` inside any `QMainWindow`, dock, or DCC panel with pure `QPainter` rendering (zero OpenGL, zero `pyglet`), or launch a standalone Qt window via `pyggy.qt.run(draw_ui, ...)` (set `QT_BINDING=PySide2` or `PySide6` to force a specific binding):
 
 ```python
 from PySide6 import QtWidgets
@@ -110,42 +110,46 @@ qt_app.exec()
 
 - `column(spacing=None, align=False, weights=None, resizable=False, collapsible=False, panes_open=None, height=None, enabled=True)`
 - `row(spacing=None, columns=None, align=False, weights=None, resizable=False, collapsible=False, panes_open=None, enabled=True)`
-- `split(factor=0.4, spacing=None, align=False, resizable=False, collapsible=False, panes_open=None, enabled=True)` (two-column shortcut to `row`)
+- `split(factor=0.4, spacing=None, align=False, resizable=False, collapsible=False, panes_open=None, enabled=True)` - two-column shortcut to `row`
 - `box(padding=None, enabled=True)` & collapsible `panel(title, default_open=True, enabled=True)`
 - `frame(x, y, width, height, scrollable=False, border=True, enabled=True)` & `scroll_area(...)`
-- `menu_bar(enabled=True)` + `.menu(title, items, enabled=True)` (hover-switching, `'---'` separators)
-- `tabs(data, key, items, expand=False, on_close=None, enabled=True)` (compact Qt-style tabs by default, full-width with `expand=True`, optional close cross via `on_close(value)`)
-- `separator(height=None, line=True)` & `stretch(weight=1.0)` (flexible vertical or horizontal spacer)
-- `id_scope(scope_id)` (transparent ID scope preserving scroll, fold, and focus state across dynamic lists or conditional widgets)
-- **Disabling**: set `col.enabled = False` on any container or pass `enabled=False` to any widget; hover tooltips still trigger on disabled widgets.
+- `menu_bar(enabled=True)` + `.menu(title, items, enabled=True)` - hover-switching, `'---'` separators
+- `tabs(data, key, items, expand=False, on_close=None, enabled=True)` - compact Qt-style tabs by default, full-width with `expand=True`, optional close cross via `on_close(value)`
+- `separator(height=None, line=True)` & `stretch(weight=1.0)` - flexible vertical or horizontal spacer
+- `id_scope(scope_id)` - transparent ID scope preserving scroll, fold, and focus state across dynamic lists or conditional widgets
 
 ### Data-Bound Properties (`layout.prop(data, key, ...)`)
 
-- `str`: single-line text input (default) | `widget='text_area'` (multi-line editor with clipboard `Ctrl+A/C/X/V`), both supporting `placeholder='...'`
+- `str`: single-line text input (default) | `widget='text_area'` (multi-line editor with clipboard `Ctrl+A/C/X/V`; pass `height=None` to fill remaining vertical space), both supporting `placeholder='...'`
 - `bool`: toggle button (default) | `widget='checkbox'`
-- `int` / `float`: horizontal draggable field + click-to-type (default) | `widget='slider'`
+- `int` / `float`: pointer-locked infinite horizontal drag (`Shift` for fine precision) + click-to-type with Nuke-style `Up` / `Down` decimal nudging (`Right` at the end of a float appends decimals; also supported in numeric `table` cells) | `widget='slider'`
 - `enum`: `widget='enum', items=[...]` scrollable dropdown (default; `searchable=True` for live filtering, `editable=True` for freeform combobox editing) | joined radio buttons (`expand=True`)
-- `list` / `tuple` (2-4 numbers): `widget='vec'` (default) | `widget='color'` (swatch + HSV wheel popup, or inline wheel + infinite value bar with `expand=True`; pass `wheel='offset'` for signed color shifts around `0.0`)
+- `list` / `tuple` (2-4 numbers): `widget='vec'` (default) | `widget='color'` (swatch + HSV wheel popup, or inline wheel + pointer-locked infinite HDR value bar with `expand=True`; `Shift+drag` on the wheel for relative fine adjustment, `Ctrl+drag` to lock Hue on radial motion or Saturation on circular motion; pass `wheel='offset'` for signed color shifts around `0.0`)
 
 ### Display, Navigation, Overlays & Canvas
 
 - `label(text, align='left', muted=False)`, `button(text='', icon=None, color=None, text_color=None, selected=False)`, `progress_bar(value)`
-- `shortcut('ctrl+s')` + automatic `Tab` / `Shift+Tab` keyboard focus navigation across text, numeric, `bool`, and `enum` fields
-- `image(source, height=150, fit='contain'|'cover'|'stretch', opacity=1.0)` (file path including `.svg` on Qt, `QIcon`/`QPixmap`/`QImage`, or `pyglet.image`)
-- `list_view(data, key, items, height=140, icon_key='icon', icon_fn=None, on_activate=None, selection_key=None)` (scrollable list with per-item icons, keyboard nav, multi-selection, double-click activation, and deselection)
-- `grid_view(data, key, items, item_size=(140, 100), spacing=6, mode='grid'|'list', show_label='below'|'hover'|'always'|'none', on_activate=None, height=260, selection_key=None)` (virtualized selectable grid or list of images, color swatches, and text cards with arrow-key navigation and multi-selection)
-- `table(data, key, columns, rows, weights=None, resizable=True, sortable=True, editable=False, height=180, on_activate=None, selection_key=None)` (data-driven multi-column table with checkboxes, inline text/number editing, enum dropdowns, sliders, buttons, sorting, double-click/Enter activation, multi-selection, and arrow-key navigation)
-- `tree_view(data, key, nodes, height=180, name_key='name', label_key='label', icon_key='icon', checked_key='checked', on_activate=None, selection_key=None)` (collapsible hierarchy on nested dicts: `label`-only nodes work out of the box with index paths, optional `name` for stable IDs, optional bool `checked` for native checkboxes + `Space` toggle, per-node icons, multi-selection, arrow-key navigation, and double-click activation)
+- `shortcut('ctrl+s')` - keyboard shortcuts + automatic `Tab` / `Shift+Tab` focus navigation across text, numeric, `bool`, and `enum` fields
+- `image(source, height=150, fit='contain'|'cover'|'stretch', opacity=1.0)` - file path (including `.svg` on Qt), `QIcon`/`QPixmap`/`QImage`, or `pyglet.image`
+- `list_view(data, key, items, height=140, icon_key='icon', icon_fn=None, on_activate=None, selection_key=None)` - scrollable list with per-item icons, keyboard nav, multi-selection, double-click activation, and deselection
+- `grid_view(data, key, items, item_size=(140, 100), spacing=6, mode='grid'|'list', show_label='below'|'hover'|'always'|'none', on_activate=None, height=260, selection_key=None)` - virtualized selectable grid or list of images, color swatches, and text cards with arrow-key navigation and multi-selection
+- `table(data, key, columns, rows, weights=None, resizable=True, sortable=True, editable=False, height=180, on_activate=None, selection_key=None)` - data-driven multi-column table with checkboxes, inline text/number editing, enum dropdowns, sliders, buttons, sorting, double-click/Enter activation, multi-selection, and arrow-key navigation
+- `tree_view(data, key, nodes, height=180, name_key='name', label_key='label', icon_key='icon', checked_key='checked', on_activate=None, selection_key=None)` - collapsible hierarchy on nested dicts (`label`-only nodes work out of the box with index paths, optional `name` for stable IDs, optional bool `checked` for native checkboxes + `Space` toggle, per-node icons, multi-selection, arrow-key navigation, and double-click activation)
+- `popup(popup_id, width=240, height=None, centered=False, backdrop=False, dismiss_on_outside=None)` / `open_popup(popup_id)` / `close_popup()`
+- `context_menu(items)`, `tooltip(text)`, & `dropped_files()` - attached to the previous widget/container (`dropped_files()` also works on `Canvas`)
+- `canvas(x, y, width, height, pan_zoom=True)` - clipped 2D viewport with local & world pan/zoom coords, filtered mouse events, and cached `draw_grid`, `draw_rect`, `draw_circle`, `draw_line`, `draw_bezier`, `draw_image`, `draw_text` (identical across Pyglet and `pyggy.qt`)
+
+### Interactions & Utilities
+
+- **Disabling**: set `col.enabled = False` on any container or pass `enabled=False` to any widget; hover tooltips still trigger on disabled widgets.
+- **Hover copy/paste**: hover any `prop` and press `Ctrl+C` / `Ctrl+V` (Blender-style) to copy or paste its value via the OS clipboard (colors accept both `[r, g, b(, a)]` and `#hex`).
 - **Multi-selection**: initialize the bound selection value as a `list` or `set` (e.g. `state = {'selected': []}`) on `list_view`, `grid_view`, `table`, or `tree_view` (or pass `selection_key='selected'` alongside a single active index) for `Ctrl+Click`, `Shift+Click`, `Ctrl+Shift+Click`, `Shift+Arrows`, and `Ctrl+A`.
 - **Icons everywhere**: pass `icon=` to `button(...)`, `icon_key`/`icon_fn` to `list_view`/`tree_view`, or `(value, label, icon)` / `{'value': ..., 'label': ..., 'icon': ...}` items to `tabs`, `enum` (dropdown/radio), `menu_bar.menu`, `context_menu`, and table enum columns. 40 built-in font-independent line icons (`plus`, `minus`, `close`, `check`, `left`, `right`, `up`, `down`, `edit`, `trash`, `refresh`, `import`, `export`, `save`, `copy`, `undo`, `redo`, `file`, `folder`, `options`, `filter`, `home`, `eye`, `eye_off`, `search`, `grid`, `list`, `play`, `pause`, `stop`, `lock`, `unlock`, `star`, `info`, `warning`, `expand`, `user`, `file_new`, `increment`, `range`) work everywhere an icon is accepted, and `pyggy.qt.make_icon(name)` converts them into standard `QIcon`s for native Qt widgets.
-- `popup(popup_id, width=240, height=None, centered=False, backdrop=False, dismiss_on_outside=None)` / `open_popup(popup_id)` / `close_popup()`
-- `context_menu(items)` (right-click menu attached to previous widget), `tooltip(text)` (delayed hover bubble), & `dropped_files()` (per-widget / per-container OS file drop zone; also on `canvas.dropped_files()`)
-- **Native OS file dialog**: `pyggy.file_dialog(mode='open'|'save'|'dir', title=None, directory=None, default_name=None, filters=None, multiple=False)` (uses `QFileDialog` when a Qt app is active, or `zenity`/`kdialog`/`osascript`/`tkinter` in standalone Pyglet apps)
-- `canvas(x, y, width, height, pan_zoom=True)` - clipped 2D viewport with local & world pan/zoom coords, filtered mouse events, and cached `draw_grid`, `draw_rect`, `draw_circle`, `draw_line`, `draw_bezier`, `draw_image`, `draw_text` (identical across Pyglet and `pyggy.qt`)
+- **Native OS file dialog**: `pyggy.file_dialog(mode='open'|'save'|'dir', title=None, directory=None, default_name=None, filters=None, multiple=False)` uses `QFileDialog` when a Qt app is active, or `zenity` / `kdialog` / `osascript` / `tkinter` in standalone Pyglet apps.
 
 ## Live JSON Themes
 
-Themes are plain JSON-serializable dicts bound in place:
+Themes are plain JSON-serializable dicts bound in place (use `python3 demos/demo_theme_editor.py` to edit, preview, load, and save theme JSON files live, with Dark, Neutral Grey, and Light presets):
 
 ```python
 theme = pyggy.make_theme({'corner_radius': 4.0})
