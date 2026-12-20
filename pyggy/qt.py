@@ -167,6 +167,15 @@ def _event_xy(event: Any) -> tuple[float, float]:
     return (float(pt.x()), float(pt.y()))
 
 
+def _event_global_xy(event: Any) -> tuple[float, float]:
+    """Extract screen-global (x, y) across Qt6 and Qt5."""
+    if hasattr(event, 'globalPosition'):
+        pt = event.globalPosition()
+    else:
+        pt = event.globalPos()
+    return (float(pt.x()), float(pt.y()))
+
+
 def _local_drop_paths(event: Any) -> list[str]:
     mime = event.mimeData()
     if mime is None or not mime.hasUrls():
@@ -1406,6 +1415,13 @@ class PyggyWidget(QtWidgets.QWidget):
         self._draw_fn = draw_fn
         self._timers: dict[Callable[..., Any], Any] = {}
         self._last_pos: tuple[float, float] = (0.0, 0.0)
+        self._last_global_pos: tuple[float, float] | None = None
+        self._lock_active = False
+        self._lock_restore: Any = None
+        self._lock_anchor: Any = None
+        self._lock_bounds: Any = None
+        self._lock_last: tuple[float, float] | None = None
+        self._lock_warping = False
         self._file_drops_explicit = file_drops
         self._cache = QtPainterCache()
         self.ui = UiContext(
@@ -1421,6 +1437,7 @@ class PyggyWidget(QtWidgets.QWidget):
                 'clipboard_get': self._qt_clipboard_get,
                 'clipboard_set': self._qt_clipboard_set,
                 'cursor': self._apply_cursor,
+                'mouse_lock': self._apply_mouse_lock,
                 'file_drop': on_file_drop,
                 'enable_drops': self._enable_file_drops,
             },
@@ -1440,7 +1457,60 @@ class PyggyWidget(QtWidgets.QWidget):
         if not self.acceptDrops():
             self.setAcceptDrops(True)
 
+    @staticmethod
+    def _screen_geometry(gpos: Any) -> Any:
+        scr = QtGui.QGuiApplication.screenAt(gpos)
+        if scr is None:
+            scr = QtGui.QGuiApplication.primaryScreen()
+        return scr.geometry() if scr is not None else None
+
+    def _apply_mouse_lock(self, locked: bool) -> None:
+        if locked:
+            gpos = QtGui.QCursor.pos()
+            bounds = self._screen_geometry(gpos)
+            anchor = bounds.center() if bounds is not None else gpos
+            self._lock_active = True
+            self._lock_restore = gpos
+            self._lock_bounds = bounds
+            self._lock_anchor = anchor
+            self._lock_last = (
+                self._last_global_pos
+                if self._last_global_pos is not None
+                else (float(gpos.x()), float(gpos.y()))
+            )
+            self._lock_warping = False
+            self.setCursor(_enum(QtCore.Qt, 'CursorShape', 'BlankCursor'))
+            if bounds is not None:
+                m = 24
+                if (
+                    gpos.x() <= bounds.left() + m
+                    or gpos.x() >= bounds.right() - m
+                    or gpos.y() <= bounds.top() + m
+                    or gpos.y() >= bounds.bottom() - m
+                ):
+                    self._lock_warping = True
+                    QtGui.QCursor.setPos(anchor)
+        else:
+            self._lock_active = False
+            restore = self._lock_restore
+            self._lock_restore = None
+            self._lock_anchor = None
+            self._lock_bounds = None
+            self._lock_last = None
+            self._lock_warping = False
+            if restore is not None:
+                QtGui.QCursor.setPos(restore)
+                self._last_global_pos = (
+                    float(restore.x()), float(restore.y()),
+                )
+            self._last_pos = (
+                self.ui.mouse_x, self.ui.win_height - self.ui.mouse_y,
+            )
+            self._apply_cursor(self.ui.cursor)
+
     def _apply_cursor(self, name: str) -> None:
+        if self._lock_active:
+            return
         shape = _QT_CURSORS.get(name, _QT_CURSORS['default'])
         self.setCursor(QtGui.QCursor(shape))
 
@@ -1558,6 +1628,52 @@ class PyggyWidget(QtWidgets.QWidget):
         return (x, float(self.height()) - y)
 
     def mouseMoveEvent(self, event: Any) -> None:  # noqa: N802
+        gxy = _event_global_xy(event)
+        self._last_global_pos = gxy
+        if self._lock_active and self._lock_last is not None:
+            gx_s, gy_s = gxy
+            lx, ly = self._lock_last
+            if self._lock_warping and self._lock_anchor is not None:
+                ax = float(self._lock_anchor.x())
+                ay = float(self._lock_anchor.y())
+                d_anc = (gx_s - ax) ** 2 + (gy_s - ay) ** 2
+                d_last = (gx_s - lx) ** 2 + (gy_s - ly) ** 2
+                if d_anc < d_last:
+                    dx, dy = gx_s - ax, gy_s - ay
+                    self._lock_warping = False
+                else:
+                    dx, dy = gx_s - lx, gy_s - ly
+            else:
+                dx, dy = gx_s - lx, gy_s - ly
+            self._lock_last = (gx_s, gy_s)
+            if (
+                not self._lock_warping
+                and self._lock_bounds is not None
+                and self._lock_anchor is not None
+            ):
+                b = self._lock_bounds
+                m = 24
+                if (
+                    gx_s <= b.left() + m
+                    or gx_s >= b.right() - m
+                    or gy_s <= b.top() + m
+                    or gy_s >= b.bottom() - m
+                ):
+                    self._lock_warping = True
+                    QtGui.QCursor.setPos(self._lock_anchor)
+            if dx == 0.0 and dy == 0.0:
+                return
+            btns = _qt_buttons(event.buttons())
+            if btns:
+                self.ui.on_mouse_drag(
+                    self.ui.mouse_x,
+                    self.ui.win_height - self.ui.mouse_y,
+                    dx,
+                    -dy,
+                    btns,
+                    _qt_mods(event.modifiers()),
+                )
+            return
         gx, gy = self._gl_pos(event)
         dx, dy = gx - self._last_pos[0], gy - self._last_pos[1]
         self._last_pos = (gx, gy)
@@ -1577,6 +1693,7 @@ class PyggyWidget(QtWidgets.QWidget):
             super().mousePressEvent(event)
             return
         self.setFocus()
+        self._last_global_pos = _event_global_xy(event)
         gx, gy = self._gl_pos(event)
         self._last_pos = (gx, gy)
         self.ui.on_mouse_press(
@@ -1645,10 +1762,12 @@ class PyggyWidget(QtWidgets.QWidget):
             )
 
     def leaveEvent(self, event: Any) -> None:  # noqa: N802
-        self.ui.on_mouse_leave()
+        if not self._lock_active:
+            self.ui.on_mouse_leave()
         super().leaveEvent(event)
 
     def focusOutEvent(self, event: Any) -> None:  # noqa: N802
+        self.ui.set_mouse_lock(False)
         if self.ui.focused_id is not None:
             self.ui.clear_focus(commit=True)
         super().focusOutEvent(event)

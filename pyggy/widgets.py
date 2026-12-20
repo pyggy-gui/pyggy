@@ -623,6 +623,7 @@ def interact_prop_number(
         ui.drag_state = {
             'id': widget_id,
             'start_x': ui.mouse_x,
+            'accum_dx': 0.0,
             'start_value': value,
             'moved': False,
         }
@@ -635,9 +636,16 @@ def interact_prop_number(
     changed = False
 
     if is_dragging and ui.mouse_down:
-        dx = ui.mouse_x - ui.drag_state['start_x']
-        if abs(dx) >= 3.0:
+        if ui._mouse_locked:
+            ui.drag_state['accum_dx'] += ui.mouse_dx
+            dx = ui.drag_state['accum_dx']
+        else:
+            dx = ui.mouse_x - ui.drag_state['start_x']
+        if not ui.drag_state['moved'] and abs(dx) >= 3.0:
             ui.drag_state['moved'] = True
+            ui.drag_state['accum_dx'] = dx
+            if widget != 'slider':
+                ui.set_mouse_lock(True)
         if ui.drag_state['moved']:
             new_val = _compute_drag_value(
                 ui, rect, dx, ui.drag_state['start_value'],
@@ -649,6 +657,7 @@ def interact_prop_number(
 
     if is_dragging and ui.mouse_released:
         was_click = not ui.drag_state['moved']
+        ui.set_mouse_lock(False)
         ui.active_id = None
         ui.drag_state = None
         if was_click:
@@ -798,6 +807,47 @@ def _commit_number_text(
         _set_num(data, key, index, parsed)
 
 
+def _step_number_editor(
+    ui: Any,
+    widget_id: Any,
+    bundle: dict[str, Any],
+    data: Any,
+    key: str,
+    is_int: bool,
+    min_val: int | float | None,
+    max_val: int | float | None,
+    index: int | None,
+    direction: int,
+) -> bool:
+    """Nudge active digit up/down or append a decimal digit on Right (0)"""
+    doc = bundle['doc']
+    caret = bundle['caret']
+    if direction == 0:
+        ext = prop.extend_number_decimal(doc.text, caret.position, is_int)
+        if ext is None:
+            return False
+        new_text, new_pos = ext
+        caret.mark = None
+        bundle['layout'].set_selection(0, 0)
+        doc.text = new_text
+        caret.position = new_pos
+        return True
+    res = prop.nudge_number_text(
+        doc.text, caret.position, direction, is_int, min_val, max_val,
+    )
+    if res is None:
+        return False
+    new_text, new_pos, num = res
+    caret.mark = None
+    bundle['layout'].set_selection(0, 0)
+    if doc.text != new_text:
+        doc.text = new_text
+    caret.position = new_pos
+    _set_num(data, key, index, num)
+    ui.mark_modified(widget_id)
+    return True
+
+
 def _enter_number_edit(
     ui: Any,
     widget_id: Any,
@@ -831,6 +881,12 @@ def _enter_number_edit(
     def commit(raw: str) -> None:
         _commit_number_text(raw, data, key, is_int, min_val, max_val, index)
 
+    def step_fn(direction: int) -> bool:
+        return _step_number_editor(
+            ui, widget_id, bundle, data, key, is_int,
+            min_val, max_val, index, direction,
+        )
+
     ui.focus_text_editor(
         widget_id,
         bundle,
@@ -839,6 +895,7 @@ def _enter_number_edit(
         on_commit=commit,
         multiline=False,
         select_all=True,
+        on_step=step_fn,
     )
 
 
@@ -878,6 +935,12 @@ def _render_number_edit_mode(
     def commit(raw: str) -> None:
         _commit_number_text(raw, data, key, is_int, min_val, max_val, index)
 
+    def step_fn(direction: int) -> bool:
+        return _step_number_editor(
+            ui, widget_id, bundle, data, key, is_int,
+            min_val, max_val, index, direction,
+        )
+
     ui.register_focused_editor(
         widget_id,
         bundle,
@@ -885,6 +948,7 @@ def _render_number_edit_mode(
         on_change=None,
         on_commit=commit,
         multiline=False,
+        on_step=step_fn,
     )
 
 
@@ -1255,9 +1319,14 @@ def interact_prop_color(
     drag = ui.drag_state
     if drag is not None and drag['id'] == vbar_id and ui.mouse_down:
         ui.set_cursor('size_ns')
-        dy = drag['prev_y'] - ui.mouse_y
+        dy = (
+            -ui.mouse_dy
+            if ui._mouse_locked
+            else (drag['prev_y'] - ui.mouse_y)
+        )
         drag['prev_y'] = ui.mouse_y
         if dy != 0.0:
+            ui.set_mouse_lock(True)
             step = 0.001 if ui.shift_down else 0.01
             new_v = drag['val'] + dy * step
             if wheel == 'hsv':

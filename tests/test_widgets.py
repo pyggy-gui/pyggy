@@ -2540,6 +2540,226 @@ class TestNavigationAndWidgets(unittest.TestCase):
         self.assertEqual(len(activated), 2)
         self.assertIsNotNone(ctx.focused_editor)
 
+    def test_mouse_lock_infinite_drag_and_nuke_decimal_arrows(self) -> None:
+        from pyggy import common, widgets
+
+        ctx, _ = make_headless_ui(460.0, 360.0)
+        locks: list[bool] = []
+        ctx.hooks['mouse_lock'] = locks.append
+        data: dict[str, Any] = {
+            'val': 1.25,
+            'sl': 0.5,
+            'col': [0.8, 0.2, 0.2, 1.0],
+        }
+
+        def draw_ui(layout: Any) -> None:
+            layout.prop(data, 'val', label='val', step=0.1)
+            layout.prop(
+                data, 'sl', label='sl', widget='slider',
+                min_val=0.0, max_val=1.0,
+            )
+            layout.prop(
+                data, 'col', label='col', widget='color',
+                expand=True, height=130.0,
+            )
+
+        ctx.build(draw_ui)
+        vid = next(
+            k for k in ctx.rects if isinstance(k, tuple) and 'val' in k
+        )
+        vx, vy, vw, vh = ctx.rects[vid]
+        gl_y = ctx.win_height - (vy + vh * 0.5)
+
+        # Drag spinbox -> engages mouse lock and accumulates infinite dx
+        ctx.on_mouse_press(vx + 20.0, gl_y, mouse.LEFT, 0)
+        ctx.build(draw_ui)
+        ctx.on_mouse_drag(vx + 30.0, gl_y, 10.0, 0.0, mouse.LEFT, 0)
+        ctx.build(draw_ui)
+        self.assertEqual(locks, [True])
+        # While locked, repeated dx steps accumulate even with frozen x
+        ctx.on_mouse_drag(vx + 30.0, gl_y, 100.0, 0.0, mouse.LEFT, 0)
+        ctx.build(draw_ui)
+        ctx.on_mouse_drag(vx + 30.0, gl_y, 100.0, 0.0, mouse.LEFT, 0)
+        ctx.build(draw_ui)
+        ctx.on_mouse_release(vx + 30.0, gl_y, mouse.LEFT, 0)
+        ctx.build(draw_ui)
+        self.assertEqual(locks, [True, False])
+        # 210px total * (0.25 * step=0.1) = +5.25 -> 1.25 + 5.25 = 6.5
+        self.assertAlmostEqual(data['val'], 6.5)
+
+        # Colorwheel vbar -> engages mouse lock and accumulates infinite -dy
+        locks.clear()
+        cid = next(
+            k for k in ctx.rects if isinstance(k, tuple) and 'col' in k
+        )
+        col_rect = ctx.rects[cid]
+        _, _, vbar_rect, _, _ = widgets._color_picker_rects(
+            col_rect, 4, 'col', ctx.theme['row_height'],
+            ctx.theme['border_width'], wheel_h=130.0,
+        )
+        bx, by, bw, bh = vbar_rect
+        b_gl_y = ctx.win_height - (by + bh * 0.5)
+        ctx.on_mouse_press(bx + bw * 0.5, b_gl_y, mouse.LEFT, 0)
+        ctx.build(draw_ui)
+        # Move up by 10px (unlocked -> locks), then 100px more with frozen y
+        ctx.on_mouse_drag(
+            bx + bw * 0.5, b_gl_y + 10.0, 0.0, 10.0, mouse.LEFT, 0,
+        )
+        ctx.build(draw_ui)
+        self.assertEqual(locks, [True])
+        ctx.on_mouse_drag(
+            bx + bw * 0.5, b_gl_y + 10.0, 0.0, 100.0, mouse.LEFT, 0,
+        )
+        ctx.build(draw_ui)
+        ctx.on_mouse_release(bx + bw * 0.5, b_gl_y + 10.0, mouse.LEFT, 0)
+        ctx.build(draw_ui)
+        self.assertEqual(locks, [True, False])
+        # Started at v=0.8, +110px * 0.01 = +1.1 -> v=1.9 (HDR)
+        self.assertAlmostEqual(max(data['col'][:3]), 1.9, places=3)
+
+        # Horizontal slider does not engage mouse lock
+        locks.clear()
+        sid = next(
+            k for k in ctx.rects if isinstance(k, tuple) and 'sl' in k
+        )
+        sx, sy, sw, sh = ctx.rects[sid]
+        s_gl_y = ctx.win_height - (sy + sh * 0.5)
+        ctx.on_mouse_press(sx + 20.0, s_gl_y, mouse.LEFT, 0)
+        ctx.build(draw_ui)
+        ctx.on_mouse_drag(sx + 60.0, s_gl_y, 40.0, 0.0, mouse.LEFT, 0)
+        ctx.build(draw_ui)
+        ctx.on_mouse_release(sx + 60.0, s_gl_y, mouse.LEFT, 0)
+        ctx.build(draw_ui)
+        self.assertEqual(locks, [])
+
+        # Click spinbox to edit -> Nuke-style Up/Down nudges decimal live
+        data['val'] = 1.25
+        ctx.build(draw_ui)
+        click_at(ctx, draw_ui, vx + vw * 0.5, vy + vh * 0.5)
+        self.assertEqual(ctx.focused_id, vid)
+        # Up at end of '1.25|' -> adds next decimal -> '1.25|1' live
+        self.assertTrue(ctx.on_key_press(common.KEY_UP, 0))
+        ctx.on_text_motion(common.MOTION_UP)
+        ctx.build(draw_ui)
+        self.assertAlmostEqual(data['val'], 1.251)
+        self.assertEqual(ctx.focused_editor['bundle']['doc'].text, '1.251')
+        # Move left twice to '1.|251' -> Up nudges tenths -> '1.|351' live
+        ctx.on_text_motion(common.MOTION_LEFT)
+        ctx.on_text_motion(common.MOTION_LEFT)
+        ctx.on_text_motion(common.MOTION_UP)
+        ctx.build(draw_ui)
+        self.assertAlmostEqual(data['val'], 1.351)
+        self.assertEqual(ctx.focused_editor['bundle']['doc'].text, '1.351')
+        # Right to end ('1.351|'), then Right -> adds '0' -> Up -> 1.35101
+        ctx.on_text_motion(common.MOTION_RIGHT)
+        ctx.on_text_motion(common.MOTION_RIGHT)
+        ctx.on_text_motion(common.MOTION_RIGHT)
+        ctx.on_text_motion(common.MOTION_RIGHT)
+        self.assertEqual(ctx.focused_editor['bundle']['doc'].text, '1.3510')
+        ctx.on_text_motion(common.MOTION_UP)
+        ctx.build(draw_ui)
+        self.assertAlmostEqual(data['val'], 1.35101)
+        self.assertEqual(ctx.focused_editor['bundle']['doc'].text, '1.35101')
+
+        # Table inline numeric cell also supports Up/Down decimal nudging
+        rows = [{'n': 2.5}]
+        sel: dict[str, Any] = {'row': None}
+        cols = [{'key': 'n', 'label': 'N', 'editable': True}]
+
+        def draw_tbl(layout: Any) -> None:
+            layout.table(sel, 'row', cols, rows, editable=True, height=120)
+
+        ctx.clear_focus(commit=True)
+        ctx.build(draw_tbl)
+        tid = next(
+            k for k in ctx.rects if isinstance(k, tuple) and 'table' in k
+        )
+        tx, ty, tw, _ = ctx.rects[tid]
+        # Double-click first data row to start inline editing
+        row_y = ty + ctx.theme['row_height'] + ctx.theme['row_height'] * 0.5
+        click_at(ctx, draw_tbl, tx + tw * 0.5, row_y)
+        ctx.double_clicked = True
+        ctx.on_mouse_press(
+            tx + tw * 0.5, ctx.win_height - row_y, mouse.LEFT, 0,
+        )
+        ctx.build(draw_tbl)
+        ctx.on_mouse_release(
+            tx + tw * 0.5, ctx.win_height - row_y, mouse.LEFT, 0,
+        )
+        ctx.build(draw_tbl)
+        self.assertIsNotNone(ctx.focused_editor)
+        ctx.on_text_motion(common.MOTION_UP)
+        ctx.build(draw_tbl)
+        self.assertAlmostEqual(rows[0]['n'], 2.51)
+
+    def test_qt_mouse_lock_coalesced_warp(self) -> None:
+        os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
+        try:
+            from pyggy import qt as qt_mod
+        except ImportError:
+            self.skipTest('PySide6/PySide2 not installed')
+
+        app = qt_mod.QtWidgets.QApplication.instance()
+        if app is None:
+            app = qt_mod.QtWidgets.QApplication([])
+
+        QtCore = qt_mod.QtCore
+        left_btn = qt_mod._enum(QtCore.Qt, 'MouseButton', 'LeftButton')
+        no_mod = qt_mod._enum(QtCore.Qt, 'KeyboardModifier', 'NoModifier')
+        widget = qt_mod.PyggyWidget(lambda _l: None)
+        widget.resize(400, 300)
+
+        deltas: list[tuple[float, float]] = []
+        orig_drag = widget.ui.on_mouse_drag
+
+        def capture_drag(
+            x: float, y: float, dx: float, dy: float,
+            btns: int, mods: int,
+        ) -> None:
+            deltas.append((dx, dy))
+            orig_drag(x, y, dx, dy, btns, mods)
+
+        widget.ui.on_mouse_drag = capture_drag  # type: ignore[method-assign]
+        widget._lock_active = True
+        widget._lock_bounds = QtCore.QRect(0, 0, 1000, 800)
+        widget._lock_anchor = QtCore.QPoint(500, 400)
+        widget._lock_last = (960.0, 400.0)
+        widget._lock_warping = False
+
+        class FakeMoveEvent:
+            def __init__(self, gx: float, gy: float) -> None:
+                self._pt = QtCore.QPointF(gx, gy)
+
+            def globalPosition(self) -> Any:  # noqa: N802
+                return self._pt
+
+            def buttons(self) -> Any:
+                return left_btn
+
+            def modifiers(self) -> Any:
+                return no_mod
+
+        # Normal move +10px -> reaches 970 (within 24px of right edge -> warps)
+        widget.mouseMoveEvent(FakeMoveEvent(970.0, 400.0))
+        # Approach right edge further (980 -> triggers warp to 500)
+        widget.mouseMoveEvent(FakeMoveEvent(980.0, 400.0))
+        self.assertTrue(widget._lock_warping)
+        # In-flight pre-warp event at 985 -> +5px (still warping)
+        widget.mouseMoveEvent(FakeMoveEvent(985.0, 400.0))
+        self.assertTrue(widget._lock_warping)
+        # Coalesced warp (500) + next user move (+6px) arrives at 506
+        widget.mouseMoveEvent(FakeMoveEvent(506.0, 400.0))
+        self.assertFalse(widget._lock_warping)
+        # Subsequent normal move at 516 -> +10px
+        widget.mouseMoveEvent(FakeMoveEvent(516.0, 400.0))
+        self.assertEqual(
+            deltas,
+            [
+                (10.0, 0.0), (10.0, 0.0), (5.0, 0.0),
+                (6.0, 0.0), (10.0, 0.0),
+            ],
+        )
+
 
 if __name__ == '__main__':
     unittest.main()

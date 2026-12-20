@@ -4,6 +4,7 @@ This module has zero Pyglet dependency and never mutates application data
 with UI state.
 """
 
+from decimal import Decimal, InvalidOperation
 import math
 from typing import Any
 
@@ -93,3 +94,134 @@ def format_number(
     if is_int:
         return str(int(round(value)))
     return f'{float(value):.{precision}f}'
+
+
+def nudge_number_text(
+    raw: str,
+    caret_pos: int,
+    direction: int,
+    is_int: bool,
+    min_val: int | float | None = None,
+    max_val: int | float | None = None,
+    max_decimals: int = 8,
+) -> tuple[str, int, int | float] | None:
+    """Nuke-style increment/decrement of the decimal place after caret_pos
+
+    Always targets the digit after the caret (skipping '.' or '-'). At the
+    end of a float, nudges the next implicit decimal place and appends it.
+    Returns (new_text, new_caret_pos, numeric_value) or None if raw is not a
+    valid finite number.
+    """
+    lead = len(raw) - len(raw.lstrip())
+    text = raw.strip()
+    if not text:
+        return None
+    try:
+        val = Decimal(text)
+    except InvalidOperation:
+        return None
+    if not val.is_finite():
+        return None
+    if 'e' in text or 'E' in text:
+        text = format(val, 'f')
+        pos = len(text)
+    else:
+        pos = max(0, min(len(text), caret_pos - lead))
+
+    dot = text.find('.')
+    decimals = 0 if (is_int or dot == -1) else (len(text) - dot - 1)
+
+    # Always pick the first digit at or after caret (never backwards on float)
+    target = -1
+    for i in range(pos, len(text)):
+        if text[i].isdigit():
+            target = i
+            break
+
+    was_int_end = False
+    if target >= 0:
+        if dot == -1:
+            exp = (len(text) - 1) - target
+        elif target < dot:
+            exp = (dot - 1) - target
+        else:
+            exp = dot - target
+        if is_int and exp < 0:
+            exp = 0
+    elif not is_int and decimals < max_decimals:
+        decimals += 1
+        exp = -decimals
+    else:
+        for i in range(len(text) - 1, -1, -1):
+            if text[i].isdigit():
+                target = i
+                break
+        if target < 0:
+            return None
+        exp = 0 if is_int else -decimals
+        was_int_end = is_int
+
+    step = Decimal(1).scaleb(exp)
+    new_val = val + (step if direction >= 0 else -step)
+    if min_val is not None:
+        lo = Decimal(str(min_val))
+        if new_val < lo:
+            new_val = lo
+    if max_val is not None:
+        hi = Decimal(str(max_val))
+        if new_val > hi:
+            new_val = hi
+    if new_val == 0:
+        new_val = Decimal(0)
+
+    if is_int:
+        num: int | float = int(round(new_val))
+        new_text = str(num)
+    else:
+        num = float(new_val)
+        new_text = (
+            f'{new_val:.{decimals}f}' if decimals > 0 else f'{new_val:.0f}'
+        )
+
+    new_dot = new_text.find('.')
+    if was_int_end:
+        new_pos = len(new_text)
+    elif new_dot == -1:
+        new_pos = len(new_text) - 1 - exp
+    elif exp >= 0:
+        new_pos = new_dot - 1 - exp
+    else:
+        new_pos = new_dot - exp
+    min_pos = 1 if new_text.startswith('-') else 0
+    new_pos = max(min_pos, min(len(new_text), new_pos))
+    return new_text, new_pos, num
+
+
+def extend_number_decimal(
+    raw: str,
+    caret_pos: int,
+    is_int: bool,
+    max_decimals: int = 8,
+) -> tuple[str, int] | None:
+    """Append '.0' or '0' when pressing Right at the end of a float"""
+    if is_int or caret_pos != len(raw):
+        return None
+    text = raw.strip()
+    if not text:
+        return None
+    try:
+        val = Decimal(text)
+    except InvalidOperation:
+        return None
+    if not val.is_finite():
+        return None
+    if 'e' in text or 'E' in text:
+        text = format(val, 'f')
+    dot = text.find('.')
+    if dot == -1:
+        new_text = text + '.0'
+    else:
+        if len(text) - dot - 1 >= max_decimals:
+            return None
+        new_text = text + '0'
+    return new_text, len(new_text)

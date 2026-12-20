@@ -1915,16 +1915,52 @@ def _render_table_edit_cell(
         ):
             ui.mark_modified(widget_id)
 
+    is_num = isinstance(val, (int, float)) and not isinstance(val, bool)
+    is_int = isinstance(val, int) and not isinstance(val, bool)
+    step_fn: Any = None
+    if is_num:
+        def _step(direction: int) -> bool:
+            doc = bundle['doc']
+            caret = bundle['caret']
+            if direction == 0:
+                ext = prop.extend_number_decimal(
+                    doc.text, caret.position, is_int,
+                )
+                if ext is None:
+                    return False
+                new_text, new_pos = ext
+                caret.mark = None
+                bundle['layout'].set_selection(0, 0)
+                doc.text = new_text
+                caret.position = new_pos
+                return True
+            res = prop.nudge_number_text(
+                doc.text, caret.position, direction, is_int, min_val, max_val,
+            )
+            if res is None:
+                return False
+            new_text, new_pos, num = res
+            caret.mark = None
+            bundle['layout'].set_selection(0, 0)
+            if doc.text != new_text:
+                doc.text = new_text
+            caret.position = new_pos
+            _set_table_cell(row_obj, key, num)
+            ui.mark_modified(widget_id)
+            return True
+
+        step_fn = _step
+
     if just_started:
         bundle['doc'].text = '' if val is None else str(val)
         ui.focus_text_editor(
             cell_id, bundle, edit_rect, on_change=None, on_commit=_commit,
-            multiline=False, select_all=True,
+            multiline=False, select_all=True, on_step=step_fn,
         )
     else:
         ui.register_focused_editor(
             cell_id, bundle, edit_rect, on_change=None, on_commit=_commit,
-            multiline=False,
+            multiline=False, on_step=step_fn,
         )
         bundle['caret'].visible = True
     if in_body and ui.point_in_rect(edit_rect):

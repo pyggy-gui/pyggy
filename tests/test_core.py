@@ -94,6 +94,12 @@ class FakeCaret:
         if motion == key.MOTION_BACKSPACE and self.position > 0:
             self._doc.delete_text(self.position - 1, self.position)
             self.position -= 1
+        elif motion == key.MOTION_LEFT:
+            self.mark = None
+            self.position = max(0, self.position - 1)
+        elif motion == key.MOTION_RIGHT:
+            self.mark = None
+            self.position = min(len(self._doc.text), self.position + 1)
 
     def on_text_motion_select(self, _motion: int) -> None:
         if self.mark is None:
@@ -953,6 +959,71 @@ class TestLayoutAndWidgets(unittest.TestCase):
         ax, ay, aw, ah = ctx.rects[b_ok]
         click_at(ctx, draw_ui, ax + aw * 0.5, ay + ah * 0.5)
         self.assertEqual(clicks, ['allowed'])
+
+    def test_nuke_style_nudge_number_text(self) -> None:
+        from pyggy import prop
+
+        # Always targets digit after caret (skips '.', appends decimal at end)
+        expected = [
+            (0, '22.345', 0),
+            (1, '13.345', 1),
+            (2, '12.445', 3),
+            (3, '12.445', 3),
+            (4, '12.355', 4),
+            (5, '12.346', 5),
+            (6, '12.3451', 6),
+        ]
+        for pos, want_txt, want_pos in expected:
+            res = prop.nudge_number_text('12.345', pos, 1, False)
+            self.assertIsNotNone(res)
+            self.assertEqual(res[0], want_txt)
+            self.assertEqual(res[1], want_pos)
+
+        # Float without dot at end appends '.1' with caret before '1'
+        self.assertEqual(
+            prop.nudge_number_text('5', 1, 1, False), ('5.1', 2, 5.1),
+        )
+
+        # Carry and borrow keep caret anchored to the same decimal column
+        txt, pos, _ = prop.nudge_number_text('9.9', 0, 1, False)
+        self.assertEqual((txt, pos), ('10.9', 1))
+        txt, pos, _ = prop.nudge_number_text(txt, pos, -1, False)
+        self.assertEqual((txt, pos), ('9.9', 0))
+
+        # Crossing zero preserves decimal column and avoids '-0.00'
+        txt, pos, _ = prop.nudge_number_text('0.01', 3, -1, False)
+        self.assertEqual((txt, pos), ('0.00', 3))
+        txt, pos, _ = prop.nudge_number_text(txt, pos, -1, False)
+        self.assertEqual((txt, pos), ('-0.01', 4))
+        txt, pos, _ = prop.nudge_number_text(txt, pos, 1, False)
+        self.assertEqual((txt, pos), ('0.00', 3))
+
+        # Int nudging and min/max clamping
+        self.assertEqual(
+            prop.nudge_number_text('64', 0, 1, True), ('74', 0, 74),
+        )
+        self.assertEqual(
+            prop.nudge_number_text('64', 2, 1, True), ('65', 2, 65),
+        )
+        self.assertEqual(
+            prop.nudge_number_text('64', 1, 1, True, max_val=64),
+            ('64', 1, 64),
+        )
+
+        # Right past the end of a float appends '.0' or '0' (up to max)
+        self.assertEqual(
+            prop.extend_number_decimal('5', 1, False), ('5.0', 3),
+        )
+        self.assertEqual(
+            prop.extend_number_decimal('1.25', 4, False), ('1.250', 5),
+        )
+        self.assertIsNone(prop.extend_number_decimal('5', 1, True))
+        self.assertIsNone(prop.extend_number_decimal('1.25', 2, False))
+        self.assertIsNone(
+            prop.extend_number_decimal(
+                '1.12345678', 10, False, max_decimals=8,
+            ),
+        )
 
 
 if __name__ == '__main__':

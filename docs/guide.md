@@ -360,8 +360,8 @@ layout.prop(app_data, 'active', label='Active', widget='checkbox')
 
 ### `int` & `float` - Draggable number & slider
 
-- **Drag horizontally** to adjust value (hold `Shift` for fine precision).
-- **Single-click** to enter keyboard text-entry mode (`Enter` commits, `Esc` cancels).
+- **Drag horizontally** to adjust value (hold `Shift` for fine precision). On draggable numeric fields and the `color` value bar, the pointer locks while dragging so screen edges never limit travel, and restores to its starting position on release.
+- **Single-click** to enter keyboard text-entry mode (`Enter` commits, `Esc` cancels). While editing any numeric field (including `vec`, `color`, and numeric `table` cells), press `Up` / `Down` to nudge the exact decimal place after the cursor live (Nuke-style; at the end of a float it appends the next decimal place), or press `Right` past the end of a float to append a `0` / `.0`.
 
 ```python
 # Draggable int / float (default)

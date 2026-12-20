@@ -131,6 +131,7 @@ class UiContext:
         self._drop_pos: tuple[float, float] | None = None
         self.cursor = 'default'
         self._applied_cursor = 'default'
+        self._mouse_locked = False
 
         # Interaction state (never stored in app_data)
         self.hot_id: Any = None
@@ -292,6 +293,16 @@ class UiContext:
         """Request a contextual pointer cursor for the current frame."""
         self.cursor = name
 
+    def set_mouse_lock(self, locked: bool) -> None:
+        """Lock/hide pointer for infinite relative drag, or restore it"""
+        locked = bool(locked)
+        if locked == self._mouse_locked:
+            return
+        self._mouse_locked = locked
+        hook = self.hooks.get('mouse_lock')
+        if hook is not None:
+            hook(locked)
+
     def request_redraw(self) -> None:
         """Mark the UI dirty so the next event-loop tick repaints once."""
         self.needs_redraw = True
@@ -330,6 +341,7 @@ class UiContext:
         self.close_menu()
         self.close_popup()
         self._cancel_tooltip()
+        self.set_mouse_lock(False)
         self.active_id = None
         self.drag_state = None
         self.scroll_drag = None
@@ -728,6 +740,7 @@ class UiContext:
         on_change: Callable[[str], None] | None,
         on_commit: Callable[[str], None] | None,
         multiline: bool,
+        on_step: Callable[[int], bool] | None = None,
     ) -> None:
         """Refresh the metadata of the currently focused text editor."""
         self._editor_seen = True
@@ -738,6 +751,7 @@ class UiContext:
             'on_change': on_change,
             'on_commit': on_commit,
             'multiline': multiline,
+            'on_step': on_step,
         }
 
     def focus_text_editor(
@@ -750,6 +764,7 @@ class UiContext:
         multiline: bool,
         click_pos: tuple[float, float] | None = None,
         select_all: bool = False,
+        on_step: Callable[[int], bool] | None = None,
     ) -> None:
         """Give keyboard focus to a text editor and position its Caret."""
         if self.focused_id != widget_id:
@@ -758,6 +773,7 @@ class UiContext:
         self.focused_id = widget_id
         self.register_focused_editor(
             widget_id, bundle, rect, on_change, on_commit, multiline,
+            on_step=on_step,
         )
         caret = bundle['caret']
         caret.visible = True
@@ -843,6 +859,7 @@ class UiContext:
                 hook(self.cursor)
 
         if self.mouse_released:
+            self.set_mouse_lock(False)
             self.active_id = None
             self.drag_state = None
             self.scroll_drag = None
@@ -850,6 +867,8 @@ class UiContext:
             self.canvas_left_id = None
             if not self.middle_down:
                 self.canvas_pan_id = None
+        elif self._mouse_locked and self.drag_state is None:
+            self.set_mouse_lock(False)
         if self.middle_released:
             self.canvas_pan_id = None
         if self.open_popup is not None:
@@ -1022,8 +1041,9 @@ class UiContext:
         modifiers: int,
     ) -> None:
         """Route drag to focused Caret, canvas pan, or draggable widgets."""
-        self.mouse_x = x
-        self.mouse_y = self.win_height - y
+        if not self._mouse_locked:
+            self.mouse_x = x
+            self.mouse_y = self.win_height - y
         self.shift_down = bool(modifiers & common.MOD_SHIFT)
         self.alt_down = bool(modifiers & common.MOD_ALT)
         self.ctrl_down = bool(modifiers & common.MOD_ACCEL)
@@ -1052,8 +1072,9 @@ class UiContext:
         self, x: float, y: float, button: int, modifiers: int,
     ) -> None:
         """Handle mouse button release."""
-        self.mouse_x = x
-        self.mouse_y = self.win_height - y
+        if not self._mouse_locked:
+            self.mouse_x = x
+            self.mouse_y = self.win_height - y
         self.shift_down = bool(modifiers & common.MOD_SHIFT)
         self.alt_down = bool(modifiers & common.MOD_ALT)
         self.ctrl_down = bool(modifiers & common.MOD_ACCEL)
@@ -1064,6 +1085,7 @@ class UiContext:
             return
         if button != common.MOUSE_LEFT:
             return
+        self.set_mouse_lock(False)
         self.mouse_down = False
         self.mouse_released = True
         self.request_redraw()
@@ -1103,6 +1125,8 @@ class UiContext:
         self.alt_down = bool(modifiers & common.MOD_ALT)
         self.ctrl_down = bool(modifiers & common.MOD_ACCEL)
         if symbol == common.KEY_ESCAPE:
+            if self._mouse_locked:
+                self.set_mouse_lock(False)
             if self.open_menu is not None:
                 self.close_menu()
                 return True
@@ -1193,6 +1217,13 @@ class UiContext:
                     and prev_id[1] == 't_edit'
                 ):
                     self.focused_id = prev_id[0]
+                return True
+
+            if (
+                editor.get('on_step') is not None
+                and symbol in (common.KEY_UP, common.KEY_DOWN)
+                and not (modifiers & common.MOD_SHORTCUT_MASK)
+            ):
                 return True
 
             if ctrl and not (modifiers & (common.MOD_SHIFT | common.MOD_ALT)):
@@ -1290,9 +1321,24 @@ class UiContext:
             return False
         if motion in (common.MOTION_COPY, common.MOTION_PASTE):
             return True
+        on_step = editor.get('on_step')
         doc = editor['bundle']['doc']
+        caret = editor['bundle']['caret']
+        if on_step is not None:
+            if motion in (common.MOTION_UP, common.MOTION_DOWN):
+                on_step(1 if motion == common.MOTION_UP else -1)
+                self.request_redraw()
+                return True
+            if (
+                motion == common.MOTION_RIGHT
+                and caret.mark is None
+                and caret.position >= len(doc.text)
+                and on_step(0)
+            ):
+                self.request_redraw()
+                return True
         before = doc.text
-        editor['bundle']['caret'].on_text_motion(motion)
+        caret.on_text_motion(motion)
         if doc.text != before:
             self._sync_editor_change()
         self.request_redraw()
@@ -1361,6 +1407,7 @@ class UiContext:
 
     def delete(self) -> None:
         """Release all timers and Pyglet GPU resources."""
+        self.set_mouse_lock(False)
         self._stop_caret_timer()
         self._cancel_tooltip()
         self.cache.delete_all()
@@ -1398,6 +1445,8 @@ class App:
         self._in_draw = False
         self._closed = False
         self._cursors: dict[str, Any] = {}
+        self._lock_pos: tuple[int, int] | None = None
+        self._lock_skip_warp = False
         enable_drops = bool(file_drops or on_file_drop is not None)
         self.window = pyglet.window.Window(
             width=width,
@@ -1419,6 +1468,7 @@ class App:
             hooks={
                 'redraw': self._schedule_redraw,
                 'cursor': self._apply_cursor,
+                'mouse_lock': self._apply_mouse_lock,
                 'file_drop': on_file_drop,
             },
         )
@@ -1475,10 +1525,12 @@ class App:
 
         @win.event
         def on_mouse_leave(_x: float, _y: float) -> None:
-            self.ui.on_mouse_leave()
+            if not self.ui._mouse_locked:
+                self.ui.on_mouse_leave()
 
         @win.event
         def on_deactivate() -> None:
+            self.ui.set_mouse_lock(False)
             if self.ui.focused_id is not None:
                 self.ui.clear_focus(commit=True)
 
@@ -1497,6 +1549,16 @@ class App:
             buttons: int,
             modifiers: int,
         ) -> None:
+            if self._lock_skip_warp:
+                self._lock_skip_warp = False
+                cx = self.ui.win_width * 0.5
+                cy = self.ui.win_height * 0.5
+                if (
+                    abs(x - cx) <= 2.0
+                    and abs(y - cy) <= 2.0
+                    and (abs(dx) > 10.0 or abs(dy) > 10.0)
+                ):
+                    return
             self.ui.on_mouse_drag(x, y, dx, dy, buttons, modifiers)
 
         @win.event
@@ -1583,8 +1645,34 @@ class App:
         else:
             self._finish_close(0.0)
 
-    def _apply_cursor(self, name: str) -> None:
+    def _apply_mouse_lock(self, locked: bool) -> None:
         if self._closed or self.window.context is None:
+            return
+        if locked:
+            self._lock_pos = (
+                int(round(self.ui.mouse_x)),
+                int(round(self.ui.win_height - self.ui.mouse_y)),
+            )
+            self._lock_skip_warp = True
+            self.window.set_exclusive_mouse(True)
+        else:
+            self._lock_skip_warp = False
+            self.window.set_exclusive_mouse(False)
+            if self._lock_pos is not None:
+                lx, ly = self._lock_pos
+                self._lock_pos = None
+                try:
+                    self.window.set_mouse_position(lx, ly)
+                except Exception:
+                    pass
+            self._apply_cursor(self.ui.cursor)
+
+    def _apply_cursor(self, name: str) -> None:
+        if (
+            self._closed
+            or self.window.context is None
+            or self.ui._mouse_locked
+        ):
             return
         if name == 'default':
             self.window.set_mouse_cursor(None)
