@@ -21,6 +21,7 @@ CornerMask = tuple[bool, bool, bool, bool]
 Radii = tuple[float, float, float, float]
 
 _ALL_CORNERS: CornerMask = (True, True, True, True)
+_AUTO_HEIGHT: Any = object()
 
 
 def _intersect_rects(a: Rect | None, b: Rect | None) -> Rect | None:
@@ -2351,7 +2352,7 @@ class Layout:
         precision: int = 2,
         items: list[Any] | tuple[Any, ...] | None = None,
         expand: bool = False,
-        height: float | None = None,
+        height: float | None = _AUTO_HEIGHT,
         enabled: bool = True,
         placeholder: str = '',
         wheel: str = 'hsv',
@@ -2362,6 +2363,8 @@ class Layout:
 
         wheel is the color wheel mode of widget='color': 'hsv' to pick a
         color, 'offset' to shift a color around 0, negative values included.
+        Pass height=None on widget='text_area' to fill remaining vertical
+        space.
         """
         target = self._target()
         if target._suppressed:
@@ -2373,7 +2376,8 @@ class Layout:
         kind = prop.resolve_widget(value, widget)
         lbl = prop.default_label(key) if label is None else label
         row_h = self.ui.theme['row_height']
-        h = row_h if height is None else height
+        explicit_h = None if height is _AUTO_HEIGHT else height
+        h = row_h if explicit_h is None else explicit_h
         prev_rect = self.ui.rects.get(wid)
 
         if kind in ('toggle', 'checkbox'):
@@ -2398,9 +2402,12 @@ class Layout:
                 widgets.render_prop_text_area if is_area
                 else widgets.render_prop_str
             )
-            leaf_h = (
-                (110.0 if is_area else row_h) if height is None else height
-            )
+            if is_area:
+                leaf_h: float | None = (
+                    110.0 if height is _AUTO_HEIGHT else height
+                )
+            else:
+                leaf_h = h
             self._add_leaf(
                 target, wid, leaf_h,
                 lambda rect, rad: render_fn(
@@ -2458,13 +2465,13 @@ class Layout:
                 raise ValueError(f"wheel must be 'hsv' or 'offset': {wheel!r}")
             count = min(4, len(value))
             col_h = (
-                widgets.color_expanded_height(count, lbl, row_h, height)
+                widgets.color_expanded_height(count, lbl, row_h, explicit_h)
                 if expand else row_h
             )
             changed = (
                 widgets.interact_prop_color(
                     self.ui, wid, prev_rect, data, key, lbl, expand,
-                    wheel_h=height, wheel=wheel,
+                    wheel_h=explicit_h, wheel=wheel,
                 )
                 if is_en else False
             )
@@ -2472,7 +2479,7 @@ class Layout:
                 target, wid, col_h,
                 lambda rect, rad: widgets.render_prop_color(
                     self.ui, wid, rect, data, key, lbl,
-                    expand=expand, radii=rad, wheel_h=height, wheel=wheel,
+                    expand=expand, radii=rad, wheel_h=explicit_h, wheel=wheel,
                 ),
                 enabled=is_en,
             )

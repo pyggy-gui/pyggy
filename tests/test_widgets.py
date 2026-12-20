@@ -2587,6 +2587,45 @@ class TestNavigationAndWidgets(unittest.TestCase):
         # 210px total * (0.25 * step=0.1) = +5.25 -> 1.25 + 5.25 = 6.5
         self.assertAlmostEqual(data['val'], 6.5)
 
+        # Clamped int spinbox has zero overshoot dead-zone when reversing
+        bounded: dict[str, Any] = {'font_size': 10}
+
+        def draw_bounded(layout: Any) -> None:
+            layout.prop(
+                bounded, 'font_size', label='font_size',
+                min_val=7, max_val=20, step=1, precision=0,
+            )
+
+        locks.clear()
+        ctx.build(draw_bounded)
+        fid = next(
+            k for k in ctx.rects if isinstance(k, tuple) and 'font_size' in k
+        )
+        fx, fy, fw, fh = ctx.rects[fid]
+        f_gl_y = ctx.win_height - (fy + fh * 0.5)
+        ctx.on_mouse_press(fx + 20.0, f_gl_y, mouse.LEFT, 0)
+        ctx.build(draw_bounded)
+        # Drag far right past max_val (20), then immediately left -8px -> 18
+        ctx.on_mouse_drag(fx + 24.0, f_gl_y, 4.0, 0.0, mouse.LEFT, 0)
+        ctx.build(draw_bounded)
+        ctx.on_mouse_drag(fx + 24.0, f_gl_y, 400.0, 0.0, mouse.LEFT, 0)
+        ctx.build(draw_bounded)
+        self.assertEqual(bounded['font_size'], 20)
+        ctx.on_mouse_drag(fx + 24.0, f_gl_y, -8.0, 0.0, mouse.LEFT, 0)
+        ctx.build(draw_bounded)
+        self.assertEqual(bounded['font_size'], 18)
+        # Drag far left past min_val (7), then immediately right +8px -> 9
+        ctx.on_mouse_drag(fx + 24.0, f_gl_y, -400.0, 0.0, mouse.LEFT, 0)
+        ctx.build(draw_bounded)
+        self.assertEqual(bounded['font_size'], 7)
+        ctx.on_mouse_drag(fx + 24.0, f_gl_y, 8.0, 0.0, mouse.LEFT, 0)
+        ctx.build(draw_bounded)
+        self.assertEqual(bounded['font_size'], 9)
+        ctx.on_mouse_release(fx + 24.0, f_gl_y, mouse.LEFT, 0)
+        ctx.build(draw_bounded)
+        self.assertEqual(locks, [True, False])
+        ctx.build(draw_ui)
+
         # Colorwheel vbar -> engages mouse lock and accumulates infinite -dy
         locks.clear()
         cid = next(
@@ -2863,6 +2902,27 @@ class TestNavigationAndWidgets(unittest.TestCase):
         )
         ctx.build(draw_ui)
         self.assertEqual(locks, [True, False])
+
+    def test_text_area_height_none_fills_remaining_space(self) -> None:
+        ctx, _ = make_headless_ui(400.0, 500.0)
+        data = {'a': 'hello', 'b': 'world'}
+
+        def draw_ui(layout: Any) -> None:
+            layout.label('Header')
+            layout.prop(data, 'a', label='', widget='text_area', height=None)
+
+        ctx.build(draw_ui)
+        aid = next(k for k in ctx.rects if isinstance(k, tuple) and 'a' in k)
+        # Should stretch far past the default 110px to fill the 500px window
+        self.assertGreater(ctx.rects[aid][3], 400.0)
+
+        # Default (omitted height) keeps 110px natural height
+        def draw_default(layout: Any) -> None:
+            layout.prop(data, 'b', label='', widget='text_area')
+
+        ctx.build(draw_default)
+        bid = next(k for k in ctx.rects if isinstance(k, tuple) and 'b' in k)
+        self.assertAlmostEqual(ctx.rects[bid][3], 110.0)
 
 
 if __name__ == '__main__':

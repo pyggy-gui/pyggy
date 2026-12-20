@@ -1550,15 +1550,12 @@ class App:
             modifiers: int,
         ) -> None:
             if self._lock_skip_warp:
-                self._lock_skip_warp = False
                 cx = self.ui.win_width * 0.5
                 cy = self.ui.win_height * 0.5
-                if (
-                    abs(x - cx) <= 2.0
-                    and abs(y - cy) <= 2.0
-                    and (abs(dx) > 10.0 or abs(dy) > 10.0)
-                ):
-                    return
+                if abs(x - cx) <= 2.0 and abs(y - cy) <= 2.0:
+                    self._lock_skip_warp = False
+                    if abs(dx) > 10.0 or abs(dy) > 10.0:
+                        return
             self.ui.on_mouse_drag(x, y, dx, dy, buttons, modifiers)
 
         @win.event

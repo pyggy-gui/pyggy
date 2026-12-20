@@ -623,8 +623,8 @@ def interact_prop_number(
         ui.drag_state = {
             'id': widget_id,
             'start_x': ui.mouse_x,
-            'accum_dx': 0.0,
-            'start_value': value,
+            'prev_x': ui.mouse_x,
+            'cur_val': float(value),
             'moved': False,
         }
 
@@ -636,21 +636,28 @@ def interact_prop_number(
     changed = False
 
     if is_dragging and ui.mouse_down:
-        if ui._mouse_locked:
-            ui.drag_state['accum_dx'] += ui.mouse_dx
-            dx = ui.drag_state['accum_dx']
+        step_dx = 0.0
+        if not ui.drag_state['moved']:
+            total_dx = ui.mouse_x - ui.drag_state['start_x']
+            if abs(total_dx) >= 3.0:
+                ui.drag_state['moved'] = True
+                ui.drag_state['prev_x'] = ui.mouse_x
+                step_dx = total_dx
+                if widget != 'slider':
+                    ui.set_mouse_lock(True)
+        elif ui._mouse_locked:
+            step_dx = ui.mouse_dx
         else:
-            dx = ui.mouse_x - ui.drag_state['start_x']
-        if not ui.drag_state['moved'] and abs(dx) >= 3.0:
-            ui.drag_state['moved'] = True
-            ui.drag_state['accum_dx'] = dx
-            if widget != 'slider':
-                ui.set_mouse_lock(True)
-        if ui.drag_state['moved']:
-            new_val = _compute_drag_value(
-                ui, rect, dx, ui.drag_state['start_value'],
+            step_dx = ui.mouse_x - ui.drag_state['prev_x']
+            ui.drag_state['prev_x'] = ui.mouse_x
+        if ui.drag_state['moved'] and (
+            step_dx != 0.0 or widget == 'slider'
+        ):
+            new_val, cur_val = _compute_drag_value(
+                ui, rect, step_dx, ui.drag_state['cur_val'],
                 is_int, widget, min_val, max_val, step,
             )
+            ui.drag_state['cur_val'] = cur_val
             if new_val != value:
                 _set_num(data, key, index, new_val)
                 changed = True
@@ -758,24 +765,29 @@ def render_prop_number(
 def _compute_drag_value(
     ui: Any,
     rect: Rect,
-    dx: float,
-    start_value: int | float,
+    step_dx: float,
+    cur_val: float,
     is_int: bool,
     widget: str,
     min_val: int | float | None,
     max_val: int | float | None,
     step: int | float | None,
-) -> int | float:
-    """Compute updated numeric value during a mouse drag."""
+) -> tuple[int | float, float]:
+    """Compute updated numeric value and clamped accumulator during drag"""
     fine = 0.1 if ui.shift_down else 1.0
     if widget == 'slider' and min_val is not None and max_val is not None:
         x, _, w, _ = rect
         span = max_val - min_val
         if ui.shift_down:
-            raw = start_value + (dx / max(1.0, w)) * span * 0.1
+            next_cur = float(
+                prop.clamp_value(
+                    cur_val + (step_dx / max(1.0, w)) * span * 0.1,
+                    min_val, max_val,
+                ),
+            )
         else:
             ratio = max(0.0, min(1.0, (ui.mouse_x - x) / max(1.0, w)))
-            raw = min_val + ratio * span
+            next_cur = float(min_val + ratio * span)
     else:
         if step is not None:
             rate = step * 0.25 * fine
@@ -783,13 +795,17 @@ def _compute_drag_value(
             rate = 0.25 * fine
         else:
             rate = 0.02 * fine
-        raw = start_value + dx * rate
+        next_cur = float(
+            prop.clamp_value(cur_val + step_dx * rate, min_val, max_val),
+        )
 
+    raw: float = next_cur
     if step is not None and step > 0 and not ui.shift_down:
         raw = round(raw / step) * step
 
     clamped = prop.clamp_value(raw, min_val, max_val)
-    return int(round(clamped)) if is_int else float(clamped)
+    out: int | float = int(round(clamped)) if is_int else float(clamped)
+    return out, next_cur
 
 
 def _commit_number_text(
@@ -1481,16 +1497,25 @@ def render_prop_color(
         )
         if count >= 4:
             ax, ay, aw, ah = ctrl_rect
-            bar_h = 3.0
-            alpha_w = max(
-                1.0, (aw - 2.0) * max(0.0, min(1.0, float(seq[3]))),
-            )
-            ui.draw_rect(
-                (widget_id, 'alpha'),
-                (ax + 1.0, ay + ah - bar_h - 1.0, alpha_w, bar_h),
-                (0.922, 0.922, 0.922, 1.0),
-                ui.layer(graphics.LAYER_WIDGET_FG),
-            )
+            bar_h = 2.0
+            inset = max(1.0, border)
+            rl = min(ah * 0.5, rad[3])
+            rr = min(ah * 0.5, rad[2])
+            dl = max(0.0, rl * rl - (rl - inset) ** 2)
+            dr = max(0.0, rr * rr - (rr - inset) ** 2)
+            pad_l = inset if rl <= inset else rl - math.sqrt(dl) + 1.0
+            pad_r = inset if rr <= inset else rr - math.sqrt(dr) + 1.0
+            max_w = max(1.0, aw - pad_l - pad_r)
+            alpha_w = max_w * max(0.0, min(1.0, float(seq[3])))
+            if alpha_w >= 0.5:
+                bar_r = bar_h * 0.5 if (rl > inset or rr > inset) else 0.0
+                ui.draw_rect(
+                    (widget_id, 'alpha'),
+                    (ax + pad_l, ay + ah - bar_h - inset, alpha_w, bar_h),
+                    theme['text_active'],
+                    ui.layer(graphics.LAYER_WIDGET_FG),
+                    radii=(bar_r, bar_r, bar_r, bar_r),
+                )
         return
 
     hdr_rect, wheel_rect, vbar_rect, rgb_rects, alpha_rect = (

@@ -164,6 +164,7 @@ See the full API reference and examples in [docs/guide.md](docs/guide.md).
 
 ```bash
 python3 demos/demo_all.py  # All-in-one showcase of every feature (Pyglet or --qt)
+python3 demos/demo_theme_editor.py  # Live theme editor: edit, preview, load/save JSON (Pyglet or --qt)
 python3 demos/demo_core.py  # Core widgets, aligned layouts, live theme
 python3 demos/demo_overlays.py  # Scrollable frames, text_area, overlays, list_view, Save/Load JSON
 python3 demos/demo_canvas.py  # Interactive pan/zoom Canvas node graph
