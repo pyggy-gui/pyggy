@@ -2760,6 +2760,110 @@ class TestNavigationAndWidgets(unittest.TestCase):
             ],
         )
 
+    def test_color_wheel_shift_relative_and_ctrl_axis_lock(self) -> None:
+        from pyggy import common, widgets
+
+        ctx, _ = make_headless_ui(400.0, 320.0)
+        locks: list[bool] = []
+        ctx.hooks['mouse_lock'] = locks.append
+        # Red with s=0.5, v=1.0 (hue=0.0)
+        data: dict[str, Any] = {'col': [1.0, 0.5, 0.5, 1.0]}
+
+        def draw_ui(layout: Any) -> None:
+            layout.prop(
+                data, 'col', label='col', widget='color',
+                expand=True, height=130.0,
+            )
+
+        ctx.build(draw_ui)
+        cid = next(
+            k for k in ctx.rects if isinstance(k, tuple) and 'col' in k
+        )
+        _, wheel_rect, _, _, _ = widgets._color_picker_rects(
+            ctx.rects[cid], 4, 'col', ctx.theme['row_height'],
+            ctx.theme['border_width'], wheel_h=130.0,
+        )
+        wx, wy, wd, wh = wheel_rect
+        cx = wx + wd * 0.5
+        cy = wy + wh * 0.5
+
+        # 1. Shift+click locks pointer and must NOT jump the color
+        start_x = cx - 30.0
+        start_y = cy - 20.0
+        ctx.on_mouse_press(
+            start_x, ctx.win_height - start_y, mouse.LEFT, common.MOD_SHIFT,
+        )
+        ctx.build(draw_ui)
+        self.assertEqual(locks, [True])
+        self.assertEqual(data['col'], [1.0, 0.5, 0.5, 1.0])
+
+        # Drag +20px right with Shift (frozen cursor) -> subtle relative shift
+        ctx.on_mouse_drag(
+            start_x, ctx.win_height - start_y, 20.0, 0.0,
+            mouse.LEFT, common.MOD_SHIFT,
+        )
+        ctx.build(draw_ui)
+        h1, s1, _ = widgets._rgb_to_hsv_state(ctx, cid, data['col'])
+        self.assertAlmostEqual(h1, 0.0, places=3)
+        self.assertGreater(s1, 0.5)
+        self.assertLess(s1, 0.6)
+        ctx.on_mouse_release(
+            start_x, ctx.win_height - start_y, mouse.LEFT, 0,
+        )
+        ctx.build(draw_ui)
+        self.assertEqual(locks, [True, False])
+
+        # 2. Ctrl+click + radial drag -> locks pointer + Hue, only changes Sat
+        locks.clear()
+        data['col'] = [1.0, 0.5, 0.5, 1.0]
+        ctx.build(draw_ui)
+        rx = cx + 25.0
+        ry = cy
+        ctx.on_mouse_press(
+            rx, ctx.win_height - ry, mouse.LEFT, common.MOD_ACCEL,
+        )
+        ctx.build(draw_ui)
+        self.assertEqual(locks, [True])
+        self.assertEqual(data['col'], [1.0, 0.5, 0.5, 1.0])
+        ctx.on_mouse_drag(
+            rx, ctx.win_height - ry, 20.0, 3.0,
+            mouse.LEFT, common.MOD_ACCEL,
+        )
+        ctx.build(draw_ui)
+        self.assertEqual(ctx.drag_state['ctrl_mode'], 'sat')
+        h2, s2, _ = widgets._rgb_to_hsv_state(ctx, cid, data['col'])
+        self.assertAlmostEqual(h2, 0.0, places=4)
+        self.assertGreater(s2, 0.7)
+        ctx.on_mouse_release(
+            rx, ctx.win_height - ry, mouse.LEFT, 0,
+        )
+        ctx.build(draw_ui)
+        self.assertEqual(locks, [True, False])
+
+        # 3. Ctrl+click + tangential drag -> locks pointer + Sat, changes Hue
+        locks.clear()
+        data['col'] = [1.0, 0.5, 0.5, 1.0]
+        ctx.build(draw_ui)
+        ctx.on_mouse_press(
+            rx, ctx.win_height - ry, mouse.LEFT, common.MOD_ACCEL,
+        )
+        ctx.build(draw_ui)
+        self.assertEqual(locks, [True])
+        ctx.on_mouse_drag(
+            rx, ctx.win_height - ry, 0.0, 25.0,
+            mouse.LEFT, common.MOD_ACCEL,
+        )
+        ctx.build(draw_ui)
+        self.assertEqual(ctx.drag_state['ctrl_mode'], 'hue')
+        h3, s3, _ = widgets._rgb_to_hsv_state(ctx, cid, data['col'])
+        self.assertAlmostEqual(s3, 0.5, places=3)
+        self.assertGreater(h3, 0.08)
+        ctx.on_mouse_release(
+            rx, ctx.win_height - ry, mouse.LEFT, 0,
+        )
+        ctx.build(draw_ui)
+        self.assertEqual(locks, [True, False])
+
 
 if __name__ == '__main__':
     unittest.main()

@@ -411,7 +411,9 @@ app_data['tint'] = [0.9, 0.5, 0.6, 1.0]
 layout.prop(app_data, 'tint', label='tint', widget='color')
 
 # Inline HSV color wheel + infinite vertical HDR value bar + RGB/(A) fields
-# (drag value bar up/down freely, Shift for fine control, double-click resets to 1.0)
+# (Shift+drag on wheel for relative fine adjustment without jumping,
+#  Ctrl+drag to lock Hue on radial motion or Saturation on circular motion;
+#  drag value bar up/down freely, Shift for fine control, double-click resets to 1.0)
 layout.prop(
     app_data, 'tint', label='tint', widget='color', expand=True, height=132,
 )

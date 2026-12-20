@@ -1172,6 +1172,20 @@ def _color_picker_rects(
     return hdr_rect, wheel_rect, vbar_rect, rgb_rects, alpha_rect
 
 
+def _wheel_radial_unit(
+    vx: float, vy: float, h: float, s: float,
+) -> tuple[float, float]:
+    """Return radial unit vector along current hue, else click vector"""
+    if s > 0.05:
+        ang = h * 2.0 * math.pi
+        return (math.cos(ang), math.sin(ang))
+    dist = math.hypot(vx, vy)
+    if dist >= 6.0:
+        return (vx / dist, vy / dist)
+    ang = h * 2.0 * math.pi
+    return (math.cos(ang), math.sin(ang))
+
+
 def interact_prop_color(
     ui: Any,
     widget_id: Any,
@@ -1223,15 +1237,25 @@ def interact_prop_color(
     )
 
     if in_wheel and ui.mouse_pressed:
-        dx = ui.mouse_x - cx
-        dy = cy - ui.mouse_y
-        new_s = min(1.0, math.hypot(dx, dy) / inner_r)
-        new_h = (
-            (math.atan2(dy, dx) / (2.0 * math.pi)) % 1.0
-            if new_s > 1e-5
-            else h
-        )
-        ui.color_states[widget_id] = (new_h, new_s)
+        relative = ui.shift_down or ui.ctrl_down
+        if relative:
+            new_h, new_s = h, min(1.0, s)
+            ui.set_mouse_lock(True)
+        else:
+            dx = ui.mouse_x - cx
+            dy = cy - ui.mouse_y
+            new_s = min(1.0, math.hypot(dx, dy) / inner_r)
+            new_h = (
+                (math.atan2(dy, dx) / (2.0 * math.pi)) % 1.0
+                if new_s > 1e-5
+                else h
+            )
+            ui.color_states[widget_id] = (new_h, new_s)
+            r_out, g_out, b_out = _wheel_rgb(wheel, new_h, new_s, v)
+            _write_rgb_channels(data, key, r_out, g_out, b_out)
+            h, s = new_h, new_s
+            changed = True
+        ang = new_h * 2.0 * math.pi
         ui.drag_state = {
             'id': wheel_id,
             'kind': 'color_wheel',
@@ -1241,58 +1265,113 @@ def interact_prop_color(
             'start_v': v,
             'prev_mx': ui.mouse_x,
             'prev_my': ui.mouse_y,
-            'cur_x': math.cos(new_h * 2.0 * math.pi) * (new_s * inner_r),
-            'cur_y': math.sin(new_h * 2.0 * math.pi) * (new_s * inner_r),
+            'cur_x': math.cos(ang) * (new_s * inner_r),
+            'cur_y': math.sin(ang) * (new_s * inner_r),
+            'cur_h': new_h,
+            'cur_s': new_s,
+            'relative': relative,
+            'ctrl_active': ui.ctrl_down,
+            'ctrl_mode': None,
+            'ctrl_dx': 0.0,
+            'ctrl_dy': 0.0,
+            'ctrl_rad': _wheel_radial_unit(
+                ui.mouse_x - cx, cy - ui.mouse_y, new_h, new_s,
+            ),
         }
-        r_out, g_out, b_out = _wheel_rgb(wheel, new_h, new_s, v)
-        _write_rgb_channels(data, key, r_out, g_out, b_out)
-        h, s = new_h, new_s
-        changed = True
 
     drag = ui.drag_state
-    if (
-        drag is not None
-        and drag['id'] == wheel_id
-        and ui.mouse_down
-        and (ui.mouse_x != drag['prev_mx'] or ui.mouse_y != drag['prev_my'])
-    ):
-        if ui.shift_down:
-            dx_step = (ui.mouse_x - drag['prev_mx']) * 0.15
-            dy_step = (drag['prev_my'] - ui.mouse_y) * 0.15
-            px = drag['cur_x'] + dx_step
-            py = drag['cur_y'] + dy_step
-            dist = math.hypot(px, py)
-            if dist > drag['radius']:
-                scale = drag['radius'] / dist
-                px *= scale
-                py *= scale
-            drag['cur_x'] = px
-            drag['cur_y'] = py
+    if drag is not None and drag['id'] == wheel_id and ui.mouse_down:
+        if ui.shift_down or ui.ctrl_down:
+            drag['relative'] = True
+            ui.set_mouse_lock(True)
+        if ui._mouse_locked:
+            mdx = ui.mouse_dx
+            mdy = -ui.mouse_dy
         else:
-            px = ui.mouse_x - drag['cx']
-            py = drag['cy'] - ui.mouse_y
-            dist = math.hypot(px, py)
-            if dist > drag['radius']:
-                scale = drag['radius'] / dist
-                px *= scale
-                py *= scale
-            drag['cur_x'] = px
-            drag['cur_y'] = py
-        drag['prev_mx'] = ui.mouse_x
-        drag['prev_my'] = ui.mouse_y
-        new_s = min(1.0, math.hypot(px, py) / drag['radius'])
-        new_h = (
-            (math.atan2(py, px) / (2.0 * math.pi)) % 1.0
-            if new_s > 1e-5
-            else h
-        )
-        ui.color_states[widget_id] = (new_h, new_s)
-        r_out, g_out, b_out = _wheel_rgb(
-            wheel, new_h, new_s, drag['start_v'],
-        )
-        _write_rgb_channels(data, key, r_out, g_out, b_out)
-        h, s = new_h, new_s
-        changed = True
+            mdx = ui.mouse_x - drag['prev_mx']
+            mdy = drag['prev_my'] - ui.mouse_y
+
+        if ui.ctrl_down and not drag['ctrl_active']:
+            drag['ctrl_active'] = True
+            drag['ctrl_mode'] = None
+            drag['ctrl_dx'] = 0.0
+            drag['ctrl_dy'] = 0.0
+            drag['ctrl_rad'] = _wheel_radial_unit(
+                drag['prev_mx'] - drag['cx'],
+                drag['cy'] - drag['prev_my'],
+                drag['cur_h'],
+                drag['cur_s'],
+            )
+        elif not ui.ctrl_down and drag['ctrl_active']:
+            drag['ctrl_active'] = False
+            drag['ctrl_mode'] = None
+
+        if mdx != 0.0 or mdy != 0.0:
+            scale = 0.15 if ui.shift_down else 1.0
+            new_h = drag['cur_h']
+            new_s = drag['cur_s']
+            apply_update = True
+
+            if ui.ctrl_down:
+                rx, ry = drag['ctrl_rad']
+                if drag['ctrl_mode'] is None:
+                    drag['ctrl_dx'] += mdx
+                    drag['ctrl_dy'] += mdy
+                    if math.hypot(drag['ctrl_dx'], drag['ctrl_dy']) >= 4.0:
+                        rad_proj = abs(
+                            drag['ctrl_dx'] * rx + drag['ctrl_dy'] * ry,
+                        )
+                        tan_proj = abs(
+                            -drag['ctrl_dx'] * ry + drag['ctrl_dy'] * rx,
+                        )
+                        drag['ctrl_mode'] = (
+                            'sat' if rad_proj >= tan_proj else 'hue'
+                        )
+                        mdx = drag['ctrl_dx']
+                        mdy = drag['ctrl_dy']
+                    else:
+                        apply_update = False
+                if drag['ctrl_mode'] == 'sat':
+                    dr = (mdx * rx + mdy * ry) * scale
+                    new_s = max(0.0, min(1.0, new_s + dr / drag['radius']))
+                elif drag['ctrl_mode'] == 'hue':
+                    ang = new_h * 2.0 * math.pi
+                    dt = (-math.sin(ang) * mdx + math.cos(ang) * mdy) * scale
+                    da = dt / max(18.0, drag['radius'] * 0.7)
+                    new_h = (new_h + da / (2.0 * math.pi)) % 1.0
+                ang = new_h * 2.0 * math.pi
+                drag['cur_x'] = math.cos(ang) * (new_s * drag['radius'])
+                drag['cur_y'] = math.sin(ang) * (new_s * drag['radius'])
+            else:
+                if drag['relative']:
+                    px = drag['cur_x'] + mdx * scale
+                    py = drag['cur_y'] + mdy * scale
+                else:
+                    px = ui.mouse_x - drag['cx']
+                    py = drag['cy'] - ui.mouse_y
+                dist = math.hypot(px, py)
+                if dist > drag['radius']:
+                    k = drag['radius'] / dist
+                    px *= k
+                    py *= k
+                drag['cur_x'] = px
+                drag['cur_y'] = py
+                new_s = min(1.0, math.hypot(px, py) / drag['radius'])
+                if new_s > 1e-5:
+                    new_h = (math.atan2(py, px) / (2.0 * math.pi)) % 1.0
+
+            drag['prev_mx'] = ui.mouse_x
+            drag['prev_my'] = ui.mouse_y
+            drag['cur_h'] = new_h
+            drag['cur_s'] = new_s
+            if apply_update:
+                ui.color_states[widget_id] = (new_h, new_s)
+                r_out, g_out, b_out = _wheel_rgb(
+                    wheel, new_h, new_s, drag['start_v'],
+                )
+                _write_rgb_channels(data, key, r_out, g_out, b_out)
+                h, s = new_h, new_s
+                changed = True
 
     # --- 2. Infinite Relative Value Bar (HDR capable) ---
     vbar_id = (widget_id, 'vbar')
@@ -1447,6 +1526,32 @@ def render_prop_color(
     cy = wy + wh_px * 0.5
     inner_r = max(1.0, wd * 0.5 - border - 1.0)
     angle = h * 2.0 * math.pi
+    drag = ui.drag_state
+    if drag is not None and drag['id'] == (widget_id, 'wheel'):
+        ctrl_mode = drag.get('ctrl_mode')
+        fc = theme['focus_border']
+        guide_col = (fc[0], fc[1], fc[2], fc[3] * 0.85)
+        if ctrl_mode == 'sat':
+            cy_gl = ui.win_height - cy
+            ex = cx + math.cos(angle) * inner_r
+            ey_gl = cy_gl + math.sin(angle) * inner_r
+            ui.cache.line(
+                (widget_id, 'w_ray'), cx, cy_gl, ex, ey_gl, 2.0,
+                guide_col, ui.layer(graphics.LAYER_WIDGET_FG),
+                parent=ui.current_clip,
+            )
+        elif ctrl_mode == 'hue':
+            sr = min(1.0, s) * inner_r
+            if sr >= 3.0:
+                ui.draw_box(
+                    (widget_id, 'w_ring'),
+                    (cx - sr, cy - sr, sr * 2.0, sr * 2.0),
+                    (0.0, 0.0, 0.0, 0.0),
+                    guide_col,
+                    ui.layer(graphics.LAYER_WIDGET_FG),
+                    border=2.0,
+                    radii=(sr, sr, sr, sr),
+                )
     dot_x = cx + math.cos(angle) * (min(1.0, s) * inner_r)
     dot_y = cy - math.sin(angle) * (min(1.0, s) * inner_r)
     dot_d = 9.0
