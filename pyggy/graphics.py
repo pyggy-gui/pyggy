@@ -476,6 +476,7 @@ class PrimitiveCache:
         self.entries: dict[Any, dict[str, Any]] = {}
         self.used_keys: set[Any] = set()
         self.alpha_scale: float = 1.0
+        self.render_scale: float = 1.0
         self.groups: dict[tuple[int, graphics.Group | None], graphics.Group]
         self.groups = {}
         self._scissor_groups: dict[Any, ScissorGroup] = {}
@@ -499,27 +500,29 @@ class PrimitiveCache:
         font_name: str | list[str] | None,
         font_size: float,
     ) -> float:
-        """Return the rendered width of content in pixels."""
+        """Return the rendered width of content in logical pixels."""
         if not content:
             return 0.0
+        s = self.render_scale
+        scaled_sz = round(font_size * s, 2)
         f_key = (
             tuple(font_name) if isinstance(font_name, list) else font_name
         )
-        w_key = (f_key, font_size, content)
+        w_key = (f_key, scaled_sz, content)
         cached = self._text_widths.get(w_key)
         if cached is not None:
-            return cached
-        key = (f_key, font_size)
+            return cached / s
+        key = (f_key, scaled_sz)
         font = self._fonts.get(key)
         if font is None:
-            font = pyglet.font.load(font_name, font_size)
+            font = pyglet.font.load(font_name, scaled_sz)
             self._fonts[key] = font
         glyphs, _ = font.get_glyphs(content)
         width = float(sum(glyph.advance for glyph in glyphs))
         if len(self._text_widths) >= 2048:
             self._text_widths.clear()
         self._text_widths[w_key] = width
-        return width
+        return width / s
 
     def _get_box_program(self) -> shader.ShaderProgram:
         if self._box_program is None:
@@ -758,6 +761,16 @@ class PrimitiveCache:
     ) -> Any:
         """Create or dirty-update a 4-vertex SDF rounded box in the Batch."""
         self.used_keys.add(key)
+        s = self.render_scale
+        if s != 1.0:
+            gl_rect = (
+                gl_rect[0] * s, gl_rect[1] * s,
+                gl_rect[2] * s, gl_rect[3] * s,
+            )
+            border = border * s
+            radii = (
+                radii[0] * s, radii[1] * s, radii[2] * s, radii[3] * s,
+            )
         color_u8 = to_rgba_u8(color, self.alpha_scale)
         border_u8 = to_rgba_u8(border_color, self.alpha_scale)
         group = self._get_shader_group('box', order, parent)
@@ -839,6 +852,16 @@ class PrimitiveCache:
     ) -> Any:
         """Create or dirty-update a vertical gradient SDF rounded box."""
         self.used_keys.add(key)
+        s = self.render_scale
+        if s != 1.0:
+            gl_rect = (
+                gl_rect[0] * s, gl_rect[1] * s,
+                gl_rect[2] * s, gl_rect[3] * s,
+            )
+            border = border * s
+            radii = (
+                radii[0] * s, radii[1] * s, radii[2] * s, radii[3] * s,
+            )
         top_u8 = to_rgba_u8(top_color, self.alpha_scale)
         bot_u8 = to_rgba_u8(bottom_color, self.alpha_scale)
         border_u8 = to_rgba_u8(border_color, self.alpha_scale)
@@ -919,6 +942,13 @@ class PrimitiveCache:
     ) -> Any:
         """Create or dirty-update a GPU-shaded anti-aliased HSV wheel."""
         self.used_keys.add(key)
+        s = self.render_scale
+        if s != 1.0:
+            gl_rect = (
+                gl_rect[0] * s, gl_rect[1] * s,
+                gl_rect[2] * s, gl_rect[3] * s,
+            )
+            border = border * s
         gx, gy, w, h = gl_rect
         rad = max(1.0, min(w, h) * 0.5)
         disp_v = max(0.0, min(1.0, value))
@@ -998,6 +1028,12 @@ class PrimitiveCache:
     ) -> Any:
         """Create or dirty-update a crisp anti-aliased SDF chevron."""
         self.used_keys.add(key)
+        s = self.render_scale
+        if s != 1.0:
+            cx *= s
+            cy *= s
+            size *= s
+            thickness *= s
         color_u8 = to_rgba_u8(color, self.alpha_scale)
         group = self._get_shader_group('chevron', order, parent)
         geom_key = (cx, cy, size, direction, thickness)
@@ -1066,6 +1102,13 @@ class PrimitiveCache:
     ) -> shapes.Line:
         """Create or dirty-update a Pyglet 2.x shapes.Line."""
         self.used_keys.add(key)
+        s = self.render_scale
+        if s != 1.0:
+            x1 *= s
+            y1 *= s
+            x2 *= s
+            y2 *= s
+            thickness *= s
         color_u8 = to_rgba_u8(color, self.alpha_scale)
         group = self.get_group(order, parent)
         geom = (x1, y1, x2, y2, thickness)
@@ -1124,6 +1167,10 @@ class PrimitiveCache:
         if len(points) < 2:
             return None
         self.used_keys.add(key)
+        s = self.render_scale
+        if s != 1.0:
+            points = [(px * s, py * s) for px, py in points]
+            thickness *= s
         color_u8 = to_rgba_u8(color, self.alpha_scale)
         group = self._get_shader_group('poly', order, parent)
         pts_key = (tuple(points), thickness)
@@ -1238,7 +1285,13 @@ class PrimitiveCache:
         self.used_keys.add(key)
         alpha = max(0.0, min(1.0, float(opacity))) * self.alpha_scale
         op_u8 = max(0, min(255, int(round(alpha * 255.0))))
+        s = self.render_scale
         gx, gy, w, h = gl_rect
+        if s != 1.0:
+            gx *= s
+            gy *= s
+            w *= s
+            h *= s
         img_w = max(1.0, float(img.width))
         img_h = max(1.0, float(img.height))
         sx = max(0.001, w / img_w)
@@ -1302,8 +1355,10 @@ class PrimitiveCache:
     ) -> text.Label:
         """Create or dirty-update a Pyglet text.Label."""
         self.used_keys.add(key)
-        x = round(x)
-        y = round(y)
+        s = self.render_scale
+        x = round(x * s)
+        y = round(y * s)
+        font_size = round(font_size * s, 2)
         color_u8 = to_rgba_u8(color, self.alpha_scale)
         group = self.get_group(order, parent)
         entry = self.entries.get(key)
@@ -1376,19 +1431,21 @@ class PrimitiveCache:
     ) -> dict[str, Any]:
         """Return a persistent UnformattedDocument + Layout + Caret bundle."""
         self.used_keys.add(key)
+        s = self.render_scale
         gx, gy, w, h = gl_rect
-        gx = round(gx)
-        gy = round(gy)
-        int_w = max(1, int(round(w)))
-        int_h = max(1, int(round(h)))
+        gx = round(gx * s)
+        gy = round(gy * s)
+        int_w = max(1, int(round(w * s)))
+        int_h = max(1, int(round(h * s)))
         geom = (gx, gy, int_w, int_h)
+        scaled_font_sz = round(theme['font_size'] * s, 2)
         text_col = to_rgba_u8(theme['text'], self.alpha_scale)
         sel_bg = to_rgba_u8(theme['selection_bg'])
         sel_txt = to_rgba_u8(theme['selection_text'])
         caret_col = to_rgba_u8(theme['caret'])
         style_key = (
             theme['font_name'],
-            theme['font_size'],
+            scaled_font_sz,
             text_col,
             sel_bg,
             sel_txt,
@@ -1401,7 +1458,7 @@ class PrimitiveCache:
             doc = pyglet.text.document.UnformattedDocument('')
             doc.set_style(0, 0, {
                 'font_name': theme['font_name'],
-                'font_size': theme['font_size'],
+                'font_size': scaled_font_sz,
                 'color': text_col,
             })
             txt_layout = pyglet.text.layout.IncrementalTextLayout(
@@ -1460,7 +1517,7 @@ class PrimitiveCache:
         if entry['style'] != style_key:
             bundle['doc'].set_style(0, len(bundle['doc'].text), {
                 'font_name': theme['font_name'],
-                'font_size': theme['font_size'],
+                'font_size': scaled_font_sz,
                 'color': text_col,
             })
             txt_layout.selection_background_color = sel_bg

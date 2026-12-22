@@ -55,6 +55,7 @@ DEFAULT_THEME: dict[str, Any] = {
     'selection_bg': (0.440, 0.440, 0.440, 1.0),
     'selection_text': (0.960, 0.960, 0.960, 1.0),
     # Typography and layout metrics
+    'ui_scale': 1.0,
     'font_name': None,
     'font_size': 10,
     'row_height': 24,

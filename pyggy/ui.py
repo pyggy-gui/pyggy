@@ -121,10 +121,13 @@ class UiContext:
         cache: Any = None,
         hooks: dict[str, Callable[..., Any]] | None = None,
     ) -> None:
-        self.win_width = float(width)
-        self.win_height = float(height)
+        self.raw_width = float(width)
+        self.raw_height = float(height)
         self.pixel_ratio = 1.0
         self.theme = theme_mod.bind_theme(theme)
+        s = self.ui_scale()
+        self.win_width = max(1.0, self.raw_width / s)
+        self.win_height = max(1.0, self.raw_height / s)
         if cache is not None:
             self.batch = batch
             self.cache = cache
@@ -337,6 +340,15 @@ class UiContext:
         if size is None:
             size = self.theme['font_size']
         return self.cache.text_width(content, self.theme['font_name'], size)
+
+    def ui_scale(self) -> float:
+        """Return the clamped global UI scale factor from theme['ui_scale']"""
+        raw = self.theme.get('ui_scale', 1.0)
+        try:
+            val = float(raw)
+        except (TypeError, ValueError):
+            return 1.0
+        return max(0.5, min(3.0, val))
 
     def set_theme(self, theme: dict[str, Any]) -> None:
         """Bind a new external theme dict and redraw."""
@@ -792,8 +804,9 @@ class UiContext:
         if select_all:
             caret.select_all()
         elif click_pos is not None:
-            gl_x = click_pos[0]
-            gl_y = self.win_height - click_pos[1]
+            rs = getattr(self.cache, 'render_scale', 1.0)
+            gl_x = click_pos[0] * rs
+            gl_y = (self.win_height - click_pos[1]) * rs
             caret.move_to_point(gl_x, gl_y)
         else:
             caret.position = len(bundle['doc'].text)
@@ -819,6 +832,9 @@ class UiContext:
 
     def build(self, draw_fn: DrawFunc) -> None:
         """Execute draw_fn, solve layout & overlays, and update cache."""
+        build_scale = self.ui_scale()
+        self.win_width = max(1.0, self.raw_width / build_scale)
+        self.win_height = max(1.0, self.raw_height / build_scale)
         self.hot_id = None
         self.cursor = 'default'
         self.overlay_rect = None
@@ -901,6 +917,8 @@ class UiContext:
         self.force_sync = False
         self.modified_ids = self._post_draw_modified
         self._post_draw_modified = set()
+        if abs(self.ui_scale() - build_scale) > 1e-4:
+            self.request_redraw()
 
     def _solve_popups(self) -> None:
         """Lay out and render open popup panels on top of the main UI."""
@@ -958,7 +976,11 @@ class UiContext:
 
     def on_resize(self, width: int, height: int) -> None:
         """Update viewport dimensions, dismiss floating menus, and redraw."""
-        fw, fh = float(width), float(height)
+        self.raw_width = float(width)
+        self.raw_height = float(height)
+        s = self.ui_scale()
+        fw = max(1.0, self.raw_width / s)
+        fh = max(1.0, self.raw_height / s)
         changed = fw != self.win_width or fh != self.win_height
         self.win_width = fw
         self.win_height = fh
@@ -1018,7 +1040,8 @@ class UiContext:
                 and self.point_in_rect(self.focused_editor['rect'])
             ):
                 caret = self.focused_editor['bundle']['caret']
-                caret.on_mouse_press(x, y, button, modifiers)
+                rs = getattr(self.cache, 'render_scale', 1.0)
+                caret.on_mouse_press(x * rs, y * rs, button, modifiers)
                 self.request_redraw()
                 return
             self.clear_focus(commit=True)
@@ -1075,7 +1098,10 @@ class UiContext:
             and self.scroll_drag is None
         ):
             caret = self.focused_editor['bundle']['caret']
-            caret.on_mouse_drag(x, y, dx, dy, buttons, modifiers)
+            rs = getattr(self.cache, 'render_scale', 1.0)
+            caret.on_mouse_drag(
+                x * rs, y * rs, dx * rs, dy * rs, buttons, modifiers,
+            )
             self.request_redraw()
             return
         self.request_redraw()
@@ -1121,8 +1147,9 @@ class UiContext:
             if ed_clip is None or self.point_in_rect(ed_clip):
                 txt_layout = editor['bundle']['layout']
                 if txt_layout.content_height > txt_layout.height:
+                    rs = getattr(self.cache, 'render_scale', 1.0)
                     editor['bundle']['caret'].on_mouse_scroll(
-                        x, y, scroll_x, scroll_y,
+                        x * rs, y * rs, scroll_x, scroll_y,
                     )
                     self.request_redraw()
                     return
@@ -1512,6 +1539,11 @@ class App:
             self._in_draw = True
             try:
                 self.ui.needs_redraw = False
+                s = self.ui.ui_scale()
+                self.ui.raw_width = float(win.width)
+                self.ui.raw_height = float(win.height)
+                self.ui.pixel_ratio = float(win.get_pixel_ratio()) * s
+                self.ui.cache.render_scale = s
                 r, g, b, a = self.ui.theme['window_bg']
                 gl.glClearColor(float(r), float(g), float(b), float(a))
                 win.clear()
@@ -1523,7 +1555,9 @@ class App:
 
         @win.event
         def on_resize(width: int, height: int) -> None:
-            self.ui.pixel_ratio = float(win.get_pixel_ratio())
+            self.ui.pixel_ratio = (
+                float(win.get_pixel_ratio()) * self.ui.ui_scale()
+            )
             self.ui.on_resize(width, height)
 
         @win.event
@@ -1536,7 +1570,8 @@ class App:
 
         @win.event
         def on_mouse_motion(x: float, y: float, dx: float, dy: float) -> None:
-            self.ui.on_mouse_motion(x, y, dx, dy)
+            s = self.ui.ui_scale()
+            self.ui.on_mouse_motion(x / s, y / s, dx / s, dy / s)
 
         @win.event
         def on_mouse_leave(_x: float, _y: float) -> None:
@@ -1553,7 +1588,8 @@ class App:
         def on_mouse_press(
             x: float, y: float, button: int, modifiers: int,
         ) -> None:
-            self.ui.on_mouse_press(x, y, button, modifiers)
+            s = self.ui.ui_scale()
+            self.ui.on_mouse_press(x / s, y / s, button, modifiers)
 
         @win.event
         def on_mouse_drag(
@@ -1565,25 +1601,30 @@ class App:
             modifiers: int,
         ) -> None:
             if self._lock_skip_warp:
-                cx = self.ui.win_width * 0.5
-                cy = self.ui.win_height * 0.5
+                cx = win.width * 0.5
+                cy = win.height * 0.5
                 if abs(x - cx) <= 2.0 and abs(y - cy) <= 2.0:
                     self._lock_skip_warp = False
                     if abs(dx) > 10.0 or abs(dy) > 10.0:
                         return
-            self.ui.on_mouse_drag(x, y, dx, dy, buttons, modifiers)
+            s = self.ui.ui_scale()
+            self.ui.on_mouse_drag(
+                x / s, y / s, dx / s, dy / s, buttons, modifiers,
+            )
 
         @win.event
         def on_mouse_release(
             x: float, y: float, button: int, modifiers: int,
         ) -> None:
-            self.ui.on_mouse_release(x, y, button, modifiers)
+            s = self.ui.ui_scale()
+            self.ui.on_mouse_release(x / s, y / s, button, modifiers)
 
         @win.event
         def on_mouse_scroll(
             x: float, y: float, scroll_x: float, scroll_y: float,
         ) -> None:
-            self.ui.on_mouse_scroll(x, y, scroll_x, scroll_y)
+            s = self.ui.ui_scale()
+            self.ui.on_mouse_scroll(x / s, y / s, scroll_x, scroll_y)
 
         @win.event
         def on_key_press(symbol: int, modifiers: int) -> object:
@@ -1622,7 +1663,8 @@ class App:
 
         @win.event
         def on_file_drop(x: int, y: int, paths: list[str]) -> None:
-            self.ui.on_file_drop(x, y, paths)
+            s = self.ui.ui_scale()
+            self.ui.on_file_drop(x / s, y / s, paths)
 
         @win.event
         def on_close() -> None:
@@ -1685,9 +1727,10 @@ class App:
         if self._closed or self.window.context is None:
             return
         if locked:
+            s = self.ui.ui_scale()
             self._lock_pos = (
-                int(round(self.ui.mouse_x)),
-                int(round(self.ui.win_height - self.ui.mouse_y)),
+                int(round(self.ui.mouse_x * s)),
+                int(round((self.ui.win_height - self.ui.mouse_y) * s)),
             )
             self._lock_skip_warp = True
             self.window.set_exclusive_mouse(True)
@@ -1754,6 +1797,15 @@ class App:
     def theme(self) -> dict[str, Any]:
         """Return the live theme dict bound to this window."""
         return self.ui.theme
+
+    def ui_scale(self) -> float:
+        """Return the clamped global UI scale factor from theme['ui_scale']"""
+        raw = self.theme.get('ui_scale', 1.0)
+        try:
+            val = float(raw)
+        except (TypeError, ValueError):
+            return 1.0
+        return max(0.5, min(3.0, val))
 
     def set_theme(self, theme: dict[str, Any]) -> None:
         """Replace the active theme dict and redraw the window."""

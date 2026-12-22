@@ -969,7 +969,7 @@ layout.prop(theme, 'disabled_alpha', widget='slider', min_val=0.15, max_val=0.85
 | Widgets | `widget_bg`, `widget_hot`, `widget_active`, `input_bg`, `input_hot`, `focus_border`, `accent`, `accent_hot`, `slider_fill`, `progress_bg`, `progress_fill` |
 | Overlays | `overlay_bg`, `overlay_border`, `overlay_hot`, `tooltip_bg`, `tooltip_border`, `tooltip_delay` |
 | Text | `text`, `text_muted`, `text_active`, `text_on_accent`, `caret`, `selection_bg`, `selection_text`, `font_name`, `font_size` |
-| Metrics | `row_height`, `panel_header_height`, `spacing`, `padding`, `box_padding`, `text_padding`, `border_width`, `corner_radius`, `disabled_alpha`, `scrollbar_width`, `separator_height`, `split_factor` |
+| Metrics | `ui_scale`, `row_height`, `panel_header_height`, `spacing`, `padding`, `box_padding`, `text_padding`, `border_width`, `corner_radius`, `disabled_alpha`, `scrollbar_width`, `separator_height`, `split_factor` |
 
 ---
 

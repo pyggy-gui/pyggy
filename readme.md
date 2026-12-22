@@ -152,7 +152,7 @@ qt_app.exec()
 Themes are plain JSON-serializable dicts bound in place (use `python3 demos/demo_theme_editor.py` to edit, preview, load, and save theme JSON files live, with Dark, Neutral Grey, and Light presets):
 
 ```python
-theme = pyggy.make_theme({'corner_radius': 4.0})
+theme = pyggy.make_theme({'corner_radius': 4.0, 'ui_scale': 1.0})
 # pyggy.save_theme('theme.json', theme)
 # theme = pyggy.load_theme('theme.json')
 

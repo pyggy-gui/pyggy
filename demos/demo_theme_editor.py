@@ -51,6 +51,7 @@ COLOR_GROUPS: list[tuple[str, list[str]]] = [
 
 # (key, widget, min_val, max_val, step, precision)
 METRIC_SPECS: list[tuple[str, str | None, float, float, float, int]] = [
+    ('ui_scale', None, 0.5, 2.5, 0.05, 2),
     ('font_size', None, 7, 20, 1, 0),
     ('row_height', None, 18, 42, 1, 0),
     ('panel_header_height', None, 18, 42, 1, 0),

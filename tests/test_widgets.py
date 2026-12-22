@@ -3026,6 +3026,85 @@ class TestNavigationAndWidgets(unittest.TestCase):
         ctx.build(draw_ui)
         self.assertFalse(data['flag'])
 
+    def test_global_ui_scale_headless_and_qt(self) -> None:
+        from pyggy import theme as theme_mod
+
+        th = theme_mod.make_theme({'ui_scale': 1.5})
+        ctx, _ = make_headless_ui(600.0, 450.0, theme=th)
+        self.assertAlmostEqual(ctx.win_width, 400.0)
+        self.assertAlmostEqual(ctx.win_height, 300.0)
+
+        # Clamped to [0.5, 3.0]
+        th['ui_scale'] = 0.1
+        self.assertAlmostEqual(ctx.ui_scale(), 0.5)
+        th['ui_scale'] = 10.0
+        self.assertAlmostEqual(ctx.ui_scale(), 3.0)
+
+        # Live change during build schedules redraw and updates logical size
+        th['ui_scale'] = 2.0
+        ctx.build(lambda _l: None)
+        self.assertAlmostEqual(ctx.win_width, 300.0)
+        self.assertAlmostEqual(ctx.win_height, 225.0)
+        ctx.on_resize(800, 600)
+        self.assertAlmostEqual(ctx.win_width, 400.0)
+        self.assertAlmostEqual(ctx.win_height, 300.0)
+
+        # Qt backend scales paintEvent and mouse hit coordinates
+        os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
+        try:
+            from pyggy import qt as qt_mod
+        except ImportError:
+            return
+
+        app = qt_mod.QtWidgets.QApplication.instance()
+        if app is None:
+            app = qt_mod.QtWidgets.QApplication([])
+
+        clicks = [0]
+
+        def draw_qt(layout: Any) -> None:
+            if layout.button('Go'):
+                clicks[0] += 1
+
+        qt_theme = theme_mod.make_theme({'ui_scale': 1.5})
+        widget = qt_mod.PyggyWidget(draw_qt, theme=qt_theme)
+        widget.resize(600, 450)
+        widget.grab()
+        self.assertAlmostEqual(widget.ui.win_width, 400.0)
+        self.assertAlmostEqual(widget.ui.win_height, 300.0)
+        bid = next(
+            k for k in widget.ui.rects if isinstance(k, tuple) and 'Go' in k
+        )
+        bx, by, bw, bh = widget.ui.rects[bid]
+        # Physical widget coords are logical coords * 1.5
+        px = (bx + bw * 0.5) * 1.5
+        py = (by + bh * 0.5) * 1.5
+        QtCore = qt_mod.QtCore
+        left_btn = qt_mod._enum(QtCore.Qt, 'MouseButton', 'LeftButton')
+        no_mod = qt_mod._enum(QtCore.Qt, 'KeyboardModifier', 'NoModifier')
+
+        class FakeEvt:
+            def __init__(self, x: float, y: float) -> None:
+                self._pt = QtCore.QPointF(x, y)
+
+            def position(self) -> Any:
+                return self._pt
+
+            def globalPosition(self) -> Any:  # noqa: N802
+                return self._pt
+
+            def button(self) -> Any:
+                return left_btn
+
+            def modifiers(self) -> Any:
+                return no_mod
+
+        widget.mousePressEvent(FakeEvt(px, py))
+        widget.grab()
+        widget.mouseReleaseEvent(FakeEvt(px, py))
+        widget.grab()
+        self.assertEqual(clicks[0], 1)
+
 
 if __name__ == '__main__':
     unittest.main()

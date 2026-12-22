@@ -1600,16 +1600,17 @@ class PyggyWidget(QtWidgets.QWidget):
         super().resizeEvent(event)
         w = max(1, self.width())
         h = max(1, self.height())
-        self._cache.win_height = float(h)
         self.ui.on_resize(w, h)
+        self._cache.win_height = self.ui.win_height
 
     def paintEvent(self, _event: Any) -> None:  # noqa: N802
         w = max(1, self.width())
         h = max(1, self.height())
-        self._cache.win_height = float(h)
-        if self.ui.win_width != float(w) or self.ui.win_height != float(h):
-            self.ui.win_width = float(w)
-            self.ui.win_height = float(h)
+        s = self.ui.ui_scale()
+        self.ui.raw_width = float(w)
+        self.ui.raw_height = float(h)
+        lh = max(1.0, float(h) / s)
+        self._cache.win_height = lh
 
         self.ui.needs_redraw = False
         self.ui.build(self._draw_fn)
@@ -1619,13 +1620,16 @@ class PyggyWidget(QtWidgets.QWidget):
             painter.fillRect(
                 0, 0, w, h, _qcolor(self.ui.theme['window_bg']),
             )
-            self._cache.paint(painter, float(h))
+            if abs(s - 1.0) > 1e-4:
+                painter.scale(s, s)
+            self._cache.paint(painter, self.ui.win_height)
         finally:
             painter.end()
 
     def _gl_pos(self, event: Any) -> tuple[float, float]:
         x, y = _event_xy(event)
-        return (x, float(self.height()) - y)
+        s = self.ui.ui_scale()
+        return (x / s, (float(self.height()) - y) / s)
 
     def mouseMoveEvent(self, event: Any) -> None:  # noqa: N802
         gxy = _event_global_xy(event)
@@ -1665,11 +1669,12 @@ class PyggyWidget(QtWidgets.QWidget):
                 return
             btns = _qt_buttons(event.buttons())
             if btns:
+                s = self.ui.ui_scale()
                 self.ui.on_mouse_drag(
                     self.ui.mouse_x,
                     self.ui.win_height - self.ui.mouse_y,
-                    dx,
-                    -dy,
+                    dx / s,
+                    -dy / s,
                     btns,
                     _qt_mods(event.modifiers()),
                 )
