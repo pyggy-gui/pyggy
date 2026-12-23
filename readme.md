@@ -125,6 +125,7 @@ qt_app.exec()
 - `int` / `float`: pointer-locked infinite horizontal drag (`Shift` for fine precision) + click-to-type with Nuke-style `Up` / `Down` decimal nudging (`Right` at the end of a float appends decimals; also supported in numeric `table` cells) | `widget='slider'`
 - `enum`: `widget='enum', items=[...]` scrollable dropdown (default; `searchable=True` for live filtering, `editable=True` for freeform combobox editing) | joined radio buttons (`expand=True`)
 - `list` / `tuple` (2-4 numbers): `widget='vec'` (default) | `widget='color'` (swatch + HSV wheel popup, or inline wheel + pointer-locked infinite HDR value bar with `expand=True`; `Shift+drag` on the wheel for relative fine adjustment, `Ctrl+drag` to lock Hue on radial motion or Saturation on circular motion; pass `wheel='offset'` for signed color shifts around `0.0`)
+- `props(data, keys=None, specs=None, exclude=(), enabled=True)`: batch-render a `dict` or object in one call (auto-detects supported types, accepts per-key kwargs dicts or widget-kind shorthands like `{'tint': 'color'}`)
 
 ### Display, Navigation, Overlays & Canvas
 
@@ -170,6 +171,7 @@ See the full API reference and examples in [docs/guide.md](docs/guide.md).
 python3 demos/demo_all.py  # All-in-one showcase of every feature (Pyglet or --qt)
 python3 demos/demo_theme_editor.py  # Live theme editor: edit, preview, load/save JSON (Pyglet or --qt)
 python3 demos/demo_core.py  # Core widgets, aligned layouts, live theme
+python3 demos/demo_props.py  # Batch forms from dicts & objects via layout.props() (Pyglet or --qt)
 python3 demos/demo_overlays.py  # Scrollable frames, text_area, overlays, list_view, Save/Load JSON
 python3 demos/demo_canvas.py  # Interactive pan/zoom Canvas node graph
 python3 demos/demo_studio.py  # Studio layout: menu_bar, Outliner tree_view, tabs, disabled, image

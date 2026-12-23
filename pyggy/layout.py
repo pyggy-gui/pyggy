@@ -4,7 +4,7 @@ Supports both flat Blender-style sub-layouts (``col = layout.column();
 col.prop(...)``) and optional ``with`` blocks (``with layout.frame(...):``).
 """
 
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from typing import Any
 
 from pyggy import (
@@ -2560,3 +2560,62 @@ class Layout:
             return changed or pasted
 
         raise ValueError(f'Unknown widget kind {kind!r}.')
+
+    def props(
+        self,
+        data: Any,
+        keys: Iterable[str] | None = None,
+        specs: dict[str, Any] | None = None,
+        exclude: Iterable[str] = (),
+        enabled: bool = True,
+    ) -> bool:
+        """Render multiple properties from a dict or object in one call
+
+        When keys is None, renders all auto-supported entries of data (dict
+        keys or public object attributes), skipping unsupported values unless
+        explicitly configured in specs. Each specs[key] can be a kwargs dict
+        for prop(...) or a widget kind string shorthand (e.g. 'color').
+        """
+        target = self._target()
+        if target._suppressed:
+            return False
+        skip = set(exclude)
+        spec_map = specs or {}
+        auto_mode = keys is None
+        if keys is None:
+            if isinstance(data, dict):
+                key_list = list(data.keys())
+            else:
+                key_list = [k for k in vars(data) if not k.startswith('_')]
+        else:
+            key_list = list(keys)
+
+        any_changed = False
+        for key in key_list:
+            if key in skip:
+                continue
+            raw_spec = spec_map.get(key)
+            if isinstance(raw_spec, str):
+                opts: dict[str, Any] = {'widget': raw_spec}
+            elif isinstance(raw_spec, dict):
+                opts = dict(raw_spec)
+            else:
+                opts = {}
+            if auto_mode and 'widget' not in opts:
+                val = prop.get_prop(data, key)
+                is_vec = (
+                    isinstance(val, (list, tuple))
+                    and 2 <= len(val) <= 4
+                    and all(
+                        isinstance(v, (int, float))
+                        and not isinstance(v, bool)
+                        for v in val
+                    )
+                )
+                if not (isinstance(val, (bool, int, float, str)) or is_vec):
+                    continue
+            if not enabled:
+                opts['enabled'] = False
+            if self.prop(data, key, **opts):
+                any_changed = True
+        return any_changed

@@ -3105,6 +3105,62 @@ class TestNavigationAndWidgets(unittest.TestCase):
         widget.grab()
         self.assertEqual(clicks[0], 1)
 
+    def test_layout_props_batch_helper(self) -> None:
+        ctx, _ = make_headless_ui(420.0, 360.0)
+        data: dict[str, Any] = {
+            'name': 'Shot',
+            'speed': 0.5,
+            'active': False,
+            'tint': [0.2, 0.5, 0.8, 1.0],
+            'nested': {'ignored': True},
+            'skip_me': 123,
+        }
+        changed = [False]
+
+        def draw_ui(layout: Any) -> None:
+            changed[0] = layout.props(
+                data,
+                specs={
+                    'speed': {
+                        'widget': 'slider', 'min_val': 0.0, 'max_val': 1.0,
+                    },
+                    'active': 'checkbox',
+                    'tint': 'color',
+                },
+                exclude=('skip_me',),
+            )
+
+        ctx.build(draw_ui)
+        prop_keys = {
+            k[-1] for k in ctx.rects
+            if isinstance(k, tuple) and 'prop' in k
+        }
+        self.assertEqual(prop_keys, {'name', 'speed', 'active', 'tint'})
+
+        # Clicking checkbox toggles data['active'] and props() returns True
+        aid = next(
+            k for k in ctx.rects if isinstance(k, tuple) and 'active' in k
+        )
+        ax, ay, aw, ah = ctx.rects[aid]
+        click_at(ctx, draw_ui, ax + aw * 0.5, ay + ah * 0.5)
+        self.assertTrue(data['active'])
+        self.assertTrue(changed[0])
+
+        # Also works with plain Python objects and explicit keys subset
+        class Obj:
+            def __init__(self) -> None:
+                self.a = 1
+                self.b = 2.0
+                self._priv = 99
+
+        obj = Obj()
+        ctx.build(lambda layout: layout.props(obj))
+        obj_keys = {
+            k[-1] for k in ctx.rects
+            if isinstance(k, tuple) and 'prop' in k
+        }
+        self.assertEqual(obj_keys, {'a', 'b'})
+
 
 if __name__ == '__main__':
     unittest.main()

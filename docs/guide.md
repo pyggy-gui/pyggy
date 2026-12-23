@@ -458,6 +458,23 @@ layout.prop(app_data, 'mode', widget='enum', items=modes, expand=True)  # radio
 layout.tabs(app_data, 'mode', modes)  # tabs
 ```
 
+### Batch properties (`layout.props`)
+
+Render an entire settings `dict` or object in one call (auto-detecting widget types and skipping non-prop values like nested dicts or `None`), with optional per-key `specs` (a kwargs `dict` or a widget kind string shorthand) and `exclude`:
+
+```python
+layout.props(
+    app_data,
+    specs={
+        'speed': {'widget': 'slider', 'min_val': 0.0, 'max_val': 10.0},
+        'mode': {'widget': 'enum', 'items': ['linear', 'bezier', 'step']},
+        'tint': 'color',
+        'active': 'checkbox',
+    },
+    exclude=('internal_id',),
+)
+```
+
 ---
 
 ## 6. Display, Navigation & Data Views
