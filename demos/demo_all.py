@@ -73,16 +73,27 @@ def make_state() -> dict[str, Any]:
             {
                 'label': 'sequence 010',
                 'icon': 'folder',
+                'status': '2 shots',
                 'children': [
-                    {'label': 'sh010', 'icon': 'file', 'checked': True},
-                    {'label': 'sh020', 'icon': 'file', 'checked': False},
+                    {
+                        'label': 'sh010', 'icon': 'file', 'checked': True,
+                        'frames': 120, 'status': 'done',
+                    },
+                    {
+                        'label': 'sh020', 'icon': 'file', 'checked': False,
+                        'frames': 85, 'status': 'wip',
+                    },
                 ],
             },
             {
                 'label': 'sequence 020',
                 'icon': 'folder',
+                'status': '1 shot',
                 'children': [
-                    {'label': 'sh010', 'icon': 'file', 'checked': True},
+                    {
+                        'label': 'sh010', 'icon': 'file', 'checked': True,
+                        'frames': 64, 'status': 'queued',
+                    },
                 ],
             },
         ],
@@ -287,9 +298,18 @@ def draw_views_page(layout: pyggy.Layout, state: dict[str, Any]) -> None:
     left.label(f"selected: {state['list_sel']}", muted=True)
 
     right = top.column()
-    right.label('tree_view (checkable + Space toggle)', muted=True)
+    right.label('tree_view (columns + checkable + Space)', muted=True)
     right.tree_view(
-        state, 'tree_sel', state['tree_nodes'], height=150.0,
+        state,
+        'tree_sel',
+        state['tree_nodes'],
+        height=150.0,
+        columns=[
+            ('label', 'item'),
+            ('frames', 'frames', 'right'),
+            ('status', 'status', 'right'),
+        ],
+        weights=[0.56, 0.20, 0.24],
         on_activate=lambda nid, nd: state.__setitem__(
             'status', f"activated tree {nid}: {nd['label']}",
         ),

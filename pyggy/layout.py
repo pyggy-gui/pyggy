@@ -1589,9 +1589,13 @@ class Layout:
         default_open: bool = True,
         on_activate: Callable[[Any, Any], None] | None = None,
         selection_key: str | None = None,
+        columns: list[Any] | tuple[Any, ...] | None = None,
+        weights: list[float] | tuple[float, ...] | None = None,
+        resizable: bool = True,
+        header: bool = True,
         enabled: bool = True,
     ) -> bool:
-        """Display a Blender Outliner-style collapsible tree view."""
+        """Display a Blender Outliner-style collapsible tree view"""
         target = self._target()
         if target._suppressed:
             return False
@@ -1614,6 +1618,10 @@ class Layout:
                 default_open=default_open,
                 on_activate=on_activate,
                 selection_key=selection_key,
+                columns=columns,
+                weights=weights,
+                resizable=resizable,
+                header=header,
             )
         self._add_leaf(
             target,
@@ -1633,6 +1641,10 @@ class Layout:
                 checked_key=checked_key,
                 default_open=default_open,
                 selection_key=selection_key,
+                columns=columns,
+                weights=weights,
+                resizable=resizable,
+                header=header,
                 radii=rad,
             ),
             enabled=is_en,

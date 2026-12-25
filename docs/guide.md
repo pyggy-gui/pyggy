@@ -683,6 +683,10 @@ layout.tree_view(
     icon_key='icon',
     checked_key='checked',
     default_open=True,
+    columns=[('label', 'item'), ('status', 'status', 'right')],  # optional
+    weights=[0.7, 0.3],
+    resizable=True,
+    header=True,
     on_activate=lambda node_id, node: open_node(node),
 )
 ```

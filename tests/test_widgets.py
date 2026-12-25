@@ -1671,6 +1671,84 @@ class TestNavigationAndWidgets(unittest.TestCase):
         self.assertFalse(nodes[0]['children'][1]['checked'])
         self.assertTrue(nodes[0]['children'][0]['checked'])
 
+    def test_tree_view_columns_header_resize_and_selection(self) -> None:
+        ctx, fake = make_headless_ui(420.0, 260.0)
+        nodes = [
+            {
+                'name': 'grp',
+                'label': 'MainLights',
+                'children': [
+                    {
+                        'name': 'key', 'label': 'KeyLight',
+                        'checked': True, 'mode': 'white',
+                    },
+                    {
+                        'name': 'gobo', 'label': 'GoboLight',
+                        'checked': False, 'mode': 'color',
+                    },
+                ],
+            },
+        ]
+        data: dict[str, Any] = {'active': 'grp'}
+
+        def draw_ui(layout: Any) -> None:
+            layout.tree_view(
+                data,
+                'active',
+                nodes,
+                height=180.0,
+                columns=[
+                    ('label', 'light'),
+                    ('mode', 'mode', 'right'),
+                ],
+                weights=[0.7, 0.3],
+                resizable=True,
+                header=True,
+            )
+
+        ctx.build(draw_ui)
+        tv_key = next(
+            k for k in ctx.rects if isinstance(k, tuple) and 'tree' in k
+        )
+        tx, ty, tw, _th = ctx.rects[tv_key]
+        hdr_h = float(ctx.theme['panel_header_height'])
+        row_h = float(ctx.theme['row_height'])
+
+        # Right-aligned second column renders leaf values ('white', 'color')
+        col_texts = [
+            e['state']['text']
+            for k, e in fake.entries.items()
+            if isinstance(k, tuple) and len(k) >= 2 and k[1] == 'tb_cell'
+        ]
+        self.assertIn('white', col_texts)
+        self.assertIn('color', col_texts)
+        right_aligned = [
+            e['state']['anchor'][0]
+            for k, e in fake.entries.items()
+            if isinstance(k, tuple) and len(k) >= 2 and k[1] == 'tb_cell'
+        ]
+        self.assertTrue(all(a == 'right' for a in right_aligned))
+
+        # Clicking row 1 in column 1 selects 'key' (offset by header height)
+        click_at(ctx, draw_ui, tx + tw * 0.85, ty + 2.0 + hdr_h + row_h * 1.5)
+        self.assertEqual(data['active'], 'key')
+
+        # Dragging header divider updates column weights
+        before_weights = list(
+            ctx.get_split_weights((tv_key, 't_cols'), [0.7, 0.3]),
+        )
+        div_x = tx + 2.0 + (tw - 4.0) * before_weights[0]
+        div_y = ty + 2.0 + hdr_h * 0.5
+        gl_y = ctx.win_height - div_y
+        ctx.on_mouse_press(div_x, gl_y, mouse.LEFT, 0)
+        ctx.build(draw_ui)
+        ctx.on_mouse_drag(div_x - 40.0, gl_y, -40.0, 0.0, mouse.LEFT, 0)
+        ctx.build(draw_ui)
+        ctx.on_mouse_release(div_x - 40.0, gl_y, mouse.LEFT, 0)
+        ctx.build(draw_ui)
+        after_weights = ctx.get_split_weights((tv_key, 't_cols'), [0.7, 0.3])
+        self.assertLess(after_weights[0], before_weights[0] - 0.05)
+
     def test_trailing_footer_reserved_under_fill_height(self) -> None:
         ctx, _ = make_headless_ui(400.0, 300.0)
         data = {'active': 0}

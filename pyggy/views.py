@@ -761,6 +761,73 @@ def _flatten_tree(
     return rows
 
 
+def _interact_col_resize(
+    ui: Any,
+    widget_id: Any,
+    hdr_rect: Rect,
+    spans: list[tuple[float, float]],
+    col_weights: list[float],
+    item_w: float,
+) -> bool:
+    """Handle active drag and hover/press on resizable column dividers"""
+    split_id = (widget_id, 't_cols')
+    drag = ui.split_drag
+    if drag is not None and drag['id'] == split_id:
+        if ui.mouse_down:
+            idx = drag['index']
+            delta = (
+                (ui.mouse_x - drag['start_mouse']) / max(1.0, drag['span'])
+            )
+            w_a = drag['start_weights'][idx]
+            w_b = drag['start_weights'][idx + 1]
+            pair_sum = w_a + w_b
+            min_f = min(pair_sum * 0.45, 24.0 / max(1.0, drag['span']))
+            new_a = max(min_f, min(pair_sum - min_f, w_a + delta))
+            col_weights[idx] = new_a
+            col_weights[idx + 1] = pair_sum - new_a
+            ui.set_cursor('size_ew')
+            return True
+        ui.split_drag = None
+
+    if len(spans) > 1 and ui.hit_test(hdr_rect, widget_id):
+        for idx in range(len(spans) - 1):
+            bx = spans[idx][0] + spans[idx][1]
+            if abs(ui.mouse_x - bx) <= 6.0:
+                ui.set_cursor('size_ew')
+                if ui.mouse_pressed:
+                    ui.split_drag = {
+                        'id': split_id,
+                        'index': idx,
+                        'start_mouse': ui.mouse_x,
+                        'start_weights': list(col_weights),
+                        'span': max(1.0, item_w),
+                    }
+                return True
+    return False
+
+
+def _tree_geometry(
+    ui: Any,
+    rect: Rect,
+    row_count: int,
+    has_header: bool,
+) -> tuple[float, float, float, float, float, float, float]:
+    """Return shared (pad, hdr_h, y_hdr, y_body, body_h, item_w, content_h)"""
+    theme = ui.theme
+    _, y, w, h = rect
+    pad = 2.0
+    hdr_h = theme['panel_header_height'] if has_header else 0.0
+    row_h = theme['row_height']
+    y_hdr = y + pad
+    y_body = y_hdr + hdr_h
+    body_h = max(1.0, h - 2.0 * pad - hdr_h)
+    content_h = row_count * row_h
+    has_sb = content_h > body_h + 0.5
+    sb_reserve = (theme['scrollbar_width'] + 4.0) if has_sb else 0.0
+    item_w = max(1.0, w - 2.0 * pad - sb_reserve)
+    return pad, hdr_h, y_hdr, y_body, body_h, item_w, content_h
+
+
 def interact_tree_view(
     ui: Any,
     widget_id: Any,
@@ -775,8 +842,12 @@ def interact_tree_view(
     default_open: bool = True,
     on_activate: Callable[[Any, Any], None] | None = None,
     selection_key: str | None = None,
+    columns: list[Any] | tuple[Any, ...] | None = None,
+    weights: list[float] | tuple[float, ...] | None = None,
+    resizable: bool = True,
+    header: bool = True,
 ) -> bool:
-    """Handle clicks, expand/collapse, double-click, and keys in tree_view."""
+    """Handle clicks, expand/collapse, column resize, and keys in tree_view"""
     if rect is None:
         return False
     rows = _flatten_tree(
@@ -785,19 +856,28 @@ def interact_tree_view(
     )
     count = len(rows)
     row_ids = [r[0] for r in rows]
+    cols = _normalize_table_columns(columns) if columns else []
+    has_header = bool(cols) and header
     theme = ui.theme
     row_h = theme['row_height']
-    x, y, w, h = rect
-    pad = 2.0
-    view_h = max(1.0, h - 2.0 * pad)
-    content_h = count * row_h
-    sb_w = theme['scrollbar_width'] + 4.0
-    item_w = max(
-        1.0, w - 2.0 * pad - (sb_w if content_h > view_h + 0.5 else 0.0),
+    x, _, w, _ = rect
+    pad, hdr_h, y_hdr, y_body, body_h, item_w, content_h = _tree_geometry(
+        ui, rect, count, has_header,
     )
-    view_rect = (x + pad, y + pad, item_w, view_h)
+    spans: list[tuple[float, float]] = []
+    if cols:
+        col_weights = _table_col_weights(ui, widget_id, len(cols), weights)
+        spans = _table_col_spans(x + pad, item_w, col_weights)
+        if has_header and resizable and len(cols) > 1:
+            hdr_rect = (x + pad, y_hdr, max(1.0, w - 2.0 * pad), hdr_h)
+            if _interact_col_resize(
+                ui, widget_id, hdr_rect, spans, col_weights, item_w,
+            ):
+                return False
+
+    view_rect = (x + pad, y_body, item_w, body_h)
     scroll_state = ui.get_scroll(widget_id)
-    scroll_y = max(0.0, min(max(0.0, content_h - view_h), scroll_state[1]))
+    scroll_y = max(0.0, min(max(0.0, content_h - body_h), scroll_state[1]))
     sel_info = _read_selection(
         ui, widget_id, data, active_key, selection_key,
     )
@@ -806,22 +886,23 @@ def interact_tree_view(
     changed = False
 
     if ui.hit_test(view_rect, widget_id) and ui.mouse_pressed:
-        cand = int((ui.mouse_y - (y + pad) + scroll_y) // max(1.0, row_h))
+        cand = int((ui.mouse_y - y_body + scroll_y) // max(1.0, row_h))
         hit_i: int | None = cand if 0 <= cand < count else None
 
         if hit_i is not None:
             ui.focus_widget(widget_id)
             nid, _lbl, depth, has_kids, _op, _ico, node, _pid = rows[hit_i]
-            iy = y + pad + hit_i * row_h - scroll_y
+            iy = y_body + hit_i * row_h - scroll_y
             chev_rect = (x + pad + depth * 16.0, iy, 20.0, row_h)
             cb_sz = min(14.0, row_h - 6.0)
             cb_hit = (
                 x + pad + depth * 16.0 + 18.0, iy, cb_sz + 6.0, row_h,
             )
+            in_col0 = not spans or ui.mouse_x <= spans[0][0] + spans[0][1]
             chk_val = _node_checked(node, checked_key)
-            if has_kids and ui.point_in_rect(chev_rect):
+            if in_col0 and has_kids and ui.point_in_rect(chev_rect):
                 ui.toggle_tree_open(widget_id, nid, default_open)
-            elif chk_val is not None and ui.point_in_rect(cb_hit):
+            elif in_col0 and chk_val is not None and ui.point_in_rect(cb_hit):
                 prop.set_prop(node, str(checked_key), not chk_val)
                 if not is_multi and nid != current_id:
                     prop.set_prop(data, active_key, nid)
@@ -868,7 +949,7 @@ def interact_tree_view(
         cur_i: int | None = next(
             (i for i, row in enumerate(rows) if row[0] == current_id), None,
         )
-        page = max(1, int(view_h // max(1.0, row_h)))
+        page = max(1, int(body_h // max(1.0, row_h)))
         base = 0 if cur_i is None else cur_i
         nxt_i: int | None = None
         extend = False
@@ -942,7 +1023,7 @@ def interact_tree_view(
 
         if nxt_i is not None:
             _rows_ensure_visible(
-                nxt_i, row_h, content_h, view_h, scroll_state,
+                nxt_i, row_h, content_h, body_h, scroll_state,
             )
             if _apply_key_selection(
                 ui, widget_id, row_ids, rows[nxt_i][0], extend, data,
@@ -967,9 +1048,13 @@ def render_tree_view(
     checked_key: str | None = 'checked',
     default_open: bool = True,
     selection_key: str | None = None,
+    columns: list[Any] | tuple[Any, ...] | None = None,
+    weights: list[float] | tuple[float, ...] | None = None,
+    resizable: bool = True,
+    header: bool = True,
     radii: Radii | None = None,
 ) -> None:
-    """Render a Blender Outliner-style collapsible hierarchical tree_view."""
+    """Render a Blender Outliner-style collapsible hierarchical tree_view"""
     if ui.disabled and ui.focused_id == widget_id:
         ui.clear_focus(commit=False)
     if not ui.disabled:
@@ -977,8 +1062,7 @@ def render_tree_view(
     theme = ui.theme
     r = theme['corner_radius']
     rad = (r, r, r, r) if radii is None else radii
-    x, y, w, h = rect
-    pad = 2.0
+    x, _, w, _ = rect
     row_h = theme['row_height']
     focused = not ui.disabled and ui.focused_id == widget_id
 
@@ -992,39 +1076,61 @@ def render_tree_view(
         ui, widget_id, nodes, name_key, label_key, children_key, default_open,
         icon_key=icon_key,
     )
-    content_h = len(rows) * row_h
-    view_h = max(1.0, h - 2.0 * pad)
-    has_sb = content_h > view_h + 0.5
-    sb_reserve = (theme['scrollbar_width'] + 4.0) if has_sb else 0.0
-    item_w = max(1.0, w - 2.0 * pad - sb_reserve)
-    inner_rect = (x + pad, y + pad, max(1.0, w - 2.0 * pad), view_h)
+    cols = _normalize_table_columns(columns) if columns else []
+    has_header = bool(cols) and header
+    pad, hdr_h, y_hdr, y_body, body_h, item_w, content_h = _tree_geometry(
+        ui, rect, len(rows), has_header,
+    )
+    item_r = max(0.0, r - 1.5)
+
+    spans: list[tuple[float, float]] = []
+    if cols:
+        col_weights = _table_col_weights(ui, widget_id, len(cols), weights)
+        spans = _table_col_spans(x + pad, item_w, col_weights)
+        if has_header:
+            hdr_w = max(1.0, w - 2.0 * pad)
+            _render_table_header(
+                ui, widget_id, cols, spans, (x + pad, y_hdr, hdr_w, hdr_h),
+                y_body, item_r, None, False, resizable, False,
+            )
+
+    inner_rect = (x + pad, y_body, max(1.0, w - 2.0 * pad), body_h)
     scroll_state = ui.get_scroll(widget_id)
 
     handle_scrollbar_v(ui, widget_id, inner_rect, content_h, scroll_state)
     scroll_y = scroll_state[1]
 
-    clip_rect = (x + pad, y + pad, item_w, view_h)
+    clip_rect = (x + pad, y_body, item_w, body_h)
     clip_group = ui.scissor(
         (widget_id, 'tv_clip'), clip_rect, ui.layer(graphics.LAYER_WIDGET_FG),
     )
+    if cols:
+        c0x, c0w = spans[0]
+        col0_clip = ui.scissor(
+            (widget_id, 'tv_cclip', 0),
+            (c0x + 1.0, y_body, max(1.0, c0w - 3.0), body_h),
+            2, parent=clip_group,
+        )
+    else:
+        col0_clip = clip_group
 
     sel_set = _read_selection(
         ui, widget_id, data, active_key, selection_key,
     )['set']
     in_view = ui.hit_test(clip_rect, widget_id)
-    item_r = max(0.0, r - 1.5)
 
     count = len(rows)
     step_h = max(1.0, row_h)
     first = max(0, int(scroll_y // step_h))
-    last = min(count, int((scroll_y + view_h) // step_h) + 2)
-    pool_size = max(16, int(view_h // step_h) + 4)
+    last = min(count, int((scroll_y + body_h) // step_h) + 2)
+    pool_size = max(16, int(body_h // step_h) + 4)
 
+    visible_rows: list[tuple[int, float, Color, bool, Any]] = []
     for idx in range(first, last):
         row = rows[idx]
         nid, lbl, depth, has_kids, is_open, ico, node = row[:7]
-        iy = y + pad + idx * row_h - scroll_y
-        if iy + row_h < y + pad or iy > y + h - pad:
+        iy = y_body + idx * row_h - scroll_y
+        if iy + row_h < y_body or iy > y_body + body_h:
             continue
         slot = idx % pool_size
         item_rect = (x + pad, iy, item_w, row_h)
@@ -1056,7 +1162,7 @@ def render_tree_view(
                 'down' if is_open else 'right',
                 chev_col,
                 1,
-                parent=clip_group,
+                parent=col0_clip,
             )
 
         lbl_x = x + pad + indent + 20.0
@@ -1068,7 +1174,7 @@ def render_tree_view(
             cb_bg = theme['accent'] if chk_val else theme['input_bg']
             ui.draw_box(
                 (widget_id, 'tv_cb', slot), cb_rect, cb_bg, theme['border'],
-                1, radii=(cb_r, cb_r, cb_r, cb_r), parent=clip_group,
+                1, radii=(cb_r, cb_r, cb_r, cb_r), parent=col0_clip,
             )
             if chk_val:
                 ui.cache.chevron(
@@ -1080,7 +1186,7 @@ def render_tree_view(
                     theme['text_on_accent'],
                     2,
                     thickness=1.05,
-                    parent=clip_group,
+                    parent=col0_clip,
                 )
             lbl_x += cb_sz + 6.0
 
@@ -1089,14 +1195,59 @@ def render_tree_view(
             ico_rect = (lbl_x, iy + (row_h - ico_sz) * 0.5, ico_sz, ico_sz)
             if icons.draw_icon(
                 ui, (widget_id, 'tv_ico', slot), ico_rect, ico,
-                1, parent=clip_group, color=fg,
+                1, parent=col0_clip, color=fg,
             ):
                 lbl_x += ico_sz + 5.0
 
+        col0_lbl = lbl
+        if cols and cols[0]['key'] != label_key:
+            found0, val0 = _node_get_opt(node, str(cols[0]['key']))
+            if found0 and val0 is not None:
+                col0_lbl = str(val0)
         ui.draw_text(
-            (widget_id, 'tv_lbl', slot), lbl, lbl_x, cy,
-            fg, 1, parent=clip_group,
+            (widget_id, 'tv_lbl', slot), col0_lbl, lbl_x, cy,
+            fg, 1, parent=col0_clip,
         )
+        if len(cols) > 1:
+            visible_rows.append((slot, iy, fg, selected, node))
+
+    if len(cols) > 1:
+        t_pad = theme['text_padding']
+        for col_idx in range(1, len(cols)):
+            col_spec = cols[col_idx]
+            key = col_spec['key']
+            align = col_spec['align']
+            cx, cw = spans[col_idx]
+            if has_header:
+                ui.draw_rect(
+                    (widget_id, 'tv_cdiv', col_idx),
+                    (cx - 0.5, y_body, 1.0, body_h),
+                    theme['border'], 1, parent=clip_group,
+                )
+            cclip = ui.scissor(
+                (widget_id, 'tv_cclip', col_idx),
+                (cx + 2.0, y_body, max(1.0, cw - 4.0), body_h),
+                2, parent=clip_group,
+            )
+            if align == 'right':
+                tx = cx + cw - t_pad
+            elif align == 'center':
+                tx = cx + cw * 0.5
+            else:
+                tx = cx + t_pad
+            for slot, iy, fg, row_sel, node in visible_rows:
+                val = _read_table_cell(node, key)
+                cell_rect = (cx, iy, cw, row_h)
+                if isinstance(val, bool):
+                    _render_table_bool_cell(
+                        ui, widget_id, key, align, val, col_idx, slot,
+                        cell_rect, row_sel, False, False, cclip,
+                    )
+                else:
+                    _render_table_text_cell(
+                        ui, widget_id, col_spec, node, val, col_idx, slot,
+                        cell_rect, tx, fg, row_sel, False, cclip,
+                    )
 
 
 # ---------------------------------------------------------------------------
@@ -1546,7 +1697,6 @@ def interact_table(
     )
     col_weights = _table_col_weights(ui, widget_id, len(cols), weights)
     spans = _table_col_spans(x + pad, item_w, col_weights)
-    split_id = (widget_id, 't_cols')
     slider_id = (widget_id, 't_slider')
     row_h = ui.theme['row_height']
 
@@ -1583,45 +1733,17 @@ def interact_table(
         if kb_res is not None:
             return kb_res
 
-    # Active column divider drag
-    drag = ui.split_drag
-    if drag is not None and drag['id'] == split_id:
-        if ui.mouse_down:
-            idx = drag['index']
-            delta = (ui.mouse_x - drag['start_mouse']) / max(1.0, drag['span'])
-            w_a = drag['start_weights'][idx]
-            w_b = drag['start_weights'][idx + 1]
-            pair_sum = w_a + w_b
-            min_f = min(pair_sum * 0.45, 24.0 / max(1.0, drag['span']))
-            new_a = max(min_f, min(pair_sum - min_f, w_a + delta))
-            col_weights[idx] = new_a
-            col_weights[idx + 1] = pair_sum - new_a
-            ui.set_cursor('size_ew')
-            return ui.was_modified(widget_id)
-        ui.split_drag = None
-
-    # Header divider hover/drag and column sort click
+    # Header divider resize and column sort click
     hdr_rect = (x + pad, y_hdr, max(1.0, w - 2.0 * pad), hdr_h)
-    if ui.hit_test(hdr_rect, widget_id):
-        if resizable and len(cols) > 1:
-            for idx in range(len(cols) - 1):
-                bx = spans[idx][0] + spans[idx][1]
-                if abs(ui.mouse_x - bx) <= 6.0:
-                    ui.set_cursor('size_ew')
-                    if ui.mouse_pressed:
-                        ui.split_drag = {
-                            'id': split_id,
-                            'index': idx,
-                            'start_mouse': ui.mouse_x,
-                            'start_weights': list(col_weights),
-                            'span': max(1.0, item_w),
-                        }
-                    return ui.was_modified(widget_id)
-        if sortable and ui.mouse_pressed:
-            for idx, (cx, cw) in enumerate(spans):
-                if cx <= ui.mouse_x <= cx + cw:
-                    ui.cycle_table_sort(widget_id, idx)
-                    return ui.was_modified(widget_id)
+    if resizable and _interact_col_resize(
+        ui, widget_id, hdr_rect, spans, col_weights, item_w,
+    ):
+        return ui.was_modified(widget_id)
+    if sortable and ui.hit_test(hdr_rect, widget_id) and ui.mouse_pressed:
+        for idx, (cx, cw) in enumerate(spans):
+            if cx <= ui.mouse_x <= cx + cw:
+                ui.cycle_table_sort(widget_id, idx)
+                return ui.was_modified(widget_id)
 
     # Row click selection & inline cell interactions
     body_rect = (x + pad, y_body, item_w, body_h)
