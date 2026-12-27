@@ -31,9 +31,9 @@ To embed inside a DCC (Nuke, Maya, Houdini) that already ships PySide6 or PySide
 pip install --no-deps pyggy-gui
 ```
 
-## Quick Start
+## Quick start
 
-### Standalone Window (Pyglet)
+### Standalone window (Pyglet)
 
 ```python
 import pyggy
@@ -104,9 +104,9 @@ win.show()
 qt_app.exec()
 ```
 
-## Widgets & Features
+## Widgets & features
 
-### Containers & Layout
+### Containers & layout
 
 - `column(spacing=None, align=False, weights=None, resizable=False, collapsible=False, panes_open=None, height=None, enabled=True)`
 - `row(spacing=None, columns=None, align=False, weights=None, resizable=False, collapsible=False, panes_open=None, enabled=True)`
@@ -118,7 +118,7 @@ qt_app.exec()
 - `separator(height=None, line=True)` & `stretch(weight=1.0)` - flexible vertical or horizontal spacer
 - `id_scope(scope_id)` - transparent ID scope preserving scroll, fold, and focus state across dynamic lists or conditional widgets
 
-### Data-Bound Properties (`layout.prop(data, key, ...)`)
+### Data-bound properties (`layout.prop(data, key, ...)`)
 
 - `str`: single-line text input (default) | `widget='text_area'` (multi-line editor with clipboard `Ctrl+A/C/X/V`; pass `height=None` to fill remaining vertical space), both supporting `placeholder='...'`
 - `bool`: toggle button (default) | `widget='checkbox'`
@@ -127,7 +127,7 @@ qt_app.exec()
 - `list` / `tuple` (2-4 numbers): `widget='vec'` (default) | `widget='color'` (swatch + HSV wheel popup, or inline wheel + pointer-locked infinite HDR value bar with `expand=True`; `Shift+drag` on the wheel for relative fine adjustment, `Ctrl+drag` to lock Hue on radial motion or Saturation on circular motion; pass `wheel='offset'` for signed color shifts around `0.0`)
 - `props(data, keys=None, specs=None, exclude=(), enabled=True)`: batch-render a `dict` or object in one call (auto-detects supported types, accepts per-key kwargs dicts or widget-kind shorthands like `{'tint': 'color'}`)
 
-### Display, Navigation, Overlays & Canvas
+### Display, navigation, overlays & canvas
 
 - `label(text, align='left', muted=False)`, `button(text='', icon=None, color=None, text_color=None, selected=False)`, `progress_bar(value)`
 - `shortcut('ctrl+s')` - keyboard shortcuts + automatic `Tab` / `Shift+Tab` focus navigation across text, numeric, `bool`, and `enum` fields
@@ -140,7 +140,7 @@ qt_app.exec()
 - `context_menu(items)`, `tooltip(text)`, & `dropped_files()` - attached to the previous widget/container (`dropped_files()` also works on `Canvas`)
 - `canvas(x=None, y=None, width=None, height=None, pan_zoom=True)` - clipped 2D viewport with local & world pan/zoom coords, filtered mouse events, embedded widget sub-layouts (`cv.layout(key, x, y, width, ...)`), and cached `draw_grid`, `draw_rect`, `draw_circle`, `draw_line`, `draw_bezier`, `draw_image`, `draw_text` (identical across Pyglet and `pyggy.qt`)
 
-### Interactions & Utilities
+### Interactions & utilities
 
 - **Disabling**: set `col.enabled = False` on any container or pass `enabled=False` to any widget; hover tooltips still trigger on disabled widgets.
 - **Hover copy/paste**: hover any `prop` and press `Ctrl+C` / `Ctrl+V` (Blender-style) to copy or paste its value via the OS clipboard (colors accept both `[r, g, b(, a)]` and `#hex`).
@@ -148,7 +148,7 @@ qt_app.exec()
 - **Icons everywhere**: pass `icon=` to `button(...)`, `icon_key`/`icon_fn` to `list_view`/`tree_view`, or `(value, label, icon)` / `{'value': ..., 'label': ..., 'icon': ...}` items to `tabs`, `enum` (dropdown/radio), `menu_bar.menu`, `context_menu`, and table enum columns. 40 built-in font-independent line icons (`plus`, `minus`, `close`, `check`, `left`, `right`, `up`, `down`, `edit`, `trash`, `refresh`, `import`, `export`, `save`, `copy`, `undo`, `redo`, `file`, `folder`, `options`, `filter`, `home`, `eye`, `eye_off`, `search`, `grid`, `list`, `play`, `pause`, `stop`, `lock`, `unlock`, `star`, `info`, `warning`, `expand`, `user`, `file_new`, `increment`, `range`) work everywhere an icon is accepted, and `pyggy.qt.make_icon(name)` converts them into standard `QIcon`s for native Qt widgets.
 - **Native OS file dialog**: `pyggy.file_dialog(mode='open'|'save'|'dir', title=None, directory=None, default_name=None, filters=None, multiple=False)` uses `QFileDialog` when a Qt app is active, or `zenity` / `kdialog` / `osascript` / `tkinter` in standalone Pyglet apps.
 
-## Live JSON Themes
+## Live JSON themes
 
 Themes are plain JSON-serializable dicts bound in place (use `python3 demos/demo_theme_editor.py` to edit, preview, load, and save theme JSON files live, with Dark, Neutral Grey, and Light presets):
 
@@ -163,9 +163,10 @@ app.run()
 
 ## Documentation
 
-See the full API reference and examples in [docs/guide.md](docs/guide.md).
+- [docs/design.md](docs/design.md) - API philosophy and design guardrails
+- [docs/guide.md](docs/guide.md) - full API reference and examples
 
-## Demos & Tests
+## Demos & tests
 
 ```bash
 python3 demos/demo_all.py  # All-in-one showcase of every feature (Pyglet or --qt)

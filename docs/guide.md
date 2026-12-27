@@ -1,27 +1,27 @@
-# pyggy Guide & API Reference
+# pyggy guide & API reference
 
 Complete reference of all containers, widgets, overlays, custom `Canvas` drawing, disabling, JSON persistence, and live theming in **pyggy**.
 
 ---
 
-## Table of Contents
+## Table of contents
 
-1. [Core Concepts](#1-core-concepts)
-2. [Launching an Application](#2-launching-an-application)
-3. [Containers & Layout](#3-containers--layout)
-4. [Disabling Widgets & Containers (`enabled`)](#4-disabling-widgets--containers-enabled)
-5. [Data-Bound Properties (`layout.prop`)](#5-data-bound-properties-layoutprop)
-6. [Display, Navigation & Data Views](#6-display-navigation--data-views)
+1. [Core concepts](#1-core-concepts)
+2. [Launching an application](#2-launching-an-application)
+3. [Containers & layout](#3-containers--layout)
+4. [Disabling widgets & containers (`enabled`)](#4-disabling-widgets--containers-enabled)
+5. [Data-bound properties (`layout.prop`)](#5-data-bound-properties-layoutprop)
+6. [Display, navigation & data views](#6-display-navigation--data-views)
 7. [Overlays (`tooltip`, `context_menu`, `popup`)](#7-overlays-tooltip-context_menu-popup)
 8. [Custom 2D `Canvas`](#8-custom-2d-canvas)
-9. [JSON Save / Load, `refresh()` & `invalidate()`](#9-json-save--load-refresh--invalidate)
-10. [Live Themes](#10-live-themes)
+9. [JSON save / load, `refresh()` & `invalidate()`](#9-json-save--load-refresh--invalidate)
+10. [Live themes](#10-live-themes)
 11. [Embedding in Qt / PySide (`pyggy.qt`)](#11-embedding-in-qt--pyside-pyggyqt)
-12. [Best Practices](#12-best-practices)
+12. [Best practices](#12-best-practices)
 
 ---
 
-## 1. Core Concepts
+## 1. Core concepts
 
 `pyggy` separates your application into three independent layers so the same `draw_ui(layout)` function runs identically in standalone windows (**Pyglet 2.1+**) and embedded Qt panels (**PySide6 / PySide2** via pure `QPainter`):
 
@@ -31,11 +31,11 @@ Complete reference of all containers, widgets, overlays, custom `Canvas` drawing
 
 ---
 
-## 2. Launching an Application
+## 2. Launching an application
 
 Write your UI once as a `draw_ui(layout: pyggy.Layout) -> None` function, then host it in either backend.
 
-### Standalone Window - `pyggy.run()` / `pyggy.App` (Pyglet)
+### Standalone window - `pyggy.run()` / `pyggy.App` (Pyglet)
 
 ```python
 import pyggy
@@ -106,7 +106,7 @@ See [Section 11](#11-embedding-in-qt--pyside-pyggyqt) for bidirectional Qt integ
 
 ---
 
-## 3. Containers & Layout
+## 3. Containers & layout
 
 Every container supports **flat style** (recommended for concise code) and **`with` blocks** (optional):
 
@@ -255,7 +255,7 @@ bar.button('Cancel')
 bar.button('OK')
 ```
 
-### Stable IDs for Dynamic Lists (`id_scope`)
+### Stable IDs for dynamic lists (`id_scope`)
 
 Widgets get automatic IDs from their position inside their parent container. When items are inserted, removed, or reordered dynamically (or a conditional banner appears above a scrollable view), wrap each dynamic block in `id_scope(key)` to keep panel fold state, scroll offsets, and text focus stable:
 
@@ -268,7 +268,7 @@ for shot in shots:
 
 ---
 
-## 4. Disabling Widgets & Containers (`enabled`)
+## 4. Disabling widgets & containers (`enabled`)
 
 `enabled` is a plain Python boolean evaluated every frame - nothing is injected into `app_data`. You can derive it from business data, a computed condition, or transient UI state.
 
@@ -313,7 +313,7 @@ if not can_reset:
 
 ---
 
-## 5. Data-Bound Properties (`layout.prop`)
+## 5. Data-bound properties (`layout.prop`)
 
 ```python
 changed = layout.prop(
@@ -477,7 +477,7 @@ layout.props(
 
 ---
 
-## 6. Display, Navigation & Data Views
+## 6. Display, navigation & data views
 
 ### `label`, `button`, `progress_bar`
 
@@ -504,7 +504,7 @@ layout.progress_bar(0.65, text='13 / 20 frames')  # custom caption
 
 `Tab` and `Shift+Tab` automatically cycle focus across all enabled text, numeric, `bool` (checkbox/toggle), and `enum` fields (use `Space`/`Enter` to toggle a checkbox or open a dropdown, `←`/`→` or `↑`/`↓` to switch enum values, and `Esc` to cancel; disabled widgets and collapsed panels are skipped). `layout.shortcut(combo, when_typing=None, enabled=True)` supports modifiers (`ctrl`/`cmd`, `shift`, `alt`) and keys (`a`-`z`, `0`-`9`, `f1`-`f12`, `space`, `enter`/`return`, `tab`, `delete`/`del`, `insert`/`ins`, `backspace`, `escape`/`esc`, `plus`/`+`, `minus`/`-`, `left`/`right`/`up`/`down`, `home`, `end`, `pageup`, `pagedown`) identically in Pyglet and `pyggy.qt`.
 
-### `image` and Icons
+### `image` and icons
 
 Displays a cached image from a file path, `QIcon` / `QPixmap` / `QImage` (Qt backend), or `pyglet.image` object (Pyglet backend). On `pyggy.qt`, `.svg` files render natively through `QtGui.QIcon`; on Pyglet, raster formats (PNG, JPEG, BMP, etc.) load natively and `.svg` paths are safely ignored.
 
@@ -924,7 +924,7 @@ with cv.layout(node['id'], nx + 10, ny + 32, 160, order=24) as nl:
 
 ---
 
-## 9. JSON Save / Load, `refresh()` & `invalidate()`
+## 9. JSON save / load, `refresh()` & `invalidate()`
 
 Because `app_data` stays completely free of backend objects and UI state, persistence is just standard `json`:
 
@@ -967,7 +967,7 @@ folder = pyggy.file_dialog('dir', title='Select media folder')
 
 ---
 
-## 10. Live Themes
+## 10. Live themes
 
 Themes are plain JSON-serializable dicts bound in place - all colors use `0.0..1.0` RGBA float tuples (same format as `widget='color'`), and mutating keys updates the UI immediately:
 
@@ -1043,7 +1043,7 @@ qt_app.exec()
 
 ---
 
-## 12. Best Practices
+## 12. Best practices
 
 - **Keep `draw_ui` fast and deterministic**: `draw_ui` runs only on user events (0% idle CPU), and widget IDs are derived from the layout path plus `(id(data), key)`.
 - **Keep `app_data` separate from `ui_state`**: Put persistent domain data in `app_data` and ephemeral flags (drag state, status messages, cached textures) in `ui_state`.
