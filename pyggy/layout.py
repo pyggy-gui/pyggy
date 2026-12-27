@@ -651,6 +651,7 @@ def solve_popup(node: dict[str, Any], ui: Any) -> Rect:
         px = round(max(4.0, min(px, ui.win_width - pw - 4.0)))
         py = round(max(4.0, min(py, ui.win_height - total_h - 4.0)))
 
+    focus_mark = len(ui._next_focusables)
     inner_h = _solve_children_column(
         node['children'],
         px + pad,
@@ -672,6 +673,7 @@ def solve_popup(node: dict[str, Any], ui: Any) -> Rect:
                 py = round(max(4.0, (ui.win_height - total_h) * 0.5))
             else:
                 py = round(max(4.0, min(py, ui.win_height - total_h - 4.0)))
+            del ui._next_focusables[focus_mark:]
             _solve_children_column(
                 node['children'],
                 px + pad,
@@ -716,19 +718,18 @@ def solve_node(
     ui: Any,
     avail_h: float | None = None,
 ) -> float:
-    """Resolve Top-Left geometry for node, store ui.rects, and render."""
+    """Resolve Top-Left geometry for node, store ui.rects, and render"""
     if not node.get('enabled', True) and not ui.disabled:
         prev_disabled = ui.disabled
         prev_alpha = getattr(ui.cache, 'alpha_scale', 1.0)
         ui.disabled = True
         ui.cache.alpha_scale = ui.theme['disabled_alpha']
-        try:
-            return _solve_node_inner(
-                node, x, y, w, corner_mask, box_depth, ui, avail_h=avail_h,
-            )
-        finally:
-            ui.disabled = prev_disabled
-            ui.cache.alpha_scale = prev_alpha
+        res = _solve_node_inner(
+            node, x, y, w, corner_mask, box_depth, ui, avail_h=avail_h,
+        )
+        ui.disabled = prev_disabled
+        ui.cache.alpha_scale = prev_alpha
+        return res
     return _solve_node_inner(
         node, x, y, w, corner_mask, box_depth, ui, avail_h=avail_h,
     )
@@ -773,13 +774,11 @@ def _solve_menu_bar(
             prev_a = getattr(ui.cache, 'alpha_scale', 1.0)
             ui.disabled = True
             ui.cache.alpha_scale = ui.theme['disabled_alpha']
-            try:
-                overlays.render_menu_bar_item(
-                    ui, child['id'], irect, child['title'],
-                )
-            finally:
-                ui.disabled = prev_d
-                ui.cache.alpha_scale = prev_a
+            overlays.render_menu_bar_item(
+                ui, child['id'], irect, child['title'],
+            )
+            ui.disabled = prev_d
+            ui.cache.alpha_scale = prev_a
         else:
             overlays.render_menu_bar_item(
                 ui, child['id'], irect, child['title'],
@@ -1171,7 +1170,6 @@ class Layout:
         self._scope_index = 0
         self._last_widget_id: Any = None
         self._last_widget_enabled = True
-        self._with_depth = 0
 
     @property
     def enabled(self) -> bool:
@@ -1192,7 +1190,6 @@ class Layout:
         self._enabled = True
         self._last_widget_id = None
         self._last_widget_enabled = True
-        self._with_depth = 0
         self.ui._with_stack.clear()
         self._node = {
             'kind': 'column',
@@ -1218,12 +1215,10 @@ class Layout:
         return not self._suppressed
 
     def __enter__(self) -> 'Layout':
-        self._with_depth += 1
         self.ui._with_stack.append(self)
         return self
 
     def __exit__(self, *_exc: object) -> None:
-        self._with_depth -= 1
         if self.ui._with_stack and self.ui._with_stack[-1] is self:
             self.ui._with_stack.pop()
         if (
@@ -1557,10 +1552,13 @@ class Layout:
             else height
         )
         if is_en:
+            prev_theme = self.ui.theme
+            self.ui.theme = self.ui.rect_themes.get(wid, prev_theme)
             current = widgets.interact_tabs(
                 self.ui, wid, self.ui.rects.get(wid), data, key, norm,
                 expand=expand, on_close=on_close,
             )
+            self.ui.theme = prev_theme
         else:
             current = prop.get_prop(data, key)
         self._add_leaf(
@@ -2494,13 +2492,16 @@ class Layout:
                 isinstance(value, int) and not isinstance(value, bool)
                 if kind == 'slider' else (kind == 'int')
             )
-            changed = (
-                widgets.interact_prop_number(
+            if is_en:
+                prev_theme = self.ui.theme
+                self.ui.theme = self.ui.rect_themes.get(wid, prev_theme)
+                changed = widgets.interact_prop_number(
                     self.ui, wid, prev_rect, data, key, is_int, kind,
                     min_val, max_val, step, precision,
                 )
-                if is_en else False
-            )
+                self.ui.theme = prev_theme
+            else:
+                changed = False
             self._add_leaf(
                 target, wid, h,
                 lambda rect, rad: widgets.render_prop_number(
@@ -2513,13 +2514,16 @@ class Layout:
             return changed or pasted
 
         if kind == 'vec':
-            changed = (
-                widgets.interact_prop_vec(
+            if is_en:
+                prev_theme = self.ui.theme
+                self.ui.theme = self.ui.rect_themes.get(wid, prev_theme)
+                changed = widgets.interact_prop_vec(
                     self.ui, wid, prev_rect, data, key, lbl,
                     min_val, max_val, step, precision,
                 )
-                if is_en else False
-            )
+                self.ui.theme = prev_theme
+            else:
+                changed = False
             self._add_leaf(
                 target, wid, h,
                 lambda rect, rad: widgets.render_prop_vec(
@@ -2568,13 +2572,16 @@ class Layout:
             return changed or pasted or self.ui.was_modified(wid)
 
         if kind == 'enum':
-            changed = (
-                widgets.interact_prop_enum(
+            if is_en:
+                prev_theme = self.ui.theme
+                self.ui.theme = self.ui.rect_themes.get(wid, prev_theme)
+                changed = widgets.interact_prop_enum(
                     self.ui, wid, prev_rect, data, key, lbl, items,
                     expand=expand, searchable=searchable, editable=editable,
                 )
-                if is_en else False
-            )
+                self.ui.theme = prev_theme
+            else:
+                changed = False
             self._add_leaf(
                 target, wid, h,
                 lambda rect, rad: widgets.render_prop_enum(
@@ -2612,8 +2619,23 @@ class Layout:
         if keys is None:
             if isinstance(data, dict):
                 key_list = list(data.keys())
-            else:
+            elif hasattr(data, '__dict__'):
                 key_list = [k for k in vars(data) if not k.startswith('_')]
+            else:
+                seen: set[str] = set()
+                key_list = []
+                for cls in type(data).__mro__:
+                    slots = cls.__dict__.get('__slots__', ())
+                    if isinstance(slots, str):
+                        slots = (slots,)
+                    for sname in slots:
+                        if (
+                            not sname.startswith('_')
+                            and sname not in seen
+                            and hasattr(data, sname)
+                        ):
+                            seen.add(sname)
+                            key_list.append(sname)
         else:
             key_list = list(keys)
 
@@ -2628,7 +2650,7 @@ class Layout:
                 opts = dict(raw_spec)
             else:
                 opts = {}
-            if auto_mode and 'widget' not in opts:
+            if auto_mode and opts.get('widget') is None:
                 val = prop.get_prop(data, key)
                 is_vec = (
                     isinstance(val, (list, tuple))

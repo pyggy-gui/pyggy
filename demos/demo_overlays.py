@@ -142,7 +142,8 @@ def main() -> None:
             p.tooltip('click to select, scroll, or right-click for menu')
 
             action = p.context_menu(['duplicate', 'toggle visible', 'delete'])
-            idx = int(app_data['active_object'])
+            raw_idx = app_data['active_object']
+            idx = 0 if raw_idx is None else int(raw_idx)
             if action == 'duplicate' and 0 <= idx < len(objs):
                 copy_item = dict(objs[idx])
                 copy_item['name'] = f"{copy_item['name']} copy"
@@ -167,12 +168,17 @@ def main() -> None:
                 app_data['active_object'] = len(objs) - 1
                 status['message'] = 'added new object.'
             if act.button('remove') and len(objs) > 1:
-                idx = min(int(app_data['active_object']), len(objs) - 1)
+                raw_idx = app_data['active_object']
+                cur_i = 0 if raw_idx is None else int(raw_idx)
+                idx = min(cur_i, len(objs) - 1)
                 removed = objs.pop(idx)
                 app_data['active_object'] = max(0, idx - 1)
                 status['message'] = f"removed {removed['name']}."
 
-            idx = max(0, min(int(app_data['active_object']), len(objs) - 1))
+            raw_idx = app_data['active_object']
+            idx = max(0, min(
+                0 if raw_idx is None else int(raw_idx), len(objs) - 1,
+            ))
             app_data['active_object'] = idx
             selected = objs[idx]
             p.separator()

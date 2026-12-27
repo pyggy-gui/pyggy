@@ -275,11 +275,11 @@ def main() -> None:
         },
     ]
     table_cols = [
-        {'key': 'active', 'label': 'On', 'widget': 'checkbox'},
-        {'key': 'layer', 'label': 'Layer', 'editable': True},
+        ('active', 'On', 'center'),
+        ('layer', 'Layer'),
         {'key': 'opacity', 'label': 'Opacity', 'widget': 'slider',
          'min_val': 0.0, 'max_val': 1.0},
-        {'key': 'mode', 'label': 'Blend', 'widget': 'enum',
+        {'key': 'mode', 'label': 'Blend',
          'items': ['normal', 'add', 'screen', 'multiply']},
     ]
     table_rows = [

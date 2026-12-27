@@ -865,15 +865,15 @@ def interact_tree_view(
         ui, rect, count, has_header,
     )
     spans: list[tuple[float, float]] = []
+    col_resizing = False
     if cols:
         col_weights = _table_col_weights(ui, widget_id, len(cols), weights)
         spans = _table_col_spans(x + pad, item_w, col_weights)
         if has_header and resizable and len(cols) > 1:
             hdr_rect = (x + pad, y_hdr, max(1.0, w - 2.0 * pad), hdr_h)
-            if _interact_col_resize(
+            col_resizing = _interact_col_resize(
                 ui, widget_id, hdr_rect, spans, col_weights, item_w,
-            ):
-                return False
+            )
 
     view_rect = (x + pad, y_body, item_w, body_h)
     scroll_state = ui.get_scroll(widget_id)
@@ -885,7 +885,11 @@ def interact_tree_view(
     is_multi = sel_info['multi']
     changed = False
 
-    if ui.hit_test(view_rect, widget_id) and ui.mouse_pressed:
+    if (
+        not col_resizing
+        and ui.hit_test(view_rect, widget_id)
+        and ui.mouse_pressed
+    ):
         cand = int((ui.mouse_y - y_body + scroll_y) // max(1.0, row_h))
         hit_i: int | None = cand if 0 <= cand < count else None
 
@@ -1744,6 +1748,17 @@ def interact_table(
             if cx <= ui.mouse_x <= cx + cw:
                 ui.cycle_table_sort(widget_id, idx)
                 return ui.was_modified(widget_id)
+
+    # Toggle closed when clicking the anchor cell of an open table dropdown
+    if (
+        ui.open_menu is not None
+        and ui.open_menu.get('id') == widget_id
+        and ui.open_menu.get('kind') == 'dropdown'
+        and ui.mouse_pressed
+        and ui.point_in_rect(ui.open_menu['rect'])
+    ):
+        ui.close_menu()
+        return ui.was_modified(widget_id)
 
     # Row click selection & inline cell interactions
     body_rect = (x + pad, y_body, item_w, body_h)

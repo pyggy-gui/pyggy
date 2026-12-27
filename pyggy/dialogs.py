@@ -83,6 +83,22 @@ def _run_cli(cmd: list[str]) -> tuple[int, str]:
     return proc.returncode, proc.stdout
 
 
+def _run_cli_dialog(cmd: list[str], multiple: bool) -> Any:
+    """Run a CLI dialog binary and normalize its exit code and output"""
+    try:
+        code, out = _run_cli(cmd)
+    except OSError:
+        return UNHANDLED
+    if code == 1:
+        return [] if multiple else None
+    if code != 0:
+        return UNHANDLED
+    lines = [ln for ln in out.splitlines() if ln]
+    if multiple:
+        return lines
+    return lines[0] if lines else None
+
+
 def _zenity_dialog(
     mode: str,
     title: str,
@@ -117,18 +133,7 @@ def _zenity_dialog(
         if not any('*' in pats for _, pats in filters):
             cmd.append('--file-filter=All files | *')
 
-    try:
-        code, out = _run_cli(cmd)
-    except OSError:
-        return UNHANDLED
-    if code == 1:
-        return [] if multiple else None
-    if code != 0:
-        return UNHANDLED
-    lines = [ln for ln in out.splitlines() if ln]
-    if multiple:
-        return lines
-    return lines[0] if lines else None
+    return _run_cli_dialog(cmd, multiple)
 
 
 def _kdialog_dialog(
@@ -165,18 +170,7 @@ def _kdialog_dialog(
         if multiple:
             cmd.extend(['--multiple', '--separate-output'])
 
-    try:
-        code, out = _run_cli(cmd)
-    except OSError:
-        return UNHANDLED
-    if code == 1:
-        return [] if multiple else None
-    if code != 0:
-        return UNHANDLED
-    lines = [ln for ln in out.splitlines() if ln]
-    if multiple:
-        return lines
-    return lines[0] if lines else None
+    return _run_cli_dialog(cmd, multiple)
 
 
 def _as_escape(text: str) -> str:
@@ -246,18 +240,7 @@ def _macos_dialog(
                 f'{loc}{of_type})'
             )
 
-    try:
-        code, out = _run_cli(['osascript', '-e', script])
-    except OSError:
-        return UNHANDLED
-    if code == 1:
-        return [] if multiple else None
-    if code != 0:
-        return UNHANDLED
-    lines = [ln for ln in out.splitlines() if ln]
-    if multiple:
-        return lines
-    return lines[0] if lines else None
+    return _run_cli_dialog(['osascript', '-e', script], multiple)
 
 
 def _tkinter_dialog(

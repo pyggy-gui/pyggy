@@ -230,7 +230,8 @@ def main() -> None:
             order=30, space='local',
         )
 
-        sel_idx = int(app_data['active_key'])
+        raw_sel = app_data['active_key']
+        sel_idx = -1 if raw_sel is None else int(raw_sel)
         for idx, kf in enumerate(keys):
             kx, ky = tv_to_local(float(kf['time']), float(kf['value']))
             is_sel = idx == sel_idx
@@ -279,7 +280,10 @@ def main() -> None:
             ui_state['status'] = 'reset clip to defaults.'
 
         keys = app_data['keys']
-        idx = max(0, min(int(app_data['active_key']), len(keys) - 1))
+        raw_idx = app_data['active_key']
+        idx = max(0, min(
+            0 if raw_idx is None else int(raw_idx), len(keys) - 1,
+        ))
         app_data['active_key'] = idx
         kf = keys[idx]
         key_choices = [

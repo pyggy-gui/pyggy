@@ -179,7 +179,7 @@ class UiContext:
         self.table_edit_pending: tuple[Any, int, int] | None = None
         self.selection_states: dict[Any, dict[str, Any]] = {}
         self.color_states: dict[Any, tuple[float, float]] = {}
-        self.canvas_states: dict[Any, dict[str, float]] = {}
+        self.canvas_states: dict[Any, dict[str, Any]] = {}
         self.canvas_pan_id: Any = None
         self.canvas_left_id: Any = None
         self._with_stack: list[layout_mod.Layout] = []
@@ -346,15 +346,32 @@ class UiContext:
     def ui_scale(self) -> float:
         """Return the clamped global UI scale factor from theme['ui_scale']"""
         raw = self.theme.get('ui_scale', 1.0)
-        try:
-            val = float(raw)
-        except (TypeError, ValueError):
+        if not isinstance(raw, (int, float)) or isinstance(raw, bool):
             return 1.0
-        return max(0.5, min(3.0, val))
+        return max(0.5, min(3.0, float(raw)))
+
+    def _sync_scale(self) -> float:
+        """Keep logical viewport size and pointer aligned with ui_scale"""
+        s = self.ui_scale()
+        new_w = max(1.0, self.raw_width / s)
+        new_h = max(1.0, self.raw_height / s)
+        if (
+            abs(new_w - self.win_width) > 1e-4
+            or abs(new_h - self.win_height) > 1e-4
+        ):
+            if self.mouse_x >= 0.0 and self.mouse_y >= 0.0:
+                rx = new_w / max(1.0, self.win_width)
+                ry = new_h / max(1.0, self.win_height)
+                self.mouse_x *= rx
+                self.mouse_y *= ry
+            self.win_width = new_w
+            self.win_height = new_h
+        return s
 
     def set_theme(self, theme: dict[str, Any]) -> None:
-        """Bind a new external theme dict and redraw."""
+        """Bind a new external theme dict and redraw"""
         self.theme = theme_mod.bind_theme(theme)
+        self._sync_scale()
         self.request_redraw()
 
     def refresh(self) -> None:
@@ -823,8 +840,9 @@ class UiContext:
         if editor is not None:
             bundle = editor['bundle']
             if commit and editor['on_commit'] is not None:
-                editor['on_commit'](bundle['doc'].text)
-                self.mark_modified(editor['id'])
+                res = editor['on_commit'](bundle['doc'].text)
+                if res is not False:
+                    self.mark_modified(editor['id'])
             caret = bundle['caret']
             caret.mark = None
             bundle['layout'].set_selection(0, 0)
@@ -835,10 +853,8 @@ class UiContext:
         self.request_redraw()
 
     def build(self, draw_fn: DrawFunc) -> None:
-        """Execute draw_fn, solve layout & overlays, and update cache."""
-        build_scale = self.ui_scale()
-        self.win_width = max(1.0, self.raw_width / build_scale)
-        self.win_height = max(1.0, self.raw_height / build_scale)
+        """Execute draw_fn, solve layout & overlays, and update cache"""
+        build_scale = self._sync_scale()
         self.hot_id = None
         self.cursor = 'default'
         self.overlay_rect = None
@@ -866,19 +882,23 @@ class UiContext:
 
         # Solve any open floating popup and menu overlays on top
         self._in_post_draw = True
-        try:
-            if self.popup_nodes:
-                self._solve_popups()
-            if self.open_popup is not None:
-                open_pid = self.open_popup['id']
-                if not any(p['id'] == open_pid for p in self.popup_nodes):
-                    self.open_popup = None
+        if self.popup_nodes:
+            self._solve_popups()
+        if self.open_popup is not None:
+            open_pid = self.open_popup['id']
+            if not any(p['id'] == open_pid for p in self.popup_nodes):
+                self.close_popup()
 
-            overlays.draw_menu_overlay(self)
-        finally:
-            self._in_post_draw = False
+        overlays.draw_menu_overlay(self)
+        self._in_post_draw = False
         if self.focused_editor is not None and not self._editor_seen:
             self.clear_focus(commit=False)
+        elif (
+            self.focused_id is not None
+            and self.focused_editor is None
+            and self.focused_id not in self._next_rects
+        ):
+            self.focused_id = None
         self._update_tooltip()
         self.cache.end_frame()
         self.rects = self._next_rects
@@ -924,32 +944,31 @@ class UiContext:
         self.modified_ids = self._post_draw_modified
         self._post_draw_modified = set()
         if abs(self.ui_scale() - build_scale) > 1e-4:
+            self._sync_scale()
             self.request_redraw()
 
     def _solve_popups(self) -> None:
-        """Lay out and render open popup panels on top of the main UI."""
+        """Lay out and render open popup panels on top of the main UI"""
         self.layer_offset = common.LAYER_OVERLAY_OFFSET
         self.in_overlay = True
         self.current_clip = None
         self.current_clip_rect = None
-        try:
-            for pnode in self.popup_nodes:
-                rect = layout_mod.solve_popup(pnode, self)
-                if self.open_popup and self.open_popup['id'] == pnode['id']:
-                    self.open_popup['rect'] = rect
-                    just_opened = self.open_popup.get('just_opened', False)
-                    dismiss = pnode.get('dismiss_on_outside', True)
-                    if (
-                        dismiss
-                        and self.mouse_pressed
-                        and not just_opened
-                        and not self.point_in_rect(rect)
-                        and self.open_menu is None
-                    ):
-                        self.close_popup()
-        finally:
-            self.layer_offset = 0
-            self.in_overlay = False
+        for pnode in self.popup_nodes:
+            rect = layout_mod.solve_popup(pnode, self)
+            if self.open_popup and self.open_popup['id'] == pnode['id']:
+                self.open_popup['rect'] = rect
+                just_opened = self.open_popup.get('just_opened', False)
+                dismiss = pnode.get('dismiss_on_outside', True)
+                if (
+                    dismiss
+                    and self.mouse_pressed
+                    and not just_opened
+                    and not self.point_in_rect(rect)
+                    and self.open_menu is None
+                ):
+                    self.close_popup()
+        self.layer_offset = 0
+        self.in_overlay = False
 
     def _sync_editor_change(self) -> None:
         editor = self.focused_editor
@@ -997,7 +1016,8 @@ class UiContext:
     def on_mouse_motion(
         self, x: float, y: float, dx: float, dy: float,
     ) -> None:
-        """Track pointer position in Top-Left coordinates."""
+        """Track pointer position in Top-Left coordinates"""
+        self._sync_scale()
         self.mouse_x = x
         self.mouse_y = self.win_height - y
         self.mouse_dx += dx
@@ -1014,7 +1034,8 @@ class UiContext:
     def on_mouse_press(
         self, x: float, y: float, button: int, modifiers: int,
     ) -> None:
-        """Handle left/middle/right mouse press and outside-click unfocus."""
+        """Handle left/middle/right mouse press and outside-click unfocus"""
+        self._sync_scale()
         self.mouse_x = x
         self.mouse_y = self.win_height - y
         self.mouse_dx = 0.0
@@ -1081,7 +1102,8 @@ class UiContext:
         buttons: int,
         modifiers: int,
     ) -> None:
-        """Route drag to focused Caret, canvas pan, or draggable widgets."""
+        """Route drag to focused Caret, canvas pan, or draggable widgets"""
+        self._sync_scale()
         if not self._mouse_locked:
             self.mouse_x = x
             self.mouse_y = self.win_height - y
@@ -1115,7 +1137,8 @@ class UiContext:
     def on_mouse_release(
         self, x: float, y: float, button: int, modifiers: int,
     ) -> None:
-        """Handle mouse button release."""
+        """Handle mouse button release"""
+        self._sync_scale()
         if not self._mouse_locked:
             self.mouse_x = x
             self.mouse_y = self.win_height - y
@@ -1137,7 +1160,8 @@ class UiContext:
     def on_mouse_scroll(
         self, x: float, y: float, scroll_x: float, scroll_y: float,
     ) -> None:
-        """Route scroll wheel to focused multiline text_area or scroll area."""
+        """Route scroll wheel to focused multiline text_area or scroll area"""
+        self._sync_scale()
         self.mouse_x = x
         self.mouse_y = self.win_height - y
         self._cancel_tooltip()
@@ -1172,6 +1196,10 @@ class UiContext:
         if symbol == common.KEY_ESCAPE:
             if self._mouse_locked:
                 self.set_mouse_lock(False)
+                self.drag_state = None
+                self.active_id = None
+                self.request_redraw()
+                return True
             if self.open_menu is not None:
                 self.close_menu()
                 return True
@@ -1293,8 +1321,9 @@ class UiContext:
                     return True
                 if symbol == common.KEY_V:
                     pasted = self.get_clipboard()
+                    pasted = pasted.replace('\r\n', '\n').replace('\r', '\n')
                     if not editor['multiline']:
-                        pasted = pasted.replace('\r', ' ').replace('\n', ' ')
+                        pasted = pasted.replace('\n', ' ')
                     if pasted:
                         self._delete_selection(bundle)
                         pos = caret.position
@@ -1520,7 +1549,9 @@ class App:
                 'file_drop': on_file_drop,
             },
         )
-        self.ui.pixel_ratio = float(self.window.get_pixel_ratio())
+        self.ui.pixel_ratio = (
+            float(self.window.get_pixel_ratio()) * self.ui.ui_scale()
+        )
         self._bind_events()
 
     def set_icon(self, icon: str | Path | Any) -> None:
@@ -1711,7 +1742,7 @@ class App:
             if callable(getter):
                 try:
                     text = getter()
-                    if isinstance(text, str) and text:
+                    if isinstance(text, str):
                         return text
                 except Exception:
                     pass
@@ -1806,12 +1837,7 @@ class App:
 
     def ui_scale(self) -> float:
         """Return the clamped global UI scale factor from theme['ui_scale']"""
-        raw = self.theme.get('ui_scale', 1.0)
-        try:
-            val = float(raw)
-        except (TypeError, ValueError):
-            return 1.0
-        return max(0.5, min(3.0, val))
+        return self.ui.ui_scale()
 
     def set_theme(self, theme: dict[str, Any]) -> None:
         """Replace the active theme dict and redraw the window."""

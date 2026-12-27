@@ -3370,6 +3370,117 @@ class TestNavigationAndWidgets(unittest.TestCase):
         _, _, _, wh = ctx.rects[wid]
         self.assertGreater(wh, 180.0)
 
+    def test_scissor_sub_unit_scale_and_live_ui_scale_sync(self) -> None:
+        """to_gl_scissor supports <1x scale and live ui_scale syncs pointer"""
+        from pyggy import common as c_mod
+
+        sx, sy, sw, sh = c_mod.to_gl_scissor(
+            (100.0, 40.0, 200.0, 80.0), 400.0, 0.75,
+        )
+        self.assertEqual((sx, sy, sw, sh), (75, 210, 150, 60))
+
+        ctx, _ = make_headless_ui(400.0, 300.0)
+        ctx.theme['ui_scale'] = 0.75
+        ctx.on_mouse_motion(100.0, 50.0, 0.0, 0.0)
+        self.assertAlmostEqual(ctx.win_height, 300.0 / 0.75)
+        self.assertAlmostEqual(ctx.mouse_y, ctx.win_height - 50.0)
+
+    def test_escape_cancels_mouse_locked_drag(self) -> None:
+        """Pressing Escape unlocks the pointer and clears active drag state"""
+        from pyggy import common as c_mod
+
+        ctx, _ = make_headless_ui(400.0, 300.0)
+        ctx.set_mouse_lock(True)
+        ctx.drag_state = {'id': 'd1', 'kind': 'num'}
+        ctx.active_id = 'd1'
+        handled = ctx.on_key_press(c_mod.KEY_ESCAPE, 0)
+        self.assertTrue(handled)
+        self.assertFalse(ctx._mouse_locked)
+        self.assertIsNone(ctx.drag_state)
+        self.assertIsNone(ctx.active_id)
+
+    def test_props_slots_enum_separator_paste_and_dir_exports(self) -> None:
+        """Layout.props handles __slots__, paste skips '---', dir lists API"""
+        from dataclasses import dataclass
+        import pyggy
+        from pyggy import prop as p_mod
+
+        self.assertIn('App', dir(pyggy))
+        self.assertIn('Canvas', dir(pyggy))
+
+        ok_sep, _ = p_mod.parse_prop_clipboard(
+            '---', 'enum', 'a', items=['a', '---', 'b'],
+        )
+        self.assertFalse(ok_sep)
+
+        @dataclass(slots=True)
+        class SlotItem:
+            name: str = 'hero'
+            gain: float = 1.5
+
+        ctx, _ = make_headless_ui(400.0, 300.0)
+        slot_obj = SlotItem()
+        ctx.build(lambda layout: layout.props(slot_obj))
+        self.assertTrue(
+            any(isinstance(k, tuple) and 'gain' in k for k in ctx.rects),
+        )
+
+    def test_table_dropdown_toggle_and_tree_divider_keyboard_nav(self) -> None:
+        """Table dropdown toggles closed and tree divider hover keeps keys"""
+        from pyggy import common as c_mod
+
+        ctx, _ = make_headless_ui(420.0, 260.0)
+        tstate: dict[str, Any] = {
+            'sel': 0,
+            'rows': [{'status': 'queued'}, {'status': 'done'}],
+        }
+        tcols = [{'key': 'status', 'items': ['queued', 'done']}]
+
+        def draw_tbl(layout: Any) -> None:
+            layout.table(
+                tstate, 'sel', columns=tcols, rows=tstate['rows'],
+                editable=True, height=160.0,
+            )
+
+        ctx.build(draw_tbl)
+        tid = next(
+            k for k in ctx.rects if isinstance(k, tuple) and 'table' in k
+        )
+        tx, ty, tw, _ = ctx.rects[tid]
+        row_h = ctx.theme['row_height']
+        cx, cy = tx + tw - 12.0, ty + 2.0 + row_h + row_h * 0.5
+        click_at(ctx, draw_tbl, cx, cy)
+        self.assertIsNotNone(ctx.open_menu)
+        click_at(ctx, draw_tbl, cx, cy)
+        self.assertIsNone(ctx.open_menu)
+
+        ctx2, _ = make_headless_ui(420.0, 260.0)
+        tr_state: dict[str, Any] = {'sel': 'a'}
+        nodes = [
+            {'name': 'a', 'label': 'A', 'info': '1'},
+            {'name': 'b', 'label': 'B', 'info': '2'},
+        ]
+        tr_cols = [('label', 'Name'), ('info', 'Info')]
+
+        def draw_tr(layout: Any) -> None:
+            layout.tree_view(
+                tr_state, 'sel', nodes, columns=tr_cols,
+                weights=[0.5, 0.5], height=160.0,
+            )
+
+        ctx2.build(draw_tr)
+        tr_id = next(
+            k for k in ctx2.rects if isinstance(k, tuple) and 'tree' in k
+        )
+        rx, ry, rw, _ = ctx2.rects[tr_id]
+        ctx2.focused_id = tr_id
+        ctx2.on_mouse_motion(
+            rx + rw * 0.5, ctx2.win_height - (ry + 12.0), 0.0, 0.0,
+        )
+        ctx2.on_key_press(c_mod.KEY_DOWN, 0)
+        ctx2.build(draw_tr)
+        self.assertEqual(tr_state['sel'], 'b')
+
 
 if __name__ == '__main__':
     unittest.main()

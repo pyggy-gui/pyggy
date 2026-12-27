@@ -48,7 +48,7 @@ def main() -> None:
                     selected=state['picked'] == name,
                 ):
                     state['picked'] = name
-                    pyggy.clipboard_set(name)
+                    layout.ui.set_clipboard(name)
                     state['status'] = f"copied '{name}' to clipboard"
                 strip.tooltip(name)
             strip.stretch()
@@ -64,7 +64,7 @@ def main() -> None:
                     name, icon=name, selected=state['picked'] == name,
                 ):
                     state['picked'] = name
-                    pyggy.clipboard_set(name)
+                    layout.ui.set_clipboard(name)
                     state['status'] = f"copied '{name}' to clipboard"
 
         layout.label(state['status'], muted=True)

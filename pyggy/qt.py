@@ -602,6 +602,7 @@ class QtPainterCache:
         self._image_exts: frozenset[str] | None = None
         self._font_metrics: dict[tuple[Any, float], tuple[Any, Any]] = {}
         self._text_widths: dict[tuple[Any, float, str], float] = {}
+        self._last_draw_list: list[dict[str, Any]] = []
 
     def _get_font_metrics(
         self,
@@ -614,6 +615,8 @@ class QtPainterCache:
         key = (f_key, font_size)
         pair = self._font_metrics.get(key)
         if pair is None:
+            if len(self._font_metrics) >= 128:
+                self._font_metrics.clear()
             font = _qfont(font_name, font_size)
             pair = (font, QtGui.QFontMetricsF(font))
             self._font_metrics[key] = pair
@@ -678,6 +681,7 @@ class QtPainterCache:
         for s_key in stale_sc:
             self._scissors.pop(s_key, None)
             self._scissor_stale.pop(s_key, None)
+        self._last_draw_list = list(self._draw_list)
 
     def prune_hidden(self) -> None:
         """Remove inactive cached text editors."""
@@ -690,14 +694,16 @@ class QtPainterCache:
             self._text_stale.pop(key, None)
 
     def delete_all(self) -> None:
-        """Clear all cached commands, scissors, editors, and images."""
+        """Clear all cached commands, scissors, editors, and images"""
         self._draw_list.clear()
+        self._last_draw_list.clear()
         self._text_bundles.clear()
         self._text_stale.clear()
         self._scissors.clear()
         self._scissor_stale.clear()
         self._images.clear()
         self._wheel_pixmaps.clear()
+        self._font_metrics.clear()
         self._text_widths.clear()
 
     def peek_scissor(self, key: Any) -> _QtScissor | None:
@@ -920,7 +926,7 @@ class QtPainterCache:
                 return cached[1]
             pix = QtGui.QPixmap()
             if path.suffix.lower() == '.svg':
-                pix = QtGui.QIcon(path_str).pixmap(64, 64)
+                pix = QtGui.QIcon(path_str).pixmap(256, 256)
             if pix.isNull():
                 pix = QtGui.QPixmap(path_str)
             result = None if pix.isNull() else pix
@@ -930,7 +936,7 @@ class QtPainterCache:
                 self._images.popitem(last=False)
             return result
         if isinstance(source, QtGui.QIcon):
-            pix = source.pixmap(64, 64)
+            pix = source.pixmap(256, 256)
             return None if pix.isNull() else pix
         if isinstance(source, QtGui.QPixmap):
             return source
@@ -1035,15 +1041,21 @@ class QtPainterCache:
         })
         return bundle
 
-    def paint(self, painter: Any, win_height: float) -> None:
-        """Render the current frame's primitives via QtGui.QPainter."""
+    def paint(
+        self,
+        painter: Any,
+        win_height: float,
+        draw_list: list[dict[str, Any]] | None = None,
+    ) -> None:
+        """Render the current frame's primitives via QtGui.QPainter"""
         self.win_height = win_height
         painter.setRenderHint(_ANTIALIAS, True)
         painter.setRenderHint(_TEXT_AA, True)
         painter.setRenderHint(_SMOOTH_PIX, True)
 
+        cmds = self._draw_list if draw_list is None else draw_list
         items = sorted(
-            self._draw_list,
+            cmds,
             key=lambda it: (it['order_key'], it['seq']),
         )
         active_clip: _QtScissor | None = None
@@ -1422,6 +1434,8 @@ class PyggyWidget(QtWidgets.QWidget):
         self._lock_bounds: Any = None
         self._lock_last: tuple[float, float] | None = None
         self._lock_warping = False
+        self._in_build = False
+        self._pending_repaint = False
         self._file_drops_explicit = file_drops
         self._cache = QtPainterCache()
         self.ui = UiContext(
@@ -1607,24 +1621,34 @@ class PyggyWidget(QtWidgets.QWidget):
         w = max(1, self.width())
         h = max(1, self.height())
         s = self.ui.ui_scale()
-        self.ui.raw_width = float(w)
-        self.ui.raw_height = float(h)
-        lh = max(1.0, float(h) / s)
-        self._cache.win_height = lh
-
-        self.ui.needs_redraw = False
-        self.ui.build(self._draw_fn)
+        if self._in_build:
+            self._pending_repaint = True
+            draw_list = self._cache._last_draw_list
+        else:
+            self.ui.raw_width = float(w)
+            self.ui.raw_height = float(h)
+            self._cache.win_height = max(1.0, float(h) / s)
+            self.ui.needs_redraw = False
+            self._in_build = True
+            self.ui.build(self._draw_fn)
+            self._in_build = False
+            draw_list = self._cache._draw_list
 
         painter = QtGui.QPainter(self)
-        try:
+        if painter.isActive():
             painter.fillRect(
                 0, 0, w, h, _qcolor(self.ui.theme['window_bg']),
             )
             if abs(s - 1.0) > 1e-4:
                 painter.scale(s, s)
-            self._cache.paint(painter, self.ui.win_height)
-        finally:
+            self._cache.paint(
+                painter, self.ui.win_height, draw_list=draw_list,
+            )
             painter.end()
+
+        if self._pending_repaint and not self._in_build:
+            self._pending_repaint = False
+            self.update()
 
     def _gl_pos(self, event: Any) -> tuple[float, float]:
         x, y = _event_xy(event)
@@ -1732,7 +1756,12 @@ class PyggyWidget(QtWidgets.QWidget):
         mods = _qt_mods(event.modifiers())
         if qt_k == _QT_BACKTAB:
             mods |= common.MOD_SHIFT
-        if qt_k in _QT_KEY_TO_MOTION and self.ui.focused_editor is not None:
+        if (
+            qt_k in _QT_KEY_TO_MOTION
+            and self.ui.focused_editor is not None
+            and self.ui.open_menu is None
+            and not (mods & (common.MOD_ACCEL | common.MOD_ALT))
+        ):
             motion = _QT_KEY_TO_MOTION[qt_k]
             is_del = motion in (common.MOTION_BACKSPACE, common.MOTION_DELETE)
             if (mods & common.MOD_SHIFT) and not is_del:

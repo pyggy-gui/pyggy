@@ -515,6 +515,8 @@ class PrimitiveCache:
         key = (f_key, scaled_sz)
         font = self._fonts.get(key)
         if font is None:
+            if len(self._fonts) >= 64:
+                self._fonts.clear()
             font = pyglet.font.load(font_name, scaled_sz)
             self._fonts[key] = font
         glyphs, _ = font.get_glyphs(content)
@@ -570,12 +572,17 @@ class PrimitiveCache:
         return group
 
     def _drop_parent_groups(self, old_parent: graphics.Group) -> None:
-        stale_g = [k for k in self.groups if k[1] is old_parent]
-        for k in stale_g:
-            self.groups.pop(k, None)
-        stale_s = [k for k in self._shader_groups if k[2] is old_parent]
-        for k in stale_s:
-            self._shader_groups.pop(k, None)
+        frontier: list[graphics.Group] = [old_parent]
+        while frontier:
+            cur = frontier.pop()
+            stale_g = [k for k in self.groups if k[1] is cur]
+            for k in stale_g:
+                dropped = self.groups.pop(k, None)
+                if dropped is not None:
+                    frontier.append(dropped)
+            stale_s = [k for k in self._shader_groups if k[2] is cur]
+            for k in stale_s:
+                self._shader_groups.pop(k, None)
 
     def peek_scissor(self, key: Any) -> ScissorGroup | None:
         """Return an existing ScissorGroup without mutating it"""
@@ -698,10 +705,7 @@ class PrimitiveCache:
         ):
             prog = getattr(self, attr)
             if prog is not None:
-                try:
-                    prog.delete()
-                except Exception:
-                    pass
+                prog.delete()
                 setattr(self, attr, None)
 
     def rect(

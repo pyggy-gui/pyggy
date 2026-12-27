@@ -879,7 +879,8 @@ def main() -> None:
         playback_hooks['sync'] = sync_qt
         win.show()
         try:
-            qt_app.exec()
+            exec_fn = getattr(qt_app, 'exec', None) or qt_app.exec_
+            exec_fn()
         finally:
             timer.stop()
             close_all_streams()

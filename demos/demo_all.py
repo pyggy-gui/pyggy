@@ -589,6 +589,7 @@ def build_demo(backend: str = 'Pyglet') -> tuple[dict[str, Any], Any]:
         if layout.shortcut('ctrl+r'):
             state.clear()
             state.update(make_state())
+            layout.ui.invalidate()
             state['status'] = 'state reset (Ctrl+R)'
         for idx in range(len(PAGES)):
             if layout.shortcut(str(idx + 1)):
@@ -605,6 +606,7 @@ def build_demo(backend: str = 'Pyglet') -> tuple[dict[str, Any], Any]:
         elif f_act == 'reset':
             state.clear()
             state.update(make_state())
+            layout.ui.invalidate()
 
         v_act = mb.menu('view', [
             ('sidebar', 'toggle sidebar', 'list'),

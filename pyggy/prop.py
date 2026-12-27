@@ -346,11 +346,13 @@ def parse_prop_clipboard(
             if isinstance(it, dict):
                 val = it.get('value', it.get('id', it.get('label')))
                 lbl = str(it.get('label', val))
-                pairs.append((val, lbl))
             elif isinstance(it, (tuple, list)) and len(it) >= 2:
-                pairs.append((it[0], str(it[1])))
+                val, lbl = it[0], str(it[1])
             else:
-                pairs.append((it, str(it)))
+                val, lbl = it, str(it)
+            if val is None or lbl == '---':
+                continue
+            pairs.append((val, lbl))
         for val, _ in pairs:
             if val == raw or str(val) == raw:
                 return True, val

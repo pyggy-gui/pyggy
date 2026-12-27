@@ -79,6 +79,7 @@ class Canvas:
         self.bg_color = bg_color
         self._enabled = enabled
         self._suppressed = suppressed
+        self._in_overlay = ui.in_overlay
         self._state = ui.get_canvas_state(canvas_id)
         self._draw_ops: list[Callable[[Any], None]] = []
         self._layout_ops: list[tuple[Any, ...]] = []
@@ -310,7 +311,7 @@ class Canvas:
             self.ui,
             node=node,
             suppressed=False,
-            in_overlay=self.ui.in_overlay,
+            in_overlay=self._in_overlay,
             enabled=is_en,
         )
         self._layout_ops.append(
@@ -787,12 +788,15 @@ class Canvas:
                     scale = 1.0
                     ui.theme = base_theme
 
-                if abs(scale - 1.0) > 1e-4:
+                if abs(scale - 1.0) > 1e-4 and not sub._node.get('_scaled'):
                     _scale_layout_tree(sub._node, scale)
+                    sub._node['_scaled'] = True
 
                 sub_group = ui.cache.get_group(order, parent=self.group)
                 ui.current_clip = sub_group
-                ui.current_clip_rect = inner
+                ui.current_clip_rect = layout_mod._intersect_rects(
+                    prev_clip_rect, inner,
+                )
                 ui.disabled = not is_en
                 ui.cache.alpha_scale = (
                     1.0 if is_en else base_theme['disabled_alpha']

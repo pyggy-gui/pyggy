@@ -120,18 +120,13 @@ def main() -> None:
         layout.label(f'selected ({len(sel)}): {sel}', muted=True)
 
     if use_qt:
-        from pyggy.qt import PyggyWidget, QtWidgets
-
-        qt_app = (
-            QtWidgets.QApplication.instance()
-            or QtWidgets.QApplication([])
+        from pyggy import qt as pyggy_qt
+        pyggy_qt.run(
+            draw_ui,
+            title='pyggy - multi-selection (Qt)',
+            width=560,
+            height=440,
         )
-        win = QtWidgets.QMainWindow()
-        win.setWindowTitle('pyggy - multi-selection (Qt)')
-        win.resize(560, 440)
-        win.setCentralWidget(PyggyWidget(draw_ui))
-        win.show()
-        qt_app.exec()
         return
 
     pyggy.run(draw_ui, title='pyggy - multi-selection', width=560, height=440)

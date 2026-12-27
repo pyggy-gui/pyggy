@@ -180,7 +180,7 @@ def draw_menu_overlay(ui: Any) -> None:
     if is_dropdown:
         bx, by, bw, bh = menu['rect']
         menu_w = bw
-        menu_x = bx
+        menu_x = max(4.0, min(bx, ui.win_width - menu_w - 4.0))
         space_below = max(0.0, ui.win_height - (by + bh + 6.0))
         space_above = max(0.0, by - 6.0)
         want_h = min(content_h, _MENU_MAX_LIST_H) + search_h + 4.0
@@ -196,15 +196,15 @@ def draw_menu_overlay(ui: Any) -> None:
         )
     elif is_bar:
         bx, by, _bw, bh = menu['rect']
-        longest = max(
+        max_lbl_w = max(
             (
-                len(lbl)
+                ui.text_width(lbl)
                 for v, lbl, _ic in all_items
                 if not _is_separator_item(v, lbl)
             ),
-            default=8,
+            default=60.0,
         )
-        menu_w = max(150.0, longest * 7.5 + 28.0 + ico_pad)
+        menu_w = max(150.0, round(max_lbl_w + 28.0 + ico_pad))
         menu_x = max(2.0, min(bx, ui.win_width - menu_w - 4.0))
         avail_list = max(row_h, ui.win_height - (by + bh + 6.0))
         list_h = min(content_h, min(_MENU_MAX_LIST_H, avail_list))
@@ -212,15 +212,15 @@ def draw_menu_overlay(ui: Any) -> None:
         menu_y = by + bh + 1.0
     else:
         px, py = menu['pos']
-        longest = max(
+        max_lbl_w = max(
             (
-                len(lbl)
+                ui.text_width(lbl)
                 for v, lbl, _ic in all_items
                 if not _is_separator_item(v, lbl)
             ),
-            default=8,
+            default=60.0,
         )
-        menu_w = max(140.0, longest * 7.5 + 24.0 + ico_pad)
+        menu_w = max(140.0, round(max_lbl_w + 24.0 + ico_pad))
         menu_x = max(4.0, min(px, ui.win_width - menu_w - 4.0))
         list_h = min(
             content_h, min(_MENU_MAX_LIST_H, max(row_h, ui.win_height - 12.0)),
@@ -313,11 +313,16 @@ def draw_menu_overlay(ui: Any) -> None:
                 menu['kb_idx'] = None
                 ui.request_redraw()
         txt_x = sr[0] + s_ico + 10.0
+        srch_clip = ui.scissor(
+            (mid, 'ov_srch_clip'),
+            (txt_x, sr[1], max(1.0, sr[2] - (txt_x - sr[0]) - clear_w), row_h),
+            graphics.LAYER_OVERLAY_CONTENT, parent=None,
+        )
         disp = f'{query}|' if query else 'filter...'
         disp_col = theme['text'] if query else theme['text_muted']
         ui.draw_text(
             (mid, 'ov_srch_txt'), disp, txt_x, sr[1] + row_h * 0.5,
-            disp_col, graphics.LAYER_OVERLAY_CONTENT, parent=None,
+            disp_col, 0, parent=srch_clip,
         )
 
     get_val = menu.get('get_val')
@@ -426,6 +431,13 @@ def draw_menu_overlay(ui: Any) -> None:
     list_w = max(1.0, menu_w - 4.0 - sb_w)
     list_rect = (list_x, list_y, list_w, list_h)
 
+    clip_parent: Any = ui.scissor(
+        (mid, 'ov_clip'), list_rect,
+        graphics.LAYER_OVERLAY_WIDGET, parent=None,
+    )
+    bg_ord = 0
+    fg_ord = 1
+
     if has_sb:
         sb_tw = theme['scrollbar_width']
         tx = menu_x + menu_w - sb_tw - 3.0
@@ -468,12 +480,6 @@ def draw_menu_overlay(ui: Any) -> None:
             dragging_sb = True
             ui.request_redraw()
 
-        clip_parent: Any = ui.scissor(
-            (mid, 'ov_clip'), list_rect,
-            graphics.LAYER_OVERLAY_WIDGET, parent=None,
-        )
-        bg_ord = 0
-        fg_ord = 1
         sb_r = sb_tw * 0.5
         thumb_hot = dragging_sb or ui.point_in_rect(sb_hit)
         thumb_col = (
@@ -491,10 +497,6 @@ def draw_menu_overlay(ui: Any) -> None:
             thumb_col, graphics.LAYER_OVERLAY_CONTENT,
             radii=(sb_r, sb_r, sb_r, sb_r), parent=None,
         )
-    else:
-        clip_parent = None
-        bg_ord = graphics.LAYER_OVERLAY_WIDGET
-        fg_ord = graphics.LAYER_OVERLAY_CONTENT
 
     if not items:
         ui.draw_text(
@@ -505,6 +507,19 @@ def draw_menu_overlay(ui: Any) -> None:
         return
 
     in_list = not dragging_sb and ui.point_in_rect(list_rect)
+    if in_list and (ui.mouse_dx != 0.0 or ui.mouse_dy != 0.0):
+        for idx, (item_val, item_lbl, _ic) in enumerate(items):
+            if _is_separator_item(item_val, item_lbl):
+                continue
+            y_off, i_h = offsets[idx]
+            cy = list_y + y_off - scroll_y
+            if cy + i_h < list_y or cy > list_y + list_h:
+                continue
+            if ui.point_in_rect((list_x, cy, list_w, row_h)):
+                kb_idx = idx
+                menu['kb_idx'] = idx
+                break
+
     min_step = max(1.0, min(row_h, _SEP_HEIGHT))
     pool_size = max(16, int(list_h // min_step) + 4)
     for idx, (item_val, item_lbl, item_ico) in enumerate(items):
@@ -526,9 +541,6 @@ def draw_menu_overlay(ui: Any) -> None:
 
         item_rect = (list_x, cy, list_w, row_h)
         hovered = in_list and ui.point_in_rect(item_rect)
-        if hovered and (ui.mouse_dx != 0.0 or ui.mouse_dy != 0.0):
-            kb_idx = idx
-            menu['kb_idx'] = idx
         highlighted = (idx == kb_idx) if kb_idx is not None else hovered
         selected = is_dropdown and item_val == current
 

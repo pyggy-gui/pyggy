@@ -294,7 +294,7 @@ row.button('Reset')
 
 ### Disable a single widget
 
-Every interactive widget (`button`, `prop`, `tabs`, `list_view`, `tree_view`, `menu`, `label`, `progress_bar`, `image`) accepts `enabled=`:
+Every interactive widget (`button`, `prop`, `tabs`, `list_view`, `grid_view`, `table`, `tree_view`, `canvas`, `shortcut`, `menu`, `label`, `progress_bar`, `image`) accepts `enabled=`:
 
 ```python
 can_reset = not item['locked'] and any(v != 0.0 for v in item['pos'])
@@ -502,7 +502,7 @@ layout.progress_bar(0.65)  # displays '65%'
 layout.progress_bar(0.65, text='13 / 20 frames')  # custom caption
 ```
 
-`Tab` and `Shift+Tab` automatically cycle focus across all enabled text, numeric, `bool` (checkbox/toggle), and `enum` fields (use `Space`/`Enter` to toggle a checkbox or open a dropdown, `←`/`→` or `↑`/`↓` to switch enum values, and `Esc` to cancel; disabled widgets and collapsed panels are skipped). `layout.shortcut(combo, when_typing=None, enabled=True)` supports modifiers (`ctrl`/`cmd`, `shift`, `alt`) and keys (`a`-`z`, `0`-`9`, `f1`-`f12`, `space`, `enter`, `delete`, `backspace`, `escape`, `left`/`right`/`up`/`down`, `home`, `end`, `pageup`, `pagedown`) identically in Pyglet and `pyggy.qt`.
+`Tab` and `Shift+Tab` automatically cycle focus across all enabled text, numeric, `bool` (checkbox/toggle), and `enum` fields (use `Space`/`Enter` to toggle a checkbox or open a dropdown, `←`/`→` or `↑`/`↓` to switch enum values, and `Esc` to cancel; disabled widgets and collapsed panels are skipped). `layout.shortcut(combo, when_typing=None, enabled=True)` supports modifiers (`ctrl`/`cmd`, `shift`, `alt`) and keys (`a`-`z`, `0`-`9`, `f1`-`f12`, `space`, `enter`/`return`, `tab`, `delete`/`del`, `insert`/`ins`, `backspace`, `escape`/`esc`, `plus`/`+`, `minus`/`-`, `left`/`right`/`up`/`down`, `home`, `end`, `pageup`, `pagedown`) identically in Pyglet and `pyggy.qt`.
 
 ### `image` and Icons
 
@@ -691,14 +691,14 @@ layout.tree_view(
 )
 ```
 
-Supports `Up`/`Down`/`PageUp`/`PageDown`/`Home`/`End` navigation, `Right` to expand or enter the first child, `Left` to collapse or jump to the parent node, `Space` to toggle a node's checkbox, `Enter`/double-click activation (toggles branch if `on_activate` is omitted), and `Ctrl+Click` or empty-space deselection (`None`).
+Supports `Up`/`Down`/`PageUp`/`PageDown`/`Home`/`End` navigation, `Right` to expand or enter the first child, `Left` to collapse or jump to the parent node, `Space` to toggle a node's checkbox, `Enter`/double-click activation (toggles branch if `on_activate` is omitted), and `Ctrl+Click` or empty-space deselection (`None`). Pass optional `columns` (strings, `(key, label[, align])` tuples, or column dicts, with column 0 rendering the hierarchy) for an Outliner-style multi-column layout with resizable headers.
 
 ### `table`
 
 Data-driven, sortable, resizable, scrollable multi-column table bound directly to a list of dicts, objects, or tuples in a single call (zero loops, zero delegates):
 
 - `bool` values render automatically as checkboxes (single-click or `Space`/`Enter`/`F2` to toggle when editable).
-- `str`, `int`, and `float` cells edit inline on double-click or `Enter`/`F2` (preserving types).
+- `str`, `int`, and `float` cells edit inline on double-click or `Enter`/`F2` (preserving types). `editable` accepts `True`, `False`, or a list/set of editable column keys (e.g. `editable=['ok', 'status']`).
 - Column dict specs also support rich cell widgets directly:
   - **Enum dropdown**: `{'key': 'status', 'items': ['queued', 'done']}` or per-row `{'key': 'version', 'items': lambda row: row['versions']}` (click chevron, double-click, or `Space`/`Enter`/`F2`).
   - **Slider**: `{'key': 'exposure', 'widget': 'slider', 'min_val': -2.0, 'max_val': 2.0}` (drag horizontally or double-click / `F2` to type).
@@ -884,7 +884,7 @@ cv.draw_text(
 
 Canvas pointer properties automatically respect clipping, active overlays, and pan gestures:
 
-- State: `cv.hovered`, `cv.mouse_local`, `cv.mouse_world`, `cv.delta_local`, `cv.delta_world`, `cv.left_pressed`, `cv.left_down`, `cv.left_dragging`, `cv.left_released`, `cv.right_pressed`, `cv.scroll_y`
+- State: `cv.hovered`, `cv.widget_hovered`, `cv.mouse_local`, `cv.mouse_world`, `cv.delta_local`, `cv.delta_world`, `cv.left_pressed`, `cv.left_down`, `cv.left_dragging`, `cv.left_released`, `cv.right_pressed`, `cv.scroll_y`
 - View control: `cv.pan_x`, `cv.pan_y`, `cv.zoom`, `cv.reset_view(pan_x=0.0, pan_y=0.0, zoom=1.0)`
 - Hit helpers: `cv.hit_local_rect(x, y, w, h)`, `cv.hit_world_rect(x, y, w, h)`, `cv.hit_world_circle(x, y, r)`
 - Coordinate conversion: `cv.world_to_local`, `cv.local_to_world`, `cv.local_to_gl`, `cv.world_to_gl`, `cv.local_rect_to_gl`, `cv.world_rect_to_gl`
@@ -1000,11 +1000,11 @@ layout.prop(theme, 'disabled_alpha', widget='slider', min_val=0.15, max_val=0.85
 
 | Category | Keys |
 | --- | --- |
-| Surfaces | `window_bg`, `frame_bg`, `panel_bg`, `panel_header`, `panel_header_hot`, `box_bg`, `canvas_bg`, `border`, `separator` |
-| Widgets | `widget_bg`, `widget_hot`, `widget_active`, `input_bg`, `input_hot`, `focus_border`, `accent`, `accent_hot`, `slider_fill`, `progress_bg`, `progress_fill` |
-| Overlays | `overlay_bg`, `overlay_border`, `overlay_hot`, `tooltip_bg`, `tooltip_border`, `tooltip_delay` |
+| Surfaces | `window_bg`, `frame_bg`, `panel_bg`, `panel_header`, `panel_header_hot`, `box_bg`, `canvas_bg`, `canvas_grid`, `canvas_grid_major`, `canvas_axis`, `list_row_alt`, `border`, `separator` |
+| Widgets | `widget_bg`, `widget_hot`, `widget_active`, `input_bg`, `input_hot`, `focus_border`, `accent`, `accent_hot`, `slider_fill`, `progress_bg`, `progress_fill`, `scrollbar_track`, `scrollbar_thumb`, `scrollbar_thumb_hot` |
+| Overlays | `overlay_bg`, `overlay_border`, `overlay_hot`, `overlay_backdrop`, `tooltip_bg`, `tooltip_border`, `tooltip_delay` |
 | Text | `text`, `text_muted`, `text_active`, `text_on_accent`, `caret`, `selection_bg`, `selection_text`, `font_name`, `font_size` |
-| Metrics | `ui_scale`, `row_height`, `panel_header_height`, `spacing`, `padding`, `box_padding`, `text_padding`, `border_width`, `corner_radius`, `disabled_alpha`, `scrollbar_width`, `separator_height`, `split_factor` |
+| Metrics | `ui_scale` (`0.5..3.0` global UI scale), `row_height`, `panel_header_height`, `spacing`, `padding`, `box_padding`, `text_padding`, `border_width`, `corner_radius`, `disabled_alpha`, `scrollbar_width`, `separator_height`, `split_factor` |
 
 ---
 
@@ -1048,4 +1048,4 @@ qt_app.exec()
 - **Keep `draw_ui` fast and deterministic**: `draw_ui` runs only on user events (0% idle CPU), and widget IDs are derived from the layout path plus `(id(data), key)`.
 - **Keep `app_data` separate from `ui_state`**: Put persistent domain data in `app_data` and ephemeral flags (drag state, status messages, cached textures) in `ui_state`.
 - **Prefer flat sub-layouts**: `col = p.column(align=True)` keeps code concise and easy to read; use `if p := layout.panel('...'):` when you want to skip computing data for a collapsed panel.
-- **Check the demos**: See [demo_all.py](../demos/demo_all.py), [demo_theme_editor.py](../demos/demo_theme_editor.py), [demo_core.py](../demos/demo_core.py), [demo_overlays.py](../demos/demo_overlays.py), [demo_canvas.py](../demos/demo_canvas.py), [demo_studio.py](../demos/demo_studio.py), [demo_dialog.py](../demos/demo_dialog.py), [demo_table.py](../demos/demo_table.py), [demo_color.py](../demos/demo_color.py), [demo_timeline.py](../demos/demo_timeline.py), [demo_nla.py](../demos/demo_nla.py), [demo_grid.py](../demos/demo_grid.py), [demo_grid_pyside6.py](../demos/demo_grid_pyside6.py), [demo_icons.py](../demos/demo_icons.py), [demo_glyphs.py](../demos/demo_glyphs.py), [demo_file_drop.py](../demos/demo_file_drop.py), [demo_multiselect.py](../demos/demo_multiselect.py), [demo_tree_check.py](../demos/demo_tree_check.py), [demo_multiview.py](../demos/demo_multiview.py), and [demo_pyside6.py](../demos/demo_pyside6.py) for complete runnable examples.
+- **Check the demos**: See [demo_all.py](../demos/demo_all.py), [demo_theme_editor.py](../demos/demo_theme_editor.py), [demo_core.py](../demos/demo_core.py), [demo_props.py](../demos/demo_props.py), [demo_overlays.py](../demos/demo_overlays.py), [demo_canvas.py](../demos/demo_canvas.py), [demo_studio.py](../demos/demo_studio.py), [demo_dialog.py](../demos/demo_dialog.py), [demo_table.py](../demos/demo_table.py), [demo_color.py](../demos/demo_color.py), [demo_timeline.py](../demos/demo_timeline.py), [demo_nla.py](../demos/demo_nla.py), [demo_grid.py](../demos/demo_grid.py), [demo_grid_pyside6.py](../demos/demo_grid_pyside6.py), [demo_icons.py](../demos/demo_icons.py), [demo_glyphs.py](../demos/demo_glyphs.py), [demo_file_drop.py](../demos/demo_file_drop.py), [demo_multiselect.py](../demos/demo_multiselect.py), [demo_tree_check.py](../demos/demo_tree_check.py), [demo_multiview.py](../demos/demo_multiview.py), and [demo_pyside6.py](../demos/demo_pyside6.py) for complete runnable examples.

@@ -168,7 +168,7 @@ def to_gl_scissor(
 ) -> tuple[int, int, int, int]:
     """Convert a Top-Left rect to Bottom-Left framebuffer scissor pixels."""
     gx, gy, w, h = to_gl_rect(rect, win_height)
-    scale = max(1.0, float(pixel_ratio))
+    scale = max(0.01, float(pixel_ratio))
     return (
         int(round(gx * scale)),
         int(round(gy * scale)),

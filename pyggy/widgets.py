@@ -816,11 +816,16 @@ def _commit_number_text(
     min_val: int | float | None,
     max_val: int | float | None,
     index: int | None = None,
-) -> None:
-    """Parse and commit an edited numeric string back to data."""
+) -> bool:
+    """Parse and commit an edited numeric string back to data"""
     parsed = prop.parse_number(text_val, is_int, min_val, max_val)
-    if parsed is not None:
-        _set_num(data, key, index, parsed)
+    if parsed is None:
+        return False
+    prev = _get_num(data, key, index)
+    if parsed == prev:
+        return False
+    _set_num(data, key, index, parsed)
+    return True
 
 
 def _step_number_editor(
@@ -894,8 +899,10 @@ def _enter_number_edit(
     )
     bundle['doc'].text = prop.format_number(value, is_int, precision)
 
-    def commit(raw: str) -> None:
-        _commit_number_text(raw, data, key, is_int, min_val, max_val, index)
+    def commit(raw: str) -> bool:
+        return _commit_number_text(
+            raw, data, key, is_int, min_val, max_val, index,
+        )
 
     def step_fn(direction: int) -> bool:
         return _step_number_editor(
@@ -948,8 +955,10 @@ def _render_number_edit_mode(
     )
     bundle['caret'].visible = True
 
-    def commit(raw: str) -> None:
-        _commit_number_text(raw, data, key, is_int, min_val, max_val, index)
+    def commit(raw: str) -> bool:
+        return _commit_number_text(
+            raw, data, key, is_int, min_val, max_val, index,
+        )
 
     def step_fn(direction: int) -> bool:
         return _step_number_editor(
@@ -1180,7 +1189,7 @@ def _color_picker_rects(
         count, label, row_h,
     )
     if h > 0.0:
-        wh = max(32.0, h - hdr_h - gap - row_h - alpha_h)
+        wh = max(16.0, h - hdr_h - gap - row_h - alpha_h)
     else:
         wh = 132.0 if wheel_h is None else max(64.0, wheel_h)
     hdr_rect: Rect | None = None
@@ -1293,6 +1302,7 @@ def interact_prop_color(
             h, s = new_h, new_s
             changed = True
         ang = new_h * 2.0 * math.pi
+        ui.active_id = wheel_id
         ui.drag_state = {
             'id': wheel_id,
             'kind': 'color_wheel',
@@ -1369,6 +1379,8 @@ def interact_prop_color(
                     else:
                         apply_update = False
                 if drag['ctrl_mode'] == 'sat':
+                    if new_s <= 0.05:
+                        new_h = (math.atan2(ry, rx) / (2.0 * math.pi)) % 1.0
                     dr = (mdx * rx + mdy * ry) * scale
                     new_s = max(0.0, min(1.0, new_s + dr / drag['radius']))
                 elif drag['ctrl_mode'] == 'hue':
@@ -1412,7 +1424,9 @@ def interact_prop_color(
 
     # --- 2. Infinite Relative Value Bar (HDR capable) ---
     vbar_id = (widget_id, 'vbar')
-    vbar_hot = ui.hit_test(vbar_rect, widget_id)
+    vbar_hot = ui.active_id in (None, vbar_id) and ui.hit_test(
+        vbar_rect, widget_id,
+    )
     if vbar_hot:
         ui.set_cursor('size_ns')
     if vbar_hot and ui.mouse_pressed:
@@ -1423,6 +1437,7 @@ def interact_prop_color(
             _write_rgb_channels(data, key, r_out, g_out, b_out)
             changed = True
         else:
+            ui.active_id = vbar_id
             ui.drag_state = {
                 'id': vbar_id,
                 'kind': 'color_val',
@@ -1530,10 +1545,13 @@ def render_prop_color(
             alpha_w = max_w * max(0.0, min(1.0, float(seq[3])))
             if alpha_w >= 0.5:
                 bar_r = bar_h * 0.5 if (rl > inset or rr > inset) else 0.0
+                bar_col = contrasting_text_color(
+                    (rgba[0], rgba[1], rgba[2], 1.0),
+                )
                 ui.draw_rect(
                     (widget_id, 'alpha'),
                     (ax + pad_l, ay + ah - bar_h - inset, alpha_w, bar_h),
-                    theme['text_active'],
+                    bar_col,
                     ui.layer(graphics.LAYER_WIDGET_FG),
                     radii=(bar_r, bar_r, bar_r, bar_r),
                 )

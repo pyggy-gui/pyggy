@@ -112,7 +112,7 @@ qt_app.exec()
 - `row(spacing=None, columns=None, align=False, weights=None, resizable=False, collapsible=False, panes_open=None, enabled=True)`
 - `split(factor=0.4, spacing=None, align=False, resizable=False, collapsible=False, panes_open=None, enabled=True)` - two-column shortcut to `row`
 - `box(padding=None, enabled=True)` & collapsible `panel(title, default_open=True, enabled=True)`
-- `frame(x, y, width, height, scrollable=False, border=True, enabled=True)` & `scroll_area(...)`
+- `frame(x=None, y=None, width=None, height=None, scrollable=False, border=True, padding=None, enabled=True)` & `scroll_area(...)`
 - `menu_bar(enabled=True)` + `.menu(title, items, enabled=True)` - hover-switching, `'---'` separators
 - `tabs(data, key, items, expand=False, on_close=None, enabled=True)` - compact Qt-style tabs by default, full-width with `expand=True`, optional close cross via `on_close(value)`
 - `separator(height=None, line=True)` & `stretch(weight=1.0)` - flexible vertical or horizontal spacer
@@ -138,7 +138,7 @@ qt_app.exec()
 - `tree_view(data, key, nodes, height=180, name_key='name', label_key='label', icon_key='icon', checked_key='checked', on_activate=None, selection_key=None, columns=None, weights=None, resizable=True, header=True)` - collapsible hierarchy on nested dicts (`label`-only nodes work out of the box with index paths, optional `name` for stable IDs, optional bool `checked` for native checkboxes + `Space` toggle, optional multi-column Outliner layout with resizable headers, per-node icons, multi-selection, arrow-key navigation, and double-click activation)
 - `popup(popup_id, width=240, height=None, centered=False, backdrop=False, dismiss_on_outside=None)` / `open_popup(popup_id)` / `close_popup()`
 - `context_menu(items)`, `tooltip(text)`, & `dropped_files()` - attached to the previous widget/container (`dropped_files()` also works on `Canvas`)
-- `canvas(x, y, width, height, pan_zoom=True)` - clipped 2D viewport with local & world pan/zoom coords, filtered mouse events, embedded widget sub-layouts (`cv.layout(key, x, y, width, ...)`), and cached `draw_grid`, `draw_rect`, `draw_circle`, `draw_line`, `draw_bezier`, `draw_image`, `draw_text` (identical across Pyglet and `pyggy.qt`)
+- `canvas(x=None, y=None, width=None, height=None, pan_zoom=True)` - clipped 2D viewport with local & world pan/zoom coords, filtered mouse events, embedded widget sub-layouts (`cv.layout(key, x, y, width, ...)`), and cached `draw_grid`, `draw_rect`, `draw_circle`, `draw_line`, `draw_bezier`, `draw_image`, `draw_text` (identical across Pyglet and `pyggy.qt`)
 
 ### Interactions & Utilities
 
@@ -173,7 +173,7 @@ python3 demos/demo_theme_editor.py  # Live theme editor: edit, preview, load/sav
 python3 demos/demo_core.py  # Core widgets, aligned layouts, live theme
 python3 demos/demo_props.py  # Batch forms from dicts & objects via layout.props() (Pyglet or --qt)
 python3 demos/demo_overlays.py  # Scrollable frames, text_area, overlays, list_view, Save/Load JSON
-python3 demos/demo_canvas.py  # Interactive pan/zoom Canvas: node graph & 2D stage lighting with embedded widgets
+python3 demos/demo_canvas.py  # Interactive pan/zoom Canvas: node graph & 2D stage lighting with embedded widgets (Pyglet or --qt)
 python3 demos/demo_studio.py  # Studio layout: menu_bar, Outliner tree_view, tabs, disabled, image
 python3 demos/demo_multiview.py  # Single dict synced live across 4 different views & widgets
 python3 demos/demo_dialog.py  # Centered backdrop popups, cursor popover, stretch() footer, shortcuts
@@ -186,7 +186,7 @@ python3 demos/demo_grid_pyside6.py  # PySide6 QPixmap grid_view with sliders and
 python3 demos/demo_icons.py  # Icons across buttons, list_view, tree_view, tabs, enum, and menus
 python3 demos/demo_glyphs.py  # Browse all 40 built-in line icons and copy name to clipboard
 python3 demos/demo_file_drop.py  # Per-zone OS file drag-and-drop demo (Pyglet or --qt)
-python3 demos/demo_multiselect.py  # Multi-selection across list_view, grid_view, table, tree_view
+python3 demos/demo_multiselect.py  # Multi-selection across list_view, grid_view, table, tree_view (Pyglet or --qt)
 python3 demos/demo_tree_check.py  # Minimal label-only checkable tree_view demo
 python3 demos/demo_pyside6.py  # Pure QPainter PySide6 integration (pyggy.qt, zero OpenGL/pyglet)
 

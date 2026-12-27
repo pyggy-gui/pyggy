@@ -118,18 +118,13 @@ def main() -> None:
         layout.label(footer, muted=True)
 
     if use_qt:
-        from pyggy.qt import PyggyWidget, QtWidgets
-
-        qt_app = (
-            QtWidgets.QApplication.instance()
-            or QtWidgets.QApplication([])
+        from pyggy import qt as pyggy_qt
+        pyggy_qt.run(
+            draw_ui,
+            title='pyggy - file drop zones (Qt)',
+            width=620,
+            height=400,
         )
-        win = QtWidgets.QMainWindow()
-        win.setWindowTitle('pyggy - file drop zones (Qt)')
-        win.resize(620, 400)
-        win.setCentralWidget(PyggyWidget(draw_ui))
-        win.show()
-        qt_app.exec()
         return
 
     pyggy.run(
