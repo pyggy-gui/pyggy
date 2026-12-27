@@ -138,7 +138,7 @@ qt_app.exec()
 - `tree_view(data, key, nodes, height=180, name_key='name', label_key='label', icon_key='icon', checked_key='checked', on_activate=None, selection_key=None, columns=None, weights=None, resizable=True, header=True)` - collapsible hierarchy on nested dicts (`label`-only nodes work out of the box with index paths, optional `name` for stable IDs, optional bool `checked` for native checkboxes + `Space` toggle, optional multi-column Outliner layout with resizable headers, per-node icons, multi-selection, arrow-key navigation, and double-click activation)
 - `popup(popup_id, width=240, height=None, centered=False, backdrop=False, dismiss_on_outside=None)` / `open_popup(popup_id)` / `close_popup()`
 - `context_menu(items)`, `tooltip(text)`, & `dropped_files()` - attached to the previous widget/container (`dropped_files()` also works on `Canvas`)
-- `canvas(x, y, width, height, pan_zoom=True)` - clipped 2D viewport with local & world pan/zoom coords, filtered mouse events, and cached `draw_grid`, `draw_rect`, `draw_circle`, `draw_line`, `draw_bezier`, `draw_image`, `draw_text` (identical across Pyglet and `pyggy.qt`)
+- `canvas(x, y, width, height, pan_zoom=True)` - clipped 2D viewport with local & world pan/zoom coords, filtered mouse events, embedded widget sub-layouts (`cv.layout(key, x, y, width, ...)`), and cached `draw_grid`, `draw_rect`, `draw_circle`, `draw_line`, `draw_bezier`, `draw_image`, `draw_text` (identical across Pyglet and `pyggy.qt`)
 
 ### Interactions & Utilities
 
@@ -173,7 +173,7 @@ python3 demos/demo_theme_editor.py  # Live theme editor: edit, preview, load/sav
 python3 demos/demo_core.py  # Core widgets, aligned layouts, live theme
 python3 demos/demo_props.py  # Batch forms from dicts & objects via layout.props() (Pyglet or --qt)
 python3 demos/demo_overlays.py  # Scrollable frames, text_area, overlays, list_view, Save/Load JSON
-python3 demos/demo_canvas.py  # Interactive pan/zoom Canvas node graph
+python3 demos/demo_canvas.py  # Interactive pan/zoom Canvas: node graph & 2D stage lighting with embedded widgets
 python3 demos/demo_studio.py  # Studio layout: menu_bar, Outliner tree_view, tabs, disabled, image
 python3 demos/demo_multiview.py  # Single dict synced live across 4 different views & widgets
 python3 demos/demo_dialog.py  # Centered backdrop popups, cursor popover, stretch() footer, shortcuts

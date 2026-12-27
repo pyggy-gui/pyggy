@@ -138,9 +138,18 @@ def make_state() -> dict[str, Any]:
         'icon_picked': '',
         # Canvas nodes
         'nodes': [
-            {'id': 'read', 'label': 'read plate', 'x': 60.0, 'y': 90.0},
-            {'id': 'grade', 'label': 'grade', 'x': 270.0, 'y': 140.0},
-            {'id': 'write', 'label': 'write exr', 'x': 480.0, 'y': 100.0},
+            {
+                'id': 'read', 'label': 'read plate', 'x': 50.0, 'y': 90.0,
+                'active': True,
+            },
+            {
+                'id': 'grade', 'label': 'grade', 'x': 260.0, 'y': 140.0,
+                'gain': 1.25,
+            },
+            {
+                'id': 'write', 'label': 'write', 'x': 470.0, 'y': 95.0,
+                'fmt': 'exr',
+            },
         ],
         'drag_node': None,
         'reset_canvas': False,
@@ -445,7 +454,7 @@ def draw_canvas_page(layout: pyggy.Layout, state: dict[str, Any]) -> None:
     theme = layout.ui.theme
     cv.draw_grid(step=32.0, major_every=4)
     nodes = state['nodes']
-    nw, nh = 136.0, 44.0
+    nw, nh = 160.0, 74.0
 
     # Drag interaction
     if cv.left_pressed:
@@ -482,9 +491,24 @@ def draw_canvas_page(layout: pyggy.Layout, state: dict[str, Any]) -> None:
         )
         cv.draw_text(
             f"t_{nd['id']}", nd['label'],
-            nd['x'] + nw * 0.5, nd['y'] + nh * 0.5,
+            nd['x'] + nw * 0.5, nd['y'] + 16.0,
             color=theme['text'], align='center', order=25,
         )
+        with cv.layout(
+            nd['id'], nd['x'] + 10.0, nd['y'] + 34.0, nw - 20.0, order=26,
+        ) as nl:
+            if nd['id'] == 'read':
+                nl.prop(nd, 'active', label='enabled', widget='checkbox')
+            elif nd['id'] == 'grade':
+                nl.prop(
+                    nd, 'gain', label='gain', widget='slider',
+                    min_val=0.0, max_val=3.0, step=0.05,
+                )
+            else:
+                nl.prop(
+                    nd, 'fmt', label='fmt', widget='enum',
+                    items=['exr', 'png', 'mov'],
+                )
 
     cv.draw_text(
         'hud', f'zoom: {int(round(cv.zoom * 100))}%',

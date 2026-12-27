@@ -1138,17 +1138,31 @@ def _write_rgb_channels(
         prop.set_prop(data, key, updated)
 
 
+def _color_picker_metrics(
+    count: int,
+    label: str,
+    row_h: float,
+) -> tuple[float, float, float, float, float]:
+    """Compute scaled spacing metrics for an expanded color picker"""
+    scale = max(0.35, row_h / 24.0)
+    hdr_box_h = float(round(18.0 * scale)) if label else 0.0
+    hdr_h = float(round(22.0 * scale)) if label else 0.0
+    gap = float(round(6.0 * scale))
+    alpha_gap = float(round(4.0 * scale))
+    alpha_h = (row_h + alpha_gap) if count >= 4 else 0.0
+    return (hdr_box_h, hdr_h, gap, alpha_gap, alpha_h)
+
+
 def color_expanded_height(
     count: int,
     label: str,
     row_h: float,
     wheel_h: float | None = None,
 ) -> float:
-    """Compute total height of an inline expanded color wheel picker."""
+    """Compute total height of an inline expanded color wheel picker"""
     wh = 132.0 if wheel_h is None else max(64.0, wheel_h)
-    hdr_h = 22.0 if label else 0.0
-    alpha_h = (row_h + 4.0) if count >= 4 else 0.0
-    return hdr_h + wh + 6.0 + row_h + alpha_h
+    _, hdr_h, gap, _, alpha_h = _color_picker_metrics(count, label, row_h)
+    return hdr_h + wh + gap + row_h + alpha_h
 
 
 def _color_picker_rects(
@@ -1159,32 +1173,39 @@ def _color_picker_rects(
     border: float,
     wheel_h: float | None = None,
 ) -> tuple[Rect | None, Rect, Rect, list[Rect], Rect | None]:
-    """Compute sub-rects for wheel, infinite value bar, RGB row, and alpha."""
-    x, y, w, _ = rect
-    wh = 132.0 if wheel_h is None else max(64.0, wheel_h)
+    """Compute sub-rects for wheel, infinite value bar, RGB row, and alpha"""
+    x, y, w, h = rect
+    scale = max(0.35, row_h / 24.0)
+    hdr_box_h, hdr_h, gap, alpha_gap, alpha_h = _color_picker_metrics(
+        count, label, row_h,
+    )
+    if h > 0.0:
+        wh = max(32.0, h - hdr_h - gap - row_h - alpha_h)
+    else:
+        wh = 132.0 if wheel_h is None else max(64.0, wheel_h)
     hdr_rect: Rect | None = None
     cy = y
     if label:
-        hdr_rect = (x, cy, w, 18.0)
-        cy += 22.0
+        hdr_rect = (x, cy, w, hdr_box_h)
+        cy += hdr_h
 
-    vbar_w = 18.0
-    vbar_gap = 8.0
-    wheel_d = round(min(wh, max(64.0, w - vbar_w - vbar_gap)))
+    vbar_w = max(8.0, float(round(18.0 * scale)))
+    vbar_gap = max(3.0, float(round(8.0 * scale)))
+    wheel_d = round(min(wh, max(32.0, w - vbar_w - vbar_gap)))
     group_w = wheel_d + vbar_gap + vbar_w
     wx = round(x + max(0.0, (w - group_w) * 0.5))
     wy = round(cy + max(0.0, (wh - wheel_d) * 0.5))
     wheel_rect: Rect = (wx, wy, wheel_d, wheel_d)
     vbar_rect: Rect = (wx + wheel_d + vbar_gap, wy, vbar_w, wheel_d)
 
-    rgb_y = cy + wh + 6.0
+    rgb_y = cy + wh + gap
     rgb_rects = [
         _joined_sub_rect((x, rgb_y, w, row_h), idx, 3, border)
         for idx in range(3)
     ]
     alpha_rect: Rect | None = None
     if count >= 4:
-        alpha_rect = (x, rgb_y + row_h + 4.0, w, row_h)
+        alpha_rect = (x, rgb_y + row_h + alpha_gap, w, row_h)
     return hdr_rect, wheel_rect, vbar_rect, rgb_rects, alpha_rect
 
 
@@ -1579,7 +1600,7 @@ def render_prop_color(
                 )
     dot_x = cx + math.cos(angle) * (min(1.0, s) * inner_r)
     dot_y = cy - math.sin(angle) * (min(1.0, s) * inner_r)
-    dot_d = 9.0
+    dot_d = max(5.0, float(round(9.0 * max(0.35, row_h / 24.0))))
     dot_r = dot_d * 0.5
     dot_rect = (dot_x - dot_r, dot_y - dot_r, dot_d, dot_d)
     ui.draw_box(

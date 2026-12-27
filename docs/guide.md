@@ -908,6 +908,20 @@ batch = cv.batch  # global Pyglet Batch
 group = cv.layer(order=25)  # Pyglet Group clipped to cv.group (ScissorGroup)
 ```
 
+### Embedded widgets inside a Canvas (`cv.layout`)
+
+Place standard `pyggy` widgets (sliders, spinboxes, checkboxes, enums, color swatches, buttons) directly inside nodes or overlays on a `Canvas`:
+
+```python
+with cv.layout(node['id'], nx + 10, ny + 32, 160, order=24) as nl:
+    nl.prop(node, 'gain', widget='slider', min_val=0.0, max_val=2.0)
+    nl.prop(node, 'mode', widget='enum', items=['add', 'mul'])
+```
+
+- In `space='world'` (default), position and widget metrics follow `cv.pan` and `cv.zoom`, widgets stay clipped to the canvas, and hide automatically below `min_zoom` (`0.4` by default).
+- Clicking or dragging an embedded widget automatically blocks `cv.left_pressed` underneath while keeping middle-drag pan and wheel zoom working.
+- Pass `space='local'` for fixed screen-space HUD controls pinned over the canvas.
+
 ---
 
 ## 9. JSON Save / Load, `refresh()` & `invalidate()`

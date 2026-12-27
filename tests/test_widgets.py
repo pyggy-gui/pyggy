@@ -3239,6 +3239,137 @@ class TestNavigationAndWidgets(unittest.TestCase):
         }
         self.assertEqual(obj_keys, {'a', 'b'})
 
+    def test_canvas_embedded_widgets_pan_zoom_and_click_blocking(
+        self,
+    ) -> None:
+        ctx, _ = make_headless_ui(500.0, 400.0)
+        node = {'val': 0.5, 'flag': False}
+        canvas_clicks = [0]
+        btn_clicks = [0]
+        cv_ref: dict[str, Any] = {'cv': None}
+
+        def draw_ui(layout: Any) -> None:
+            cv = layout.canvas(
+                x=20.0, y=20.0, width=460.0, height=360.0, pan_zoom=True,
+            )
+            cv_ref['cv'] = cv
+            if cv.left_pressed:
+                canvas_clicks[0] += 1
+            with cv.layout('n1', 40.0, 50.0, 140.0, order=24) as nl:
+                nl.prop(node, 'flag', label='Active', widget='checkbox')
+                if nl.button('Run'):
+                    btn_clicks[0] += 1
+
+        ctx.build(draw_ui)
+        fid = next(
+            k for k in ctx.rects if isinstance(k, tuple) and 'flag' in k
+        )
+        bid = next(
+            k for k in ctx.rects if isinstance(k, tuple) and 'Run' in k
+        )
+        fx, fy, fw, fh = ctx.rects[fid]
+        # Positioned at canvas (20, 20) + world (40, 50) = (60, 70)
+        self.assertAlmostEqual(fx, 60.0)
+        self.assertAlmostEqual(fy, 70.0)
+        self.assertAlmostEqual(fw, 140.0)
+
+        # Clicking embedded checkbox toggles value and blocks canvas press
+        click_at(ctx, draw_ui, fx + fw * 0.5, fy + fh * 0.5)
+        self.assertTrue(node['flag'])
+        self.assertEqual(canvas_clicks[0], 0)
+
+        # Clicking embedded button fires button and blocks canvas.left_pressed
+        bx, by, bw, bh = ctx.rects[bid]
+        click_at(ctx, draw_ui, bx + bw * 0.5, by + bh * 0.5)
+        self.assertEqual(btn_clicks[0], 1)
+        self.assertEqual(canvas_clicks[0], 0)
+
+        # Clicking empty canvas area outside node widgets fires left_pressed
+        click_at(ctx, draw_ui, 350.0, 300.0)
+        self.assertEqual(canvas_clicks[0], 1)
+
+        # Pan + zoom shifts and scales embedded widget rect
+        cv_ref['cv'].pan_x = 30.0
+        cv_ref['cv'].pan_y = 10.0
+        cv_ref['cv'].zoom = 1.5
+        ctx.build(draw_ui)
+        fx2, fy2, fw2, fh2 = ctx.rects[fid]
+        self.assertAlmostEqual(fx2, 20.0 + 40.0 * 1.5 + 30.0)
+        self.assertAlmostEqual(fy2, 20.0 + 50.0 * 1.5 + 10.0)
+        self.assertAlmostEqual(fw2, 140.0 * 1.5)
+        self.assertGreater(fh2, fh * 1.3)
+
+        # Zoom below min_zoom (0.4) suppresses embedded widgets cleanly
+        cv_ref['cv'].zoom = 0.25
+        ctx.build(draw_ui)
+        self.assertNotIn(fid, ctx.rects)
+
+        # Qt offscreen smoke render with embedded canvas widgets
+        os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
+        try:
+            from pyggy import qt as qt_mod
+        except ImportError:
+            return
+        app = qt_mod.QtWidgets.QApplication.instance()
+        if app is None:
+            app = qt_mod.QtWidgets.QApplication([])
+        w = qt_mod.PyggyWidget(draw_ui)
+        w.resize(500, 400)
+        w.grab()
+        self.assertTrue(
+            any(isinstance(k, tuple) and 'flag' in k for k in w.ui.rects),
+        )
+
+    def test_canvas_zoomed_table_and_color_wheel(self) -> None:
+        """Zoomed canvas table row clicks and color wheel scale accurately"""
+        ctx, _ = make_headless_ui(800.0, 600.0)
+        state: dict[str, Any] = {
+            'sel': 0,
+            'rows': [
+                {'name': 'sh010'},
+                {'name': 'sh020'},
+                {'name': 'sh030'},
+            ],
+            'gain': [1.0, 1.0, 1.0],
+        }
+        cv_ref: dict[str, Any] = {}
+
+        def draw_ui(layout: pyggy.Layout) -> None:
+            cv = layout.canvas(x=10, y=10, width=760, height=560)
+            cv_ref['cv'] = cv
+            with cv.layout('tbl_card', 20, 20, 260, order=20) as nl:
+                nl.table(
+                    state, 'sel', columns=['name'], rows=state['rows'],
+                    height=160.0,
+                )
+            with cv.layout('wheel_card', 300, 20, 180, order=20) as nl:
+                nl.prop(
+                    state, 'gain', label='gain', widget='color',
+                    expand=True, height=110,
+                )
+
+        ctx.build(draw_ui)
+        cv_ref['cv'].zoom = 1.5
+        ctx.build(draw_ui)
+
+        tid = next(
+            k for k in ctx.rects if isinstance(k, tuple) and 'table' in k
+        )
+        tx, ty, tw, _ = ctx.rects[tid]
+        row_h = ctx.rect_themes[tid]['row_height']
+        self.assertAlmostEqual(row_h, ctx.theme['row_height'] * 1.5)
+        # Click row index 2 (below scaled header + rows 0 and 1)
+        pad = 2.0
+        click_y = ty + pad + row_h + 2.5 * row_h
+        click_at(ctx, draw_ui, tx + tw * 0.5, click_y)
+        self.assertEqual(state['sel'], 2)
+
+        wid = next(
+            k for k in ctx.rects if isinstance(k, tuple) and 'gain' in k
+        )
+        _, _, _, wh = ctx.rects[wid]
+        self.assertGreater(wh, 180.0)
+
 
 if __name__ == '__main__':
     unittest.main()

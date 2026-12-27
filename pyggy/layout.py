@@ -1604,6 +1604,8 @@ class Layout:
         is_en = self._is_enabled(target, enabled)
         changed = False
         if is_en:
+            prev_theme = self.ui.theme
+            self.ui.theme = self.ui.rect_themes.get(wid, prev_theme)
             changed = views.interact_tree_view(
                 self.ui,
                 wid,
@@ -1623,6 +1625,7 @@ class Layout:
                 resizable=resizable,
                 header=header,
             )
+            self.ui.theme = prev_theme
         self._add_leaf(
             target,
             wid,
@@ -2190,6 +2193,8 @@ class Layout:
         is_en = self._is_enabled(target, enabled)
         changed = False
         if is_en:
+            prev_theme = self.ui.theme
+            self.ui.theme = self.ui.rect_themes.get(wid, prev_theme)
             changed = views.interact_list_view(
                 self.ui,
                 wid,
@@ -2200,6 +2205,7 @@ class Layout:
                 on_activate=on_activate,
                 selection_key=selection_key,
             )
+            self.ui.theme = prev_theme
         self._add_leaf(
             target,
             wid,
@@ -2249,6 +2255,8 @@ class Layout:
         is_en = self._is_enabled(target, enabled)
         changed = False
         if is_en:
+            prev_theme = self.ui.theme
+            self.ui.theme = self.ui.rect_themes.get(wid, prev_theme)
             changed = views.interact_grid_view(
                 self.ui,
                 wid,
@@ -2263,6 +2271,7 @@ class Layout:
                 on_activate=on_activate,
                 selection_key=selection_key,
             )
+            self.ui.theme = prev_theme
         self._add_leaf(
             target,
             wid,
@@ -2314,6 +2323,8 @@ class Layout:
         is_en = self._is_enabled(target, enabled)
         changed = False
         if is_en:
+            prev_theme = self.ui.theme
+            self.ui.theme = self.ui.rect_themes.get(wid, prev_theme)
             changed = views.interact_table(
                 self.ui,
                 wid,
@@ -2329,6 +2340,7 @@ class Layout:
                 on_activate=on_activate,
                 selection_key=selection_key,
             )
+            self.ui.theme = prev_theme
         self._add_leaf(
             target,
             wid,
@@ -2527,13 +2539,16 @@ class Layout:
                 widgets.color_expanded_height(count, lbl, row_h, explicit_h)
                 if expand else row_h
             )
-            changed = (
-                widgets.interact_prop_color(
+            if is_en:
+                prev_theme = self.ui.theme
+                self.ui.theme = self.ui.rect_themes.get(wid, prev_theme)
+                changed = widgets.interact_prop_color(
                     self.ui, wid, prev_rect, data, key, lbl, expand,
                     wheel_h=explicit_h, wheel=wheel,
                 )
-                if is_en else False
-            )
+                self.ui.theme = prev_theme
+            else:
+                changed = False
             self._add_leaf(
                 target, wid, col_h,
                 lambda rect, rad: widgets.render_prop_color(

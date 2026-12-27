@@ -162,8 +162,10 @@ class UiContext:
         self.tree_states: dict[Any, dict[Any, bool]] = {}
         self.rects: dict[Any, Rect] = {}
         self.rect_clips: dict[Any, Rect | None] = {}
+        self.rect_themes: dict[Any, dict[str, Any]] = {}
         self._next_rects: dict[Any, Rect] = {}
         self._next_rect_clips: dict[Any, Rect | None] = {}
+        self._next_rect_themes: dict[Any, dict[str, Any]] = {}
         self._focusables: list[tuple[Any, Callable[[], None], bool]] = []
         self._next_focusables: list[tuple[Any, Callable[[], None], bool]] = []
         self.pressed_keys: list[tuple[int, int]] = []
@@ -385,10 +387,12 @@ class UiContext:
         """Record a solved widget rect and its active clip for next frame."""
         self._next_rects[widget_id] = rect
         self._next_rect_clips[widget_id] = self.current_clip_rect
+        self._next_rect_themes[widget_id] = self.theme
         self.rects[widget_id] = rect
         self.rect_clips[widget_id] = self.current_clip_rect
+        self.rect_themes[widget_id] = self.theme
 
-    def get_canvas_state(self, canvas_id: Any) -> dict[str, float]:
+    def get_canvas_state(self, canvas_id: Any) -> dict[str, Any]:
         """Return persistent pan/zoom state dict for a canvas."""
         state = self.canvas_states.get(canvas_id)
         if state is None:
@@ -845,6 +849,7 @@ class UiContext:
         self._post_draw_modified = set()
         self._next_rects = {}
         self._next_rect_clips = {}
+        self._next_rect_themes = {}
         self._next_focusables = []
         self.layer_offset = 0
         self.in_overlay = False
@@ -878,6 +883,7 @@ class UiContext:
         self.cache.end_frame()
         self.rects = self._next_rects
         self.rect_clips = self._next_rect_clips
+        self.rect_themes = self._next_rect_themes
         self._focusables = self._next_focusables
 
         if self.cursor != self._applied_cursor:

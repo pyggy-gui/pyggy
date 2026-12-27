@@ -9,6 +9,49 @@ from pyggy import common as graphics, widgets
 Rect = tuple[float, float, float, float]
 Color = graphics.Color
 
+_SCALED_THEME_KEYS = (
+    'font_size',
+    'row_height',
+    'panel_header_height',
+    'spacing',
+    'padding',
+    'box_padding',
+    'text_padding',
+    'border_width',
+    'corner_radius',
+    'scrollbar_width',
+    'separator_height',
+)
+
+
+def _scaled_canvas_theme(
+    base: dict[str, Any], scale: float,
+) -> dict[str, Any]:
+    """Return a shallow copy of theme with layout metrics scaled by scale"""
+    out = dict(base)
+    for key in _SCALED_THEME_KEYS:
+        val = float(base[key]) * scale
+        if key == 'font_size':
+            val = max(5.0, val)
+        elif key in ('row_height', 'panel_header_height'):
+            val = max(10.0, val)
+        elif key == 'border_width':
+            val = max(0.5, val) if float(base[key]) > 0.0 else 0.0
+        else:
+            val = max(0.0, val)
+        out[key] = val
+    return out
+
+
+def _scale_layout_tree(node: dict[str, Any], scale: float) -> None:
+    """Scale world-space metric fields stored on a sub-layout node tree"""
+    for key in ('height', 'spacing', 'padding', 'hint_w'):
+        val = node.get(key)
+        if isinstance(val, (int, float)):
+            node[key] = float(val) * scale
+    for child in node.get('children', ()):
+        _scale_layout_tree(child, scale)
+
 
 class Canvas:
     """Custom drawing area with ScissorGroup clipping, pan/zoom, and events."""
@@ -38,6 +81,7 @@ class Canvas:
         self._suppressed = suppressed
         self._state = ui.get_canvas_state(canvas_id)
         self._draw_ops: list[Callable[[Any], None]] = []
+        self._layout_ops: list[tuple[Any, ...]] = []
 
         # Public Pyglet 2.x Batch and clipped ScissorGroup
         self.batch = ui.batch
@@ -66,6 +110,7 @@ class Canvas:
 
         # Filtered pointer state (computed once for this frame)
         self.hovered = False
+        self.widget_hovered = False
         self.mouse_local: tuple[float, float] = (0.0, 0.0)
         self.mouse_world: tuple[float, float] = (0.0, 0.0)
         self.delta_local: tuple[float, float] = (0.0, 0.0)
@@ -194,8 +239,22 @@ class Canvas:
         self.delta_local = (ui.mouse_dx, ui.mouse_dy)
         self.delta_world = (ui.mouse_dx / z, ui.mouse_dy / z)
 
+        inner = self._inner_rect()
+        on_widget = False
+        if self.hovered and ui.point_in_rect(inner):
+            for wrect in self._state.get('widget_rects', ()):
+                if ui.point_in_rect(wrect):
+                    on_widget = True
+                    break
+        self.widget_hovered = on_widget
+
         panning = ui.canvas_pan_id == self.id
-        if self.hovered and ui.mouse_pressed and not panning:
+        busy = (
+            on_widget
+            or ui.active_id is not None
+            or ui.drag_state is not None
+        )
+        if self.hovered and ui.mouse_pressed and not panning and not busy:
             ui.canvas_left_id = self.id
             self.left_pressed = True
 
@@ -205,7 +264,59 @@ class Canvas:
         self.left_dragging = self.left_down and (
             ui.mouse_dx != 0.0 or ui.mouse_dy != 0.0
         )
-        self.right_pressed = self.hovered and ui.right_pressed
+        self.right_pressed = (
+            self.hovered and ui.right_pressed and not on_widget
+        )
+
+    def layout(
+        self,
+        key: Any,
+        x: float,
+        y: float,
+        width: float,
+        height: float | None = None,
+        space: str = 'world',
+        order: int = 30,
+        min_zoom: float = 0.4,
+        enabled: bool = True,
+    ) -> Any:
+        """Return a clipped pyggy Layout positioned on the canvas
+
+        Supports both flat style (nl = cv.layout(...); nl.prop(...)) and with
+        blocks. In 'world' space, position and widget metrics follow pan &
+        zoom, and widgets hide below min_zoom (returning a suppressed Layout).
+        """
+        from pyggy import layout as layout_mod
+
+        is_en = self._enabled and enabled
+        if (
+            self._suppressed
+            or (space == 'world' and self.zoom < min_zoom)
+        ):
+            return layout_mod.Layout(self.ui, suppressed=True, enabled=False)
+
+        lid = (self.id, 'lay', key)
+        node: dict[str, Any] = {
+            'kind': 'column',
+            'id': lid,
+            'spacing': self.ui.theme['spacing'],
+            'align': False,
+            'height': height,
+            'enabled': is_en,
+            'child_index': 0,
+            'children': [],
+        }
+        sub = layout_mod.Layout(
+            self.ui,
+            node=node,
+            suppressed=False,
+            in_overlay=self.ui.in_overlay,
+            enabled=is_en,
+        )
+        self._layout_ops.append(
+            (sub, x, y, width, height, space, order, is_en),
+        )
+        return sub
 
     def dropped_files(self) -> list[str]:
         """Return OS file paths dropped inside this canvas on this frame"""
@@ -643,3 +754,62 @@ class Canvas:
         )
         for op in self._draw_ops:
             op(self.group)
+
+        widget_rects: list[Rect] = []
+        if self._layout_ops:
+            from pyggy import layout as layout_mod
+
+            base_theme = ui.theme
+            prev_clip = ui.current_clip
+            prev_clip_rect = ui.current_clip_rect
+            prev_disabled = ui.disabled
+            prev_alpha = ui.cache.alpha_scale
+            z = self._state['zoom']
+            scaled_world_theme = (
+                _scaled_canvas_theme(base_theme, z)
+                if abs(z - 1.0) > 1e-4
+                else base_theme
+            )
+            for (
+                sub, lx_in, ly_in, lw_in, lh_in, space, order, is_en,
+            ) in self._layout_ops:
+                if space == 'world':
+                    sx, sy = self.world_to_local(lx_in, ly_in)
+                    sx += self.x
+                    sy += self.y
+                    sw = max(1.0, lw_in * z)
+                    scale = z
+                    ui.theme = scaled_world_theme
+                else:
+                    sx = self.x + lx_in
+                    sy = self.y + ly_in
+                    sw = max(1.0, lw_in)
+                    scale = 1.0
+                    ui.theme = base_theme
+
+                if abs(scale - 1.0) > 1e-4:
+                    _scale_layout_tree(sub._node, scale)
+
+                sub_group = ui.cache.get_group(order, parent=self.group)
+                ui.current_clip = sub_group
+                ui.current_clip_rect = inner
+                ui.disabled = not is_en
+                ui.cache.alpha_scale = (
+                    1.0 if is_en else base_theme['disabled_alpha']
+                )
+                avail_h = (
+                    None if lh_in is None else max(1.0, lh_in * scale)
+                )
+                solved_h = layout_mod.solve_node(
+                    sub._node, sx, sy, sw, layout_mod._ALL_CORNERS,
+                    1, ui, avail_h=avail_h,
+                )
+                if is_en and solved_h > 0.0:
+                    widget_rects.append((sx, sy, sw, solved_h))
+
+            ui.theme = base_theme
+            ui.current_clip = prev_clip
+            ui.current_clip_rect = prev_clip_rect
+            ui.disabled = prev_disabled
+            ui.cache.alpha_scale = prev_alpha
+        self._state['widget_rects'] = widget_rects
