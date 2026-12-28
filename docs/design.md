@@ -36,5 +36,6 @@ The defining feature of `pyggy` is its simple, direct API. This document states 
 ## 6. Simple implementation, not just simple API
 
 - Prefer flat, direct, readable Python over clever frameworks, deep wrapper layers, or speculative abstractions.
-- Avoid unnecessary `try/except` or `try/finally` blocks: catch errors only at real external boundaries (OS, I/O, optional bindings), not around normal internal code.
+- Catch errors only at real external boundaries (OS, I/O, optional bindings), and never hide them.
+- Use `try/finally` only to restore state or release resources when an error would leave them broken.
 - Optimize where it measurably helps rendering or frame latency, not by adding complexity for its own sake.
