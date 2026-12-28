@@ -321,6 +321,8 @@ class Canvas:
 
     def dropped_files(self) -> list[str]:
         """Return OS file paths dropped inside this canvas on this frame"""
+        if not self._enabled:
+            return []
         return self.ui.consume_drop(self.rect, self.id)
 
     # --- Coordinate conversions ---

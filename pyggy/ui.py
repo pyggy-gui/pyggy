@@ -837,20 +837,22 @@ class UiContext:
     def clear_focus(self, commit: bool = True) -> None:
         """Release keyboard focus and hide the active Caret."""
         editor = self.focused_editor
-        if editor is not None:
-            bundle = editor['bundle']
-            if commit and editor['on_commit'] is not None:
-                res = editor['on_commit'](bundle['doc'].text)
-                if res is not False:
-                    self.mark_modified(editor['id'])
-            caret = bundle['caret']
-            caret.mark = None
-            bundle['layout'].set_selection(0, 0)
-            caret.visible = False
         self.focused_id = None
         self.focused_editor = None
         self._stop_caret_timer()
         self.request_redraw()
+        if editor is None:
+            return
+        bundle = editor['bundle']
+        caret = bundle['caret']
+        caret.mark = None
+        bundle['layout'].set_selection(0, 0)
+        caret.visible = False
+        # Last, so an error in on_commit cannot leave the editor focused
+        if commit and editor['on_commit'] is not None:
+            res = editor['on_commit'](bundle['doc'].text)
+            if res is not False:
+                self.mark_modified(editor['id'])
 
     def build(self, draw_fn: DrawFunc) -> None:
         """Run one frame, leaving a clean state behind if user code raises"""
@@ -903,15 +905,16 @@ class UiContext:
                 self.close_popup()
 
         overlays.draw_menu_overlay(self)
-        self._in_post_draw = False
         if self.focused_editor is not None and not self._editor_seen:
-            self.clear_focus(commit=False)
+            # Its widget is gone: keep the typed value, as when clicking away
+            self.clear_focus(commit=True)
         elif (
             self.focused_id is not None
             and self.focused_editor is None
             and self.focused_id not in self._next_rects
         ):
             self.focused_id = None
+        self._in_post_draw = False
         self._update_tooltip()
         self.cache.end_frame()
         self.rects = self._next_rects
@@ -1043,6 +1046,9 @@ class UiContext:
 
     def on_mouse_leave(self) -> None:
         """Reset pointer hover state when cursor leaves the viewport"""
+        if self.mouse_down or self.middle_down:
+            # A drag continues outside the window from its last position
+            return
         self.mouse_x = -1.0
         self.mouse_y = -1.0
         self._cancel_tooltip()
@@ -1295,6 +1301,19 @@ class UiContext:
 
         editor = self.focused_editor
         if editor is not None and self.open_menu is None:
+            if (
+                ctrl
+                and symbol in (common.KEY_BACKSPACE, common.KEY_DELETE)
+                and not (modifiers & common.MOD_ALT)
+            ):
+                if editor['bundle']['caret'].mark is None:
+                    self.on_text_motion_select(
+                        common.MOTION_PREVIOUS_WORD
+                        if symbol == common.KEY_BACKSPACE
+                        else common.MOTION_NEXT_WORD,
+                    )
+                self.on_text_motion(common.MOTION_BACKSPACE)
+                return True
             if (
                 symbol in (common.KEY_RETURN, common.KEY_ENTER)
                 and not editor['multiline']

@@ -3582,5 +3582,133 @@ class TestErrorRecovery(unittest.TestCase):
         painter_cls.return_value.end.assert_called_once_with()
 
 
+class TestInputEdgeCases(unittest.TestCase):
+    """Drags, hidden editors, disabled drops, and word editing"""
+
+    def test_slider_keeps_value_when_mouse_leaves(self) -> None:
+        """Leaving the window during a drag does not move the slider"""
+        ctx, _ = make_headless_ui(400.0, 300.0)
+        data = {'v': 50.0}
+
+        def draw_ui(layout: Any) -> None:
+            layout.prop(
+                data, 'v', widget='slider', min_val=0.0, max_val=100.0,
+            )
+
+        ctx.build(draw_ui)
+        wid = next(k for k in ctx.rects if 'v' in k)
+        x, y, w, h = ctx.rects[wid]
+        gy = ctx.win_height - (y + h * 0.5)
+        ctx.on_mouse_press(x + w * 0.7, gy, mouse.LEFT, 0)
+        ctx.build(draw_ui)
+        ctx.on_mouse_drag(x + w * 0.8, gy, w * 0.1, 0.0, mouse.LEFT, 0)
+        ctx.build(draw_ui)
+        self.assertAlmostEqual(data['v'], 80.0, delta=1.0)
+        ctx.on_mouse_leave()
+        ctx.build(draw_ui)
+        self.assertAlmostEqual(data['v'], 80.0, delta=1.0)
+        ctx.on_mouse_release(x + w * 0.8, gy, mouse.LEFT, 0)
+        ctx.build(draw_ui)
+        ctx.on_mouse_leave()
+        self.assertEqual(ctx.mouse_x, -1.0)
+
+    def test_number_kept_when_field_disappears(self) -> None:
+        """A number being typed is committed when its field is hidden"""
+        ctx, _ = make_headless_ui(400.0, 300.0)
+        data = {'n': 1.0}
+        state = {'show': True}
+
+        def draw_ui(layout: Any) -> None:
+            if state['show']:
+                layout.prop(data, 'n')
+
+        ctx.build(draw_ui)
+        wid = next(k for k in ctx.rects if 'n' in k)
+        x, y, w, h = ctx.rects[wid]
+        click_at(ctx, draw_ui, x + w * 0.5, y + h * 0.5)
+        ctx.build(draw_ui)
+        self.assertIsNotNone(ctx.focused_editor)
+        ctx.focused_editor['bundle']['doc'].text = '7'
+        state['show'] = False
+        ctx.build(draw_ui)
+        self.assertEqual(data['n'], 7.0)
+        self.assertIsNone(ctx.focused_editor)
+
+    def test_disabled_canvas_ignores_drops(self) -> None:
+        """Only an enabled canvas receives dropped files"""
+        for enabled in (True, False):
+            ctx, _ = make_headless_ui(400.0, 300.0)
+            got: list[str] = []
+
+            def draw_ui(
+                layout: Any,
+                enabled: bool = enabled,
+                got: list[str] = got,
+            ) -> None:
+                cv = layout.canvas(
+                    x=0, y=0, width=300, height=200, enabled=enabled,
+                )
+                got.extend(cv.dropped_files())
+
+            ctx.register_drop_zone()
+            ctx.build(draw_ui)
+            ctx.on_file_drop(50.0, 250.0, ['/tmp/a'])
+            ctx.build(draw_ui)
+            self.assertEqual(got, ['/tmp/a'] if enabled else [])
+
+    def test_qt_word_editing_shortcuts(self) -> None:
+        """Ctrl moves, selects, and deletes by word in Qt text fields"""
+        os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
+        try:
+            from pyggy import qt as qt_mod
+        except ImportError:
+            self.skipTest('PySide not available')
+        self._app = (
+            qt_mod.QtWidgets.QApplication.instance()
+            or qt_mod.QtWidgets.QApplication([])
+        )
+        data = {'t': 'one two three'}
+        widget = qt_mod.PyggyWidget(lambda layout: layout.prop(data, 't'))
+        widget.resize(300, 200)
+        widget.grab()
+        ui = widget.ui
+        wid = next(k for k in ui.rects if 't' in k)
+        x, y, w, h = ui.rects[wid]
+        gy = ui.win_height - (y + h * 0.5)
+        ui.on_mouse_press(x + w - 6.0, gy, mouse.LEFT, 0)
+        widget.grab()
+        ui.on_mouse_release(x + w - 6.0, gy, mouse.LEFT, 0)
+        widget.grab()
+        caret = ui.focused_editor['bundle']['caret']
+        caret.mark = None
+        caret.position = len(data['t'])
+
+        qt = qt_mod.QtCore.Qt
+        ctrl = qt.KeyboardModifier.ControlModifier
+
+        def press(name: str, mods: Any = ctrl) -> None:
+            widget.keyPressEvent(
+                qt_mod.QtGui.QKeyEvent(
+                    qt_mod.QtCore.QEvent.Type.KeyPress,
+                    getattr(qt.Key, name), mods,
+                ),
+            )
+
+        press('Key_Left')
+        self.assertEqual(caret.position, 8)
+        press('Key_Left')
+        self.assertEqual(caret.position, 4)
+        press('Key_Right')
+        self.assertEqual(caret.position, 8)
+        press('Key_Backspace')
+        self.assertEqual(data['t'], 'one three')
+        press('Key_Home')
+        self.assertEqual(caret.position, 0)
+        press('Key_Delete')
+        self.assertEqual(data['t'], 'three')
+        press('Key_Right', ctrl | qt.KeyboardModifier.ShiftModifier)
+        self.assertEqual((caret.mark, caret.position), (0, 5))
+
+
 if __name__ == '__main__':
     unittest.main()

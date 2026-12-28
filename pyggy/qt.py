@@ -8,6 +8,7 @@ Designed for both standalone PySide apps and VFX DCCs (Nuke, Maya, Houdini).
 
 import importlib
 import os
+import re
 import sys
 import time
 from collections import OrderedDict
@@ -85,6 +86,13 @@ _QT_KEY_TO_MOTION = {
     _enum(QtCore.Qt, 'Key', 'Key_End'): common.MOTION_END_OF_LINE,
     _enum(QtCore.Qt, 'Key', 'Key_Backspace'): common.MOTION_BACKSPACE,
     _enum(QtCore.Qt, 'Key', 'Key_Delete'): common.MOTION_DELETE,
+}
+
+_QT_KEY_TO_CTRL_MOTION = {
+    _enum(QtCore.Qt, 'Key', 'Key_Left'): common.MOTION_PREVIOUS_WORD,
+    _enum(QtCore.Qt, 'Key', 'Key_Right'): common.MOTION_NEXT_WORD,
+    _enum(QtCore.Qt, 'Key', 'Key_Home'): common.MOTION_BEGINNING_OF_FILE,
+    _enum(QtCore.Qt, 'Key', 'Key_End'): common.MOTION_END_OF_FILE,
 }
 
 _QT_BACKTAB = _enum(QtCore.Qt, 'Key', 'Key_Backtab')
@@ -326,6 +334,11 @@ def _split_lines_with_offsets(text_val: str) -> list[tuple[int, str]]:
     return out
 
 
+# Same word boundaries as Pyglet's Caret
+_NEXT_WORD_RE = re.compile(r'(?<=\W)\w')
+_PREVIOUS_WORD_RE = re.compile(r'(?<=\W)\w+\W*$')
+
+
 class _QtCaret:
     """Pure-Python caret matching Pyglet Caret editing and selection API."""
 
@@ -406,6 +419,16 @@ class _QtCaret:
         if motion == common.MOTION_END_OF_LINE:
             nl = txt.find('\n', pos)
             return len(txt) if nl == -1 else nl
+        if motion == common.MOTION_BEGINNING_OF_FILE:
+            return 0
+        if motion == common.MOTION_END_OF_FILE:
+            return len(txt)
+        if motion == common.MOTION_PREVIOUS_WORD:
+            found = _PREVIOUS_WORD_RE.search(txt, 0, pos)
+            return found.start() if found else 0
+        if motion == common.MOTION_NEXT_WORD:
+            found = _NEXT_WORD_RE.search(txt, pos + 1)
+            return found.start() if found else len(txt)
         if motion in (common.MOTION_UP, common.MOTION_DOWN):
             lines = _split_lines_with_offsets(txt)
             cur_idx = 0
@@ -1761,13 +1784,18 @@ class PyggyWidget(QtWidgets.QWidget):
         mods = _qt_mods(event.modifiers())
         if qt_k == _QT_BACKTAB:
             mods |= common.MOD_SHIFT
+        motions = (
+            _QT_KEY_TO_CTRL_MOTION
+            if mods & common.MOD_ACCEL
+            else _QT_KEY_TO_MOTION
+        )
         if (
-            qt_k in _QT_KEY_TO_MOTION
+            qt_k in motions
             and self.ui.focused_editor is not None
             and self.ui.open_menu is None
-            and not (mods & (common.MOD_ACCEL | common.MOD_ALT))
+            and not (mods & common.MOD_ALT)
         ):
-            motion = _QT_KEY_TO_MOTION[qt_k]
+            motion = motions[qt_k]
             is_del = motion in (common.MOTION_BACKSPACE, common.MOTION_DELETE)
             if (mods & common.MOD_SHIFT) and not is_del:
                 self.ui.on_text_motion_select(motion)
