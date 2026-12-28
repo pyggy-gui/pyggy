@@ -8,7 +8,7 @@ __version__ = '0.1.1'
 if TYPE_CHECKING:
     from pyggy.canvas import Canvas
     from pyggy.dialogs import file_dialog
-    from pyggy.icons import glyph_names
+    from pyggy.icons import glyph_names, register_icon
     from pyggy.layout import Layout
     from pyggy.prop import get_prop, set_prop
     from pyggy.theme import (
@@ -40,6 +40,7 @@ _EXPORTS: dict[str, tuple[str, str]] = {
     'glyph_names': ('pyggy.icons', 'glyph_names'),
     'load_theme': ('pyggy.theme', 'load_theme'),
     'make_theme': ('pyggy.theme', 'make_theme'),
+    'register_icon': ('pyggy.icons', 'register_icon'),
     'run': ('pyggy.ui', 'run'),
     'save_theme': ('pyggy.theme', 'save_theme'),
     'set_prop': ('pyggy.prop', 'set_prop'),

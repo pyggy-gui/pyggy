@@ -3718,6 +3718,34 @@ class TestInputEdgeCases(unittest.TestCase):
         press('Key_Backspace')
         self.assertEqual(data['t'], '')
 
+    def test_register_custom_vector_icon(self) -> None:
+        """Custom icons registered via register_icon render in widgets"""
+        from pyggy import icons
+
+        name = '_test_custom_diamond'
+        try:
+            pyggy.register_icon(name, [
+                [(0.0, -0.8), (0.8, 0.0), (0.0, 0.8), (-0.8, 0.0), (0.0, -0.8)],
+            ])
+            self.assertIn(name, icons.glyph_names)
+
+            ctx, cache = make_headless_ui(240.0, 120.0)
+            ctx.build(lambda layout: layout.button('Gem', icon=name))
+            poly_entries = [
+                entry for key, entry in cache.entries.items()
+                if entry['kind'] == 'polyline' and 'ico' in str(key)
+            ]
+            self.assertEqual(len(poly_entries), 1)
+            self.assertEqual(len(poly_entries[0]['state']['pts']), 5)
+
+            with self.assertRaises(ValueError):
+                pyggy.register_icon('', [[(0.0, 0.0), (1.0, 1.0)]])
+            with self.assertRaises(ValueError):
+                pyggy.register_icon(name, [[(0.0, 0.0)]])
+        finally:
+            icons._GLYPH_STROKES.pop(name, None)
+            icons.glyph_names = tuple(icons._GLYPH_STROKES.keys())
+
 
 if __name__ == '__main__':
     unittest.main()

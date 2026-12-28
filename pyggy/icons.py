@@ -1,5 +1,6 @@
 """Built-in font-independent line icons and shared icon rendering helpers"""
 
+from collections.abc import Sequence
 import math
 from typing import Any
 
@@ -260,6 +261,27 @@ _GLYPH_STROKES: dict[str, list[list[tuple[float, float]]]] = {
 
 # Icons drawn with lines, so they look the same whatever the font
 glyph_names = tuple(_GLYPH_STROKES.keys())
+
+
+def register_icon(
+    name: str,
+    strokes: Sequence[Sequence[tuple[float, float]]],
+) -> None:
+    """Register a custom vector line icon in normalized [-1, 1] coords"""
+    if not isinstance(name, str) or not name:
+        raise ValueError('Icon name must be a non-empty string')
+    normalized = [
+        [(float(px), float(py)) for px, py in stroke]
+        for stroke in strokes
+        if len(stroke) >= 2
+    ]
+    if not normalized:
+        raise ValueError(
+            'Icon strokes must contain at least one 2-point polyline',
+        )
+    _GLYPH_STROKES[name] = normalized
+    global glyph_names
+    glyph_names = tuple(_GLYPH_STROKES.keys())
 
 
 def draw_glyph(

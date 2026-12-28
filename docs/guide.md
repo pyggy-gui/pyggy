@@ -535,6 +535,12 @@ layout.button('Play', icon=play_icon)
 # 'file_new', 'increment', 'range'
 layout.button(icon='plus')
 
+# Register your own vector line icons in normalized [-1, 1] coords (Y downward)
+pyggy.register_icon('diamond', [
+    [(0.0, -0.85), (0.85, 0.0), (0.0, 0.85), (-0.85, 0.0), (0.0, -0.85)],
+])
+layout.button('Gem', icon='diamond')
+
 # Use the same icons in standard Qt widgets (QPushButton, QAction, QMenu...)
 from pyggy.qt import make_icon
 qt_btn = QtWidgets.QPushButton(make_icon('refresh'), 'refresh')
