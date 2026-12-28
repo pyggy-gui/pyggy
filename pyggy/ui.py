@@ -853,6 +853,18 @@ class UiContext:
         self.request_redraw()
 
     def build(self, draw_fn: DrawFunc) -> None:
+        """Run one frame, leaving a clean state behind if user code raises"""
+        base_theme = self.theme
+        try:
+            self._build_frame(draw_fn)
+        except Exception:
+            # Widgets swap in zoomed themes, and an uncleared click would
+            # raise the same error again on every following frame
+            self.theme = base_theme
+            self._end_input_frame()
+            raise
+
+    def _build_frame(self, draw_fn: DrawFunc) -> None:
         """Execute draw_fn, solve layout & overlays, and update cache"""
         build_scale = self._sync_scale()
         self.hot_id = None
@@ -884,7 +896,8 @@ class UiContext:
         self._in_post_draw = True
         if self.popup_nodes:
             self._solve_popups()
-        if self.open_popup is not None:
+        # A popup opened after its popup() call is first declared next frame
+        if self.open_popup is not None and not self.open_popup['just_opened']:
             open_pid = self.open_popup['id']
             if not any(p['id'] == open_pid for p in self.popup_nodes):
                 self.close_popup()
@@ -912,6 +925,14 @@ class UiContext:
             if hook is not None:
                 hook(self.cursor)
 
+        self._end_input_frame()
+        self.force_sync = False
+        if abs(self.ui_scale() - build_scale) > 1e-4:
+            self._sync_scale()
+            self.request_redraw()
+
+    def _end_input_frame(self) -> None:
+        """Finish released drags and clear all one-frame input state"""
         if self.mouse_released:
             self.set_mouse_lock(False)
             self.active_id = None
@@ -940,12 +961,8 @@ class UiContext:
         self.pressed_keys.clear()
         self.dropped_files = []
         self._drop_pos = None
-        self.force_sync = False
         self.modified_ids = self._post_draw_modified
         self._post_draw_modified = set()
-        if abs(self.ui_scale() - build_scale) > 1e-4:
-            self._sync_scale()
-            self.request_redraw()
 
     def _solve_popups(self) -> None:
         """Lay out and render open popup panels on top of the main UI"""

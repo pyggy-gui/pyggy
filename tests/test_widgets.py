@@ -17,6 +17,7 @@ if str(ROOT) not in sys.path:
 
 from pyglet.window import mouse  # noqa: E402
 
+import pyggy  # noqa: E402
 from tests.test_core import click_at, make_headless_ui  # noqa: E402
 
 
@@ -3480,6 +3481,109 @@ class TestNavigationAndWidgets(unittest.TestCase):
         ctx2.on_key_press(c_mod.KEY_DOWN, 0)
         ctx2.build(draw_tr)
         self.assertEqual(tr_state['sel'], 'b')
+
+
+class TestErrorRecovery(unittest.TestCase):
+    """User code errors must not leave the UI stuck, leaking, or crashing"""
+
+    def test_error_restores_theme_and_clears_input(self) -> None:
+        """A raising click fires once and keeps the unscaled theme"""
+        ctx, _ = make_headless_ui(400.0, 400.0)
+        state = {'sel': None}
+        calls: list[int] = []
+
+        def on_activate(idx: int, _item: Any) -> None:
+            calls.append(idx)
+            raise RuntimeError('boom')
+
+        def draw_ui(layout: Any) -> None:
+            cv = layout.canvas(x=0, y=0, width=380, height=380)
+            cv.zoom = 2.0
+            cv.layout('card', 5, 5, 100).list_view(
+                state, 'sel', ['a', 'b'], on_activate=on_activate,
+            )
+
+        ctx.build(draw_ui)
+        ctx.build(draw_ui)
+        theme = ctx.theme
+        wid = next(k for k in ctx.rects if 'list' in k)
+        x, y, _, _ = ctx.rects[wid]
+        ctx.on_mouse_press(x + 20.0, ctx.win_height - (y + 10.0), 1, 0)
+        ctx.double_clicked = True
+        with self.assertRaises(RuntimeError):
+            ctx.build(draw_ui)
+        self.assertIs(ctx.theme, theme)
+        ctx.build(draw_ui)
+        self.assertEqual(calls, [0])
+
+    def test_popup_declared_before_open_call(self) -> None:
+        """popup() may come before open_popup(); undeclared ones close"""
+        ctx, _ = make_headless_ui(400.0, 300.0)
+        state = {'open': True, 'declare': True, 'shown': 0}
+
+        def draw_ui(layout: Any) -> None:
+            if state['declare'] and (pop := layout.popup('p')):
+                state['shown'] += 1
+                pop.label('hello')
+            if state['open']:
+                state['open'] = False
+                layout.open_popup('p')
+
+        for _ in range(3):
+            ctx.build(draw_ui)
+        self.assertEqual(state['shown'], 2)
+        state['declare'] = False
+        ctx.build(draw_ui)
+        self.assertIsNone(ctx.open_popup)
+
+    def _paint(self, widget: Any) -> None:
+        with self.assertRaises(RuntimeError):
+            widget.paintEvent(None)
+
+    def _qt_widget(self, draw_ui: Any) -> Any:
+        os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
+        try:
+            from pyggy import qt as qt_mod
+        except ImportError:
+            self.skipTest('PySide not available')
+        self._app = (
+            qt_mod.QtWidgets.QApplication.instance()
+            or qt_mod.QtWidgets.QApplication([])
+        )
+        widget = qt_mod.PyggyWidget(draw_ui)
+        widget.resize(300, 200)
+        widget.grab()
+        return widget
+
+    def test_qt_draws_again_after_draw_error(self) -> None:
+        """One error in draw_ui does not freeze the Qt widget"""
+        state = {'fail': False, 'draws': 0}
+
+        def draw_ui(layout: Any) -> None:
+            if state['fail']:
+                raise RuntimeError('boom')
+            state['draws'] += 1
+            layout.label('ok')
+
+        widget = self._qt_widget(draw_ui)
+        state['fail'] = True
+        self._paint(widget)
+        state['fail'] = False
+        before = state['draws']
+        widget.grab()
+        self.assertGreater(state['draws'], before)
+
+    def test_qt_painter_ends_after_paint_error(self) -> None:
+        """An error while painting still ends the QPainter"""
+        from unittest import mock
+
+        widget = self._qt_widget(lambda layout: layout.label('ok'))
+        with mock.patch('pyggy.qt.QtGui.QPainter') as painter_cls:
+            with mock.patch.object(
+                widget._cache, 'paint', side_effect=RuntimeError('boom'),
+            ):
+                self._paint(widget)
+        painter_cls.return_value.end.assert_called_once_with()
 
 
 if __name__ == '__main__':

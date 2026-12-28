@@ -1630,21 +1630,26 @@ class PyggyWidget(QtWidgets.QWidget):
             self._cache.win_height = max(1.0, float(h) / s)
             self.ui.needs_redraw = False
             self._in_build = True
-            self.ui.build(self._draw_fn)
-            self._in_build = False
+            try:
+                self.ui.build(self._draw_fn)
+            finally:
+                self._in_build = False
             draw_list = self._cache._draw_list
 
         painter = QtGui.QPainter(self)
         if painter.isActive():
-            painter.fillRect(
-                0, 0, w, h, _qcolor(self.ui.theme['window_bg']),
-            )
-            if abs(s - 1.0) > 1e-4:
-                painter.scale(s, s)
-            self._cache.paint(
-                painter, self.ui.win_height, draw_list=draw_list,
-            )
-            painter.end()
+            # Qt crashes if the widget is destroyed with an active painter
+            try:
+                painter.fillRect(
+                    0, 0, w, h, _qcolor(self.ui.theme['window_bg']),
+                )
+                if abs(s - 1.0) > 1e-4:
+                    painter.scale(s, s)
+                self._cache.paint(
+                    painter, self.ui.win_height, draw_list=draw_list,
+                )
+            finally:
+                painter.end()
 
         if self._pending_repaint and not self._in_build:
             self._pending_repaint = False
