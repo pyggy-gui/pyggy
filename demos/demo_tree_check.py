@@ -1,14 +1,8 @@
 """Minimal demo of checkable tree_view nodes (label-only, no id needed)."""
 
-import sys
-from pathlib import Path
 from typing import Any
 
-ROOT = Path(__file__).resolve().parent.parent
-if str(ROOT) not in sys.path:
-    sys.path.insert(0, str(ROOT))
-
-import pyggy  # noqa: E402
+import pyggy
 
 nodes: list[dict[str, Any]] = [
     {

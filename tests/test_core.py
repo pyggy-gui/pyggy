@@ -1,7 +1,6 @@
 """Headless unit tests for pyggy core (prop, layout, widgets, cache)."""
 
 import json
-import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -10,10 +9,6 @@ from typing import Any
 import pyglet
 
 pyglet.options['shadow_window'] = False
-
-ROOT = Path(__file__).resolve().parent.parent
-if str(ROOT) not in sys.path:
-    sys.path.insert(0, str(ROOT))
 
 from pyglet.window import key, mouse  # noqa: E402
 

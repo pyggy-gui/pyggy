@@ -1,17 +1,11 @@
 """Headless unit tests for custom clipped 2D Canvas."""
 
-import sys
 import unittest
-from pathlib import Path
 from typing import Any
 
 import pyglet
 
 pyglet.options['shadow_window'] = False
-
-ROOT = Path(__file__).resolve().parent.parent
-if str(ROOT) not in sys.path:
-    sys.path.insert(0, str(ROOT))
 
 from pyglet.window import key, mouse  # noqa: E402
 

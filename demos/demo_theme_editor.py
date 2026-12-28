@@ -3,9 +3,9 @@
 Launch with Pyglet (default) or PySide6/PySide2 (`--qt`), optionally passing
 a theme JSON file path on the command line:
 
-    python3 demos/demo_theme_editor.py
-    python3 demos/demo_theme_editor.py --qt
-    python3 demos/demo_theme_editor.py my_theme.json
+    PYTHONPATH=. python3 demos/demo_theme_editor.py
+    PYTHONPATH=. python3 demos/demo_theme_editor.py --qt
+    PYTHONPATH=. python3 demos/demo_theme_editor.py my_theme.json
 """
 
 import json
@@ -13,14 +13,10 @@ import sys
 from pathlib import Path
 from typing import Any
 
-ROOT = Path(__file__).resolve().parent.parent
-if str(ROOT) not in sys.path:
-    sys.path.insert(0, str(ROOT))
+import pyggy
+from pyggy import theme as theme_mod
 
-import pyggy  # noqa: E402
-from pyggy import theme as theme_mod  # noqa: E402
-
-ICON_PNG = ROOT / 'assets' / 'pyggy_icon.png'
+ICON_PNG = 'assets/pyggy_icon.png'
 JSON_FILTERS = [('Theme JSON', '*.json')]
 
 COLOR_GROUPS: list[tuple[str, list[str]]] = [
@@ -304,7 +300,7 @@ def main() -> None:
         start_dir = (
             Path(ui_state['file_path']).parent
             if ui_state['file_path']
-            else ROOT
+            else Path.cwd()
         )
         picked = pyggy.file_dialog(
             'open',
@@ -334,7 +330,7 @@ def main() -> None:
 
     def save_as_dialog() -> None:
         cur = ui_state['file_path']
-        start_dir = Path(cur).parent if cur else ROOT
+        start_dir = Path(cur).parent if cur else Path.cwd()
         default_name = Path(cur).name if cur else 'theme.json'
         picked = pyggy.file_dialog(
             'save',

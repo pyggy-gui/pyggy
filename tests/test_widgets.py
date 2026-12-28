@@ -2,22 +2,18 @@
 
 import json
 import os
-import sys
 import unittest
 from pathlib import Path
 from typing import Any
 
 import pyglet
 
-pyglet.options['shadow_window'] = False
+import pyggy
 
-ROOT = Path(__file__).resolve().parent.parent
-if str(ROOT) not in sys.path:
-    sys.path.insert(0, str(ROOT))
+pyglet.options['shadow_window'] = False
 
 from pyglet.window import mouse  # noqa: E402
 
-import pyggy  # noqa: E402
 from tests.test_core import click_at, make_headless_ui  # noqa: E402
 
 
@@ -1458,8 +1454,8 @@ class TestNavigationAndWidgets(unittest.TestCase):
             qt_mod.QtWidgets.QApplication([])
 
         cache = qt_mod.QtPainterCache()
-        png_path = ROOT / 'assets' / 'pyggy_icon.png'
-        svg_path = ROOT / 'assets' / 'pyggy_icon.svg'
+        png_path = Path('assets/pyggy_icon.png')
+        svg_path = Path('assets/pyggy_icon.svg')
 
         pix_png = cache.resolve_image(png_path)
         self.assertIsNotNone(pix_png)

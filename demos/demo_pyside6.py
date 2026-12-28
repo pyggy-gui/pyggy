@@ -4,24 +4,19 @@ Requires only PySide6 (or PySide2) - zero OpenGL and zero pyglet required!
 """
 
 import sys
-from pathlib import Path
 from typing import Any
 
-ROOT = Path(__file__).resolve().parent.parent
-if str(ROOT) not in sys.path:
-    sys.path.insert(0, str(ROOT))
+from PySide6 import QtWidgets
 
-from PySide6 import QtWidgets  # noqa: E402
-
-import pyggy  # noqa: E402
-from pyggy.qt import PyggyWidget  # noqa: E402
+import pyggy
+from pyggy.qt import PyggyWidget
 
 
 def main() -> None:
     """Launch a PySide6 QMainWindow embedding a pure-QPainter PyggyWidget."""
     qt_app = QtWidgets.QApplication(sys.argv)
 
-    svg_icon = str(ROOT / 'assets' / 'pyggy_icon.svg')
+    svg_icon = 'assets/pyggy_icon.svg'
     reload_icon = qt_app.style().standardIcon(
         QtWidgets.QStyle.StandardPixmap.SP_BrowserReload,
     )

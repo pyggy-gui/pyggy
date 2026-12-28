@@ -1,16 +1,11 @@
 """Overlays demo: scrollable frames, text_area, popups, list_view, JSON."""
 
 import json
-import sys
 import tempfile
 from pathlib import Path
 from typing import Any
 
-ROOT = Path(__file__).resolve().parent.parent
-if str(ROOT) not in sys.path:
-    sys.path.insert(0, str(ROOT))
-
-import pyggy  # noqa: E402
+import pyggy
 
 SAVE_PATH = Path(tempfile.gettempdir()) / 'pyggy_overlays_state.json'
 

@@ -1,21 +1,17 @@
 """All-in-one pyggy showcase covering every widget, view, overlay, and canvas
 
 Run with Pyglet (default) or Qt:
-    python3 demos/demo_all.py
-    python3 demos/demo_all.py --qt
+    PYTHONPATH=. python3 demos/demo_all.py
+    PYTHONPATH=. python3 demos/demo_all.py --qt
 """
 
 import sys
 from pathlib import Path
 from typing import Any
 
-ROOT = Path(__file__).resolve().parent.parent
-if str(ROOT) not in sys.path:
-    sys.path.insert(0, str(ROOT))
+import pyggy
 
-import pyggy  # noqa: E402
-
-ICON_PNG = str(ROOT / 'assets' / 'pyggy_icon.png')
+ICON_PNG = 'assets/pyggy_icon.png'
 
 PAGES = [
     {'id': 'widgets', 'label': 'widgets & props', 'icon': 'options'},

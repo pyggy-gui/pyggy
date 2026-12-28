@@ -1,14 +1,9 @@
 """Multi-selection demo across list_view, grid_view, table, and tree_view"""
 
 import sys
-from pathlib import Path
 from typing import Any
 
-ROOT = Path(__file__).resolve().parent.parent
-if str(ROOT) not in sys.path:
-    sys.path.insert(0, str(ROOT))
-
-import pyggy  # noqa: E402
+import pyggy
 
 
 def main() -> None:

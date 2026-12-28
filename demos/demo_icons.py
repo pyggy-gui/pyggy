@@ -1,16 +1,10 @@
 """Icons demo across buttons, list_view, tree_view, tabs, enum, and menus."""
 
-import sys
-from pathlib import Path
 from typing import Any
 
 from pyglet import image as pg_image
 
-ROOT = Path(__file__).resolve().parent.parent
-if str(ROOT) not in sys.path:
-    sys.path.insert(0, str(ROOT))
-
-import pyggy  # noqa: E402
+import pyggy
 
 
 def _make_glyph(
@@ -33,7 +27,7 @@ def _make_glyph(
 def _build_icons() -> dict[str, Any]:
     """Create a small set of procedural icons plus the bundled PNG logo."""
     return {
-        'logo': str(ROOT / 'assets' / 'pyggy_icon.png'),
+        'logo': 'assets/pyggy_icon.png',
         'folder': _make_glyph(
             (
                 '................',

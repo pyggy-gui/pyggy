@@ -1,17 +1,12 @@
 """PySide6 grid_view demo using QPixmap thumbnails and pyggy.qt (no OpenGL)."""
 
 import sys
-from pathlib import Path
 from typing import Any
 
-ROOT = Path(__file__).resolve().parent.parent
-if str(ROOT) not in sys.path:
-    sys.path.insert(0, str(ROOT))
+from PySide6 import QtCore, QtGui, QtWidgets
 
-from PySide6 import QtCore, QtGui, QtWidgets  # noqa: E402
-
-import pyggy  # noqa: E402
-from pyggy.qt import PyggyWidget  # noqa: E402
+import pyggy
+from pyggy.qt import PyggyWidget
 
 
 def _make_qpixmap_thumb(
@@ -40,7 +35,7 @@ def _make_qpixmap_thumb(
 def main() -> None:
     """Launch a PySide6 asset browser with QPixmap tiles, sliders, popup."""
     qt_app = QtWidgets.QApplication(sys.argv)
-    icon_path = str(ROOT / 'assets' / 'pyggy_icon.png')
+    icon_path = 'assets/pyggy_icon.png'
 
     items: list[dict[str, Any]] = [
         {'image': _make_qpixmap_thumb((48, 86, 128), (22, 34, 52), 'sh010'),

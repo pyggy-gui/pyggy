@@ -1,18 +1,13 @@
 """Studio demo: menu_bar, tree_view (Outliner), tabs, disabled, image."""
 
 import json
-import sys
 import tempfile
 from pathlib import Path
 from typing import Any
 
 import pyglet
 
-ROOT = Path(__file__).resolve().parent.parent
-if str(ROOT) not in sys.path:
-    sys.path.insert(0, str(ROOT))
-
-import pyggy  # noqa: E402
+import pyggy
 
 SAVE_PATH = Path(tempfile.gettempdir()) / 'pyggy_studio_state.json'
 

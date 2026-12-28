@@ -1,19 +1,13 @@
 """Data-driven grid_view demo: images, colors, cards, grid/list modes."""
 
-import sys
-from pathlib import Path
 from typing import Any
 
-ROOT = Path(__file__).resolve().parent.parent
-if str(ROOT) not in sys.path:
-    sys.path.insert(0, str(ROOT))
-
-import pyggy  # noqa: E402
+import pyggy
 
 
 def main() -> None:
     """Launch an interactive asset browser showcasing layout.grid_view."""
-    icon_path = str(ROOT / 'assets' / 'pyggy_icon.png')
+    icon_path = 'assets/pyggy_icon.png'
     items: list[dict[str, Any]] = [
         {'image': icon_path, 'label': 'pyggy_icon', 'subtitle': 'png 512x512'},
         {'color': (0.82, 0.36, 0.28), 'label': 'terracotta',

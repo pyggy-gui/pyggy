@@ -150,7 +150,7 @@ qt_app.exec()
 
 ## Live JSON themes
 
-Themes are plain JSON-serializable dicts bound in place (use `python3 demos/demo_theme_editor.py` to edit, preview, load, and save theme JSON files live, with Dark, Neutral Grey, and Light presets):
+Themes are plain JSON-serializable dicts bound in place (use `PYTHONPATH=. python3 demos/demo_theme_editor.py` to edit, preview, load, and save theme JSON files live, with Dark, Neutral Grey, and Light presets):
 
 ```python
 theme = pyggy.make_theme({'corner_radius': 4.0, 'ui_scale': 1.0})
@@ -168,7 +168,11 @@ app.run()
 
 ## Demos & tests
 
+Run from the repository root:
+
 ```bash
+export PYTHONPATH=.  # Use this checkout, no install needed
+
 python3 demos/demo_all.py  # All-in-one showcase of every feature (Pyglet or --qt)
 python3 demos/demo_theme_editor.py  # Live theme editor: edit, preview, load/save JSON (Pyglet or --qt)
 python3 demos/demo_core.py  # Core widgets, aligned layouts, live theme

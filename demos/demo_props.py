@@ -2,22 +2,17 @@
 
 Launch with Pyglet (default) or PySide6/PySide2 (`--qt`):
 
-    python3 demos/demo_props.py
-    python3 demos/demo_props.py --qt
+    PYTHONPATH=. python3 demos/demo_props.py
+    PYTHONPATH=. python3 demos/demo_props.py --qt
 """
 
 import json
 import sys
-from pathlib import Path
 from typing import Any
 
-ROOT = Path(__file__).resolve().parent.parent
-if str(ROOT) not in sys.path:
-    sys.path.insert(0, str(ROOT))
+import pyggy
 
-import pyggy  # noqa: E402
-
-ICON_PNG = ROOT / 'assets' / 'pyggy_icon.png'
+ICON_PNG = 'assets/pyggy_icon.png'
 
 
 class Camera:
