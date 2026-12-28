@@ -1306,13 +1306,19 @@ class UiContext:
                 and symbol in (common.KEY_BACKSPACE, common.KEY_DELETE)
                 and not (modifiers & common.MOD_ALT)
             ):
-                if editor['bundle']['caret'].mark is None:
+                is_bs = symbol == common.KEY_BACKSPACE
+                caret = editor['bundle']['caret']
+                if caret.mark is None or caret.mark == caret.position:
                     self.on_text_motion_select(
                         common.MOTION_PREVIOUS_WORD
-                        if symbol == common.KEY_BACKSPACE
+                        if is_bs
                         else common.MOTION_NEXT_WORD,
                     )
-                self.on_text_motion(common.MOTION_BACKSPACE)
+                self.on_text_motion(
+                    common.MOTION_BACKSPACE
+                    if is_bs
+                    else common.MOTION_DELETE,
+                )
                 return True
             if (
                 symbol in (common.KEY_RETURN, common.KEY_ENTER)

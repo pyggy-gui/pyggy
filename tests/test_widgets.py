@@ -3708,6 +3708,15 @@ class TestInputEdgeCases(unittest.TestCase):
         self.assertEqual(data['t'], 'three')
         press('Key_Right', ctrl | qt.KeyboardModifier.ShiftModifier)
         self.assertEqual((caret.mark, caret.position), (0, 5))
+        # Ctrl+Delete at end of text must not delete backwards
+        caret.mark = None
+        caret.position = len(data['t'])
+        press('Key_Delete')
+        self.assertEqual(data['t'], 'three')
+        # Empty selection (mark == position) still deletes the full word
+        caret.mark = caret.position
+        press('Key_Backspace')
+        self.assertEqual(data['t'], '')
 
 
 if __name__ == '__main__':
