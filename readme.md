@@ -9,6 +9,8 @@ Run the exact same `draw_ui(layout)` code in two first-class backends:
 - **Standalone desktop windows** via **Pyglet 2.1+** (`pyggy.run` / `pyggy.App`) or **PySide6 / PySide2** (`pyggy.qt.run`)
 - **Embedded Qt widgets** via pure-`QPainter` **PySide6 / PySide2** (`pyggy.qt.PyggyWidget`) - zero OpenGL and zero `pyglet` required (ideal for Nuke, Maya, Houdini, and existing Qt apps)
 
+![pyggy data-driven multi-view showcase](assets/multiview_showcase.gif)
+
 ## Philosophy
 
 `pyggy` keeps your application logic plain Python by separating data, layout, and rendering:
@@ -140,6 +142,10 @@ qt_app.exec()
 - `context_menu(items)`, `tooltip(text)`, & `dropped_files()` - attached to the previous widget/container (`dropped_files()` also works on `Canvas`)
 - `canvas(x=None, y=None, width=None, height=None, pan_zoom=True)` - clipped 2D viewport with local & world pan/zoom coords, filtered mouse events, embedded widget sub-layouts (`cv.layout(key, x, y, width, ...)`), and cached `draw_grid`, `draw_rect`, `draw_circle`, `draw_line`, `draw_bezier`, `draw_image`, `draw_text` (identical across Pyglet and `pyggy.qt`)
 
+![pyggy interactive canvas showcase](assets/canvas_showcase.gif)
+
+![pyggy interactive timeline showcase](assets/timeline_showcase.gif)
+
 ### Interactions & utilities
 
 - **Disabling**: set `col.enabled = False` on any container or pass `enabled=False` to any widget; hover tooltips still trigger on disabled widgets.
@@ -160,6 +166,8 @@ theme = pyggy.make_theme({'corner_radius': 4.0, 'ui_scale': 1.0})
 app = pyggy.App(draw_ui, theme=theme, icon='assets/pyggy_icon.png')
 app.run()
 ```
+
+![pyggy live theme editor](assets/theme_editor.gif)
 
 ## Documentation
 
