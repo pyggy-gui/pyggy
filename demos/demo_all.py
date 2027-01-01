@@ -163,18 +163,28 @@ def draw_widgets_page(layout: pyggy.Layout, state: dict[str, Any]) -> None:
     right = cols.frame(scrollable=True, border=False)
 
     if p := left.panel('text, numbers & vectors'):
-        p.prop(state, 'title', placeholder='shot name...')
-        p.prop(state, 'samples', min_val=1, max_val=512, step=1)
+        p.prop(
+            state, 'title', placeholder='shot name...',
+            default='shot_010_comp',
+        )
+        p.prop(state, 'samples', min_val=1, max_val=512, step=1, default=64)
         p.prop(
             state, 'exposure', widget='slider',
-            min_val=-2.0, max_val=2.0, step=0.05,
+            min_val=-2.0, max_val=2.0, step=0.05, default=0.35,
         )
-        p.prop(state, 'pos', label='position', step=0.1)
-        p.prop(state, 'enabled_flag', label='toggle button')
-        p.prop(state, 'enabled_flag', label='checkbox', widget='checkbox')
+        p.tooltip('hover + Delete/Backspace resets to default (0.35)')
+        p.prop(
+            state, 'pos', label='position', step=0.1,
+            default=[1.0, 2.5, -0.5],
+        )
+        p.prop(state, 'enabled_flag', label='toggle button', default=True)
+        p.prop(
+            state, 'enabled_flag', label='checkbox', widget='checkbox',
+            default=True,
+        )
         p.prop(
             state, 'progress', widget='slider',
-            min_val=0.0, max_val=1.0, step=0.02,
+            min_val=0.0, max_val=1.0, step=0.02, default=0.68,
         )
         p.progress_bar(state['progress'])
         p.prop(state, 'notes', widget='text_area', height=72.0)

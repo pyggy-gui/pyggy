@@ -44,13 +44,16 @@ def main() -> None:
     use_qt = '--qt' in sys.argv
     settings = _default_settings()
     cam = Camera()
-    ui_state = {'status': 'Edit any field - Hover + Ctrl+C / Ctrl+V works too'}
+    ui_state = {
+        'status': 'Hover + Ctrl+C/V copy/paste, Del/Backspace reset',
+    }
 
     render_specs: dict[str, Any] = {
-        'fps': {'min_val': 1, 'max_val': 120, 'step': 1},
+        'title': {'default': 'Shot_010'},
+        'fps': {'min_val': 1, 'max_val': 120, 'step': 1, 'default': 24},
         'exposure': {
             'widget': 'slider', 'min_val': -4.0, 'max_val': 4.0,
-            'step': 0.05, 'precision': 2,
+            'step': 0.05, 'precision': 2, 'default': 0.0,
         },
         'codec': {
             'widget': 'enum',
@@ -59,19 +62,25 @@ def main() -> None:
                 ('h264', 'H.264 MP4'),
                 ('exr', 'OpenEXR Sequence'),
             ],
+            'default': 'prores',
         },
-        'tint': 'color',
-        'overwrite': 'checkbox',
-        'notes': {'widget': 'text_area', 'height': 64},
+        'tint': {'widget': 'color', 'default': [0.85, 0.52, 0.36, 1.0]},
+        'overwrite': {'widget': 'checkbox', 'default': True},
+        'notes': {
+            'widget': 'text_area', 'height': 64,
+            'default': 'Auto-generated form from a plain dict.',
+        },
     }
     cam_specs: dict[str, Any] = {
         'focal_mm': {
             'widget': 'slider', 'min_val': 14.0, 'max_val': 200.0,
-            'step': 1.0, 'precision': 1,
+            'step': 1.0, 'precision': 1, 'default': 50.0,
         },
-        'f_stop': {'min_val': 1.2, 'max_val': 22.0, 'step': 0.1},
-        'dof': 'checkbox',
-        'offset': {'step': 0.1},
+        'f_stop': {
+            'min_val': 1.2, 'max_val': 22.0, 'step': 0.1, 'default': 2.8,
+        },
+        'dof': {'widget': 'checkbox', 'default': True},
+        'offset': {'step': 0.1, 'default': [0.0, 0.0, 0.0]},
     }
 
     def draw_ui(layout: pyggy.Layout) -> None:

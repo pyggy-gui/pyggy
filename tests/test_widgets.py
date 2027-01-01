@@ -3858,6 +3858,104 @@ class TestInputEdgeCases(unittest.TestCase):
         self.assertEqual(data['hsv'], [0.8, 0.2, 0.4])
         self.assertEqual(del_hits, [True])
 
+    def test_prop_default_hover_reset(self) -> None:
+        """Hovering a prop with default= resets it on Delete or Backspace"""
+        from pyggy import common
+
+        ctx, _ = make_headless_ui(320.0, 320.0)
+        default_vec = [0.0, 1.0, 2.0]
+        data: dict[str, Any] = {
+            'speed': 4.5,
+            'active': True,
+            'pos': [9.0, 8.0, 7.0],
+            'rot': (10.0, 20.0, 30.0),
+            'mode': 'step',
+            'locked': 5.0,
+            'plain': 9.0,
+        }
+        changed_keys: list[str] = []
+        del_hits: list[bool] = []
+
+        def draw_ui(layout: Any) -> None:
+            if layout.prop(
+                data, 'speed', widget='slider', min_val=0.0, max_val=10.0,
+                default=1.0,
+            ):
+                changed_keys.append('speed')
+            if layout.prop(data, 'active', widget='checkbox', default=False):
+                changed_keys.append('active')
+            if layout.prop(data, 'pos', default=default_vec):
+                changed_keys.append('pos')
+            if layout.prop(data, 'rot', default=[0.0, 0.0, 0.0]):
+                changed_keys.append('rot')
+            if layout.props(
+                data,
+                keys=['mode'],
+                specs={
+                    'mode': {
+                        'widget': 'enum',
+                        'items': ['linear', 'bezier', 'step'],
+                        'default': 'linear',
+                    },
+                },
+            ):
+                changed_keys.append('mode')
+            if layout.prop(data, 'locked', default=0.0, enabled=False):
+                changed_keys.append('locked')
+            layout.prop(data, 'plain')
+            if layout.shortcut('delete'):
+                del_hits.append(True)
+
+        ctx.build(draw_ui)
+
+        def hover_key(prop_name: str, key_sym: int) -> None:
+            rect = next(
+                r for k, r in ctx.rects.items()
+                if isinstance(k, tuple) and k[-1] == prop_name
+            )
+            cx = rect[0] + rect[2] * 0.5
+            cy = rect[1] + rect[3] * 0.5
+            ctx.on_mouse_motion(cx, ctx.win_height - cy, 0.0, 0.0)
+            ctx.on_key_press(key_sym, 0)
+            ctx.build(draw_ui)
+
+        # Slider resets on Delete
+        hover_key('speed', common.KEY_DELETE)
+        self.assertEqual(data['speed'], 1.0)
+        self.assertEqual(changed_keys, ['speed'])
+        self.assertEqual(del_hits, [])
+
+        # Checkbox resets to False on Backspace
+        hover_key('active', common.KEY_BACKSPACE)
+        self.assertIs(data['active'], False)
+        self.assertEqual(changed_keys[-1], 'active')
+
+        # List vec clones default list without aliasing caller's list
+        hover_key('pos', common.KEY_DELETE)
+        self.assertEqual(data['pos'], [0.0, 1.0, 2.0])
+        self.assertIsNot(data['pos'], default_vec)
+
+        # Tuple vec preserves tuple container type
+        hover_key('rot', common.KEY_BACKSPACE)
+        self.assertEqual(data['rot'], (0.0, 0.0, 0.0))
+        self.assertIsInstance(data['rot'], tuple)
+
+        # Works via layout.props(..., specs={'mode': {..., 'default': ...}})
+        hover_key('mode', common.KEY_DELETE)
+        self.assertEqual(data['mode'], 'linear')
+        self.assertEqual(changed_keys[-1], 'mode')
+
+        # Disabled prop does not reset
+        hover_key('locked', common.KEY_DELETE)
+        self.assertEqual(data['locked'], 5.0)
+        self.assertEqual(del_hits, [True])
+
+        # Prop without default leaves Delete unconsumed for shortcuts
+        del_hits.clear()
+        hover_key('plain', common.KEY_DELETE)
+        self.assertEqual(data['plain'], 9.0)
+        self.assertEqual(del_hits, [True])
+
 
 if __name__ == '__main__':
     unittest.main()

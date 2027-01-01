@@ -333,6 +333,7 @@ changed = layout.prop(
     wheel='hsv',  # 'hsv' or 'offset' for widget='color'
     searchable=False,  # live substring filter on enum dropdowns
     editable=False,  # freeform combobox editing on enum dropdowns
+    default=...,  # optional value restored on hover + Delete/Backspace
 )
 ```
 

@@ -27,6 +27,16 @@ Radii = tuple[float, float, float, float]
 
 _ALL_CORNERS: CornerMask = (True, True, True, True)
 _AUTO_HEIGHT: Any = object()
+_NO_DEFAULT: Any = object()
+
+
+def _clone_default(default: Any, current: Any) -> Any:
+    """Copy a default value while preserving list/tuple container type"""
+    if isinstance(default, (list, tuple)):
+        if isinstance(current, tuple):
+            return tuple(default)
+        return list(default)
+    return default
 
 
 def _intersect_rects(a: Rect | None, b: Rect | None) -> Rect | None:
@@ -2408,6 +2418,38 @@ class Layout:
                 return True
         return False
 
+    def _handle_prop_reset(
+        self,
+        wid: Any,
+        rect: Rect | None,
+        data: Any,
+        key: str,
+        value: Any,
+        default: Any,
+    ) -> bool:
+        """Handle Blender-style hover Delete/Backspace reset to default"""
+        if (
+            default is _NO_DEFAULT
+            or rect is None
+            or not self.ui.pressed_keys
+            or self.ui.active_id is not None
+            or self.ui.focused_editor is not None
+            or self.ui.open_menu is not None
+            or not self.ui.hit_test(rect, wid)
+        ):
+            return False
+        if not (
+            self.ui.consume_key(graphics.KEY_DELETE)
+            or self.ui.consume_key(graphics.KEY_BACKSPACE)
+        ):
+            return False
+        reset_val = _clone_default(default, value)
+        if reset_val != value:
+            prop.set_prop(data, key, reset_val)
+            self.ui.mark_modified(wid)
+            return True
+        return False
+
     def prop(
         self,
         data: Any,
@@ -2426,13 +2468,15 @@ class Layout:
         wheel: str = 'hsv',
         searchable: bool = False,
         editable: bool = False,
+        default: Any = _NO_DEFAULT,
     ) -> bool:
         """Bind a data property directly to an interactive widget.
 
         wheel is the color wheel mode of widget='color': 'hsv' to pick a
         color, 'offset' to shift a color around 0, negative values included.
         Pass height=None on widget='text_area' to fill remaining vertical
-        space.
+        space. Pass default=... to allow hovering the widget and pressing
+        Delete or Backspace to reset it to that value.
         """
         target = self._target()
         if target._suppressed:
@@ -2454,6 +2498,11 @@ class Layout:
                 min_val, max_val, items, editable, wheel,
             )
             if pasted:
+                value = prop.get_prop(data, key)
+            if self._handle_prop_reset(
+                wid, prev_rect, data, key, value, default,
+            ):
+                pasted = True
                 value = prop.get_prop(data, key)
 
         if kind in ('toggle', 'checkbox'):
