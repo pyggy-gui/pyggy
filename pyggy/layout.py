@@ -1997,6 +1997,64 @@ class Layout:
             return []
         return self.ui.consume_drop(rect, node_id)
 
+    def _attach_rect(
+        self, target: Layout, allow_root: bool = False,
+    ) -> tuple[Any, Rect | None]:
+        """Resolve (anchor_id, rect) for the previous widget or container"""
+        anchor_id = target._last_widget_id
+        if anchor_id is not None:
+            if not target._last_widget_enabled or not self._is_enabled(target):
+                return (None, None)
+            return (anchor_id, self.ui.rects.get(anchor_id))
+        if not self._is_enabled(target):
+            return (None, None)
+        node_id = target._node.get('id')
+        if node_id == ('root',):
+            if not allow_root:
+                return (None, None)
+            return (
+                node_id,
+                (0.0, 0.0, self.ui.win_width, self.ui.win_height),
+            )
+        return (node_id, self.ui.rects.get(node_id))
+
+    def drag_source(
+        self,
+        payload: Any,
+        kind: str = 'item',
+        label: str | None = None,
+    ) -> bool:
+        """Make the previous widget or container draggable with payload
+
+        Returns True while this source is actively being dragged.
+        """
+        target = self._target()
+        if target._suppressed:
+            return False
+        anchor_id, rect = self._attach_rect(target)
+        if anchor_id is None:
+            return False
+        return self.ui.handle_drag_source(
+            anchor_id, rect, payload, kind=kind, label=label,
+        )
+
+    def drop_target(
+        self,
+        accept: str | Iterable[str] | None = None,
+    ) -> Any:
+        """Accept an internal drag payload dropped on the previous widget
+
+        Also works on an empty container when called before its children.
+        Returns the dropped payload on mouse release, or None.
+        """
+        target = self._target()
+        if target._suppressed:
+            return None
+        anchor_id, rect = self._attach_rect(target, allow_root=True)
+        if anchor_id is None:
+            return None
+        return self.ui.handle_drop_target(anchor_id, rect, accept=accept)
+
     def _add_leaf(
         self,
         target: 'Layout',

@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import math
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from typing import TYPE_CHECKING, Any
 
 from pyggy import common as graphics, widgets
@@ -260,6 +260,7 @@ class Canvas:
             on_widget
             or ui.active_id is not None
             or ui.drag_state is not None
+            or ui.dnd is not None
         )
         if self.hovered and ui.mouse_pressed and not panning and not busy:
             ui.canvas_left_id = self.id
@@ -330,6 +331,15 @@ class Canvas:
         if not self._enabled:
             return []
         return self.ui.consume_drop(self.rect, self.id)
+
+    def drop_target(
+        self,
+        accept: str | Iterable[str] | None = None,
+    ) -> Any:
+        """Return an internal drag payload dropped inside this canvas"""
+        if not self._enabled:
+            return None
+        return self.ui.handle_drop_target(self.id, self.rect, accept=accept)
 
     # --- Coordinate conversions ---
 

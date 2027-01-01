@@ -3956,6 +3956,161 @@ class TestInputEdgeCases(unittest.TestCase):
         self.assertEqual(data['plain'], 9.0)
         self.assertEqual(del_hits, [True])
 
+    def test_internal_drag_source_and_drop_target(self) -> None:
+        """Internal drag_source and drop_target reorder, filter, and cancel"""
+        from pyggy import common
+
+        ctx, cache = make_headless_ui(420.0, 320.0)
+        items = ['alpha', 'beta', 'gamma']
+        clicks: list[str] = []
+        canvas_drops: list[tuple[Any, tuple[float, float]]] = []
+        box_drops: list[Any] = []
+        dragged_flags: list[str] = []
+        btn_ids: list[Any] = []
+
+        def draw_ui(layout: Any) -> None:
+            dragged_flags.clear()
+            btn_ids.clear()
+            cols = layout.row(weights=[0.45, 0.55])
+            left = cols.column()
+            for idx, name in enumerate(list(items)):
+                if left.button(name):
+                    clicks.append(name)
+                btn_ids.append(left._last_widget_id)
+                if left.drag_source(idx, kind='row', label=name):
+                    dragged_flags.append(name)
+                src = left.drop_target('row')
+                if src is not None and src != idx:
+                    items.insert(idx, items.pop(src))
+
+            left.button('tag')
+            btn_ids.append(left._last_widget_id)
+            left.drag_source('tag_payload', kind='tag', label='Tag')
+
+            right = cols.column()
+            drop_box = right.box()
+            got = drop_box.drop_target(('row', 'tag'))
+            if got is not None:
+                box_drops.append(got)
+            drop_box.label('drop box')
+
+            cv = right.canvas(height=120.0, pan_zoom=True)
+            cv_got = cv.drop_target('row')
+            if cv_got is not None:
+                canvas_drops.append((cv_got, cv.mouse_world))
+
+        ctx.build(draw_ui)
+
+        def rect_center(wid: Any) -> tuple[float, float]:
+            r = ctx.rects[wid]
+            return (r[0] + r[2] * 0.5, r[1] + r[3] * 0.5)
+
+        # 1. Normal short click (<5px) clicks button without starting DnD
+        ax, ay = rect_center(btn_ids[0])
+        ctx.on_mouse_press(ax, ctx.win_height - ay, mouse.LEFT, 0)
+        ctx.build(draw_ui)
+        ctx.on_mouse_release(ax, ctx.win_height - ay, mouse.LEFT, 0)
+        ctx.build(draw_ui)
+        self.assertEqual(clicks, ['alpha'])
+        self.assertEqual(items, ['alpha', 'beta', 'gamma'])
+        self.assertIsNone(ctx.dnd)
+
+        # 2. Drag row 0 ('alpha') onto row 2 ('gamma') -> reorders, no click
+        clicks.clear()
+        gx, gy = rect_center(btn_ids[2])
+        ctx.on_mouse_press(ax, ctx.win_height - ay, mouse.LEFT, 0)
+        ctx.build(draw_ui)
+        ctx.on_mouse_drag(
+            gx, ctx.win_height - gy, gx - ax, ay - gy, mouse.LEFT, 0,
+        )
+        ctx.build(draw_ui)
+        self.assertIsNotNone(ctx.dnd)
+        self.assertEqual(dragged_flags, ['alpha'])
+        self.assertEqual(ctx.cursor, 'hand')
+        self.assertIn(('dnd', 'target'), cache.entries)
+        self.assertIn(('dnd', 'bg'), cache.entries)
+        ctx.on_mouse_release(gx, ctx.win_height - gy, mouse.LEFT, 0)
+        ctx.build(draw_ui)
+        self.assertEqual(items, ['beta', 'gamma', 'alpha'])
+        self.assertEqual(clicks, [])
+        self.assertIsNone(ctx.dnd)
+        self.assertTrue(ctx.needs_redraw)
+        # Follow-up redraw paints the reordered buttons and updates rects
+        ctx.build(draw_ui)
+
+        # 3. Drag upward: row 2 ('alpha') back onto row 0 ('beta')
+        ax2, ay2 = rect_center(btn_ids[2])
+        tx0, ty0 = rect_center(btn_ids[0])
+        ctx.on_mouse_press(ax2, ctx.win_height - ay2, mouse.LEFT, 0)
+        ctx.build(draw_ui)
+        ctx.on_mouse_drag(
+            tx0, ctx.win_height - ty0, tx0 - ax2, ay2 - ty0, mouse.LEFT, 0,
+        )
+        ctx.build(draw_ui)
+        ctx.on_mouse_release(tx0, ctx.win_height - ty0, mouse.LEFT, 0)
+        ctx.build(draw_ui)
+        self.assertEqual(items, ['alpha', 'beta', 'gamma'])
+
+        # 4. Accept filter: 'tag' drops into box (('row', 'tag')) not canvas
+        tag_x, tag_y = rect_center(btn_ids[3])
+        cv_id = next(
+            k for k in ctx.rects if isinstance(k, tuple) and 'canvas' in k
+        )
+        cx, cy = rect_center(cv_id)
+        ctx.on_mouse_press(tag_x, ctx.win_height - tag_y, mouse.LEFT, 0)
+        ctx.build(draw_ui)
+        ctx.on_mouse_drag(
+            cx, ctx.win_height - cy, cx - tag_x, tag_y - cy, mouse.LEFT, 0,
+        )
+        ctx.build(draw_ui)
+        self.assertIsNone(ctx._dnd_hover_rect)
+        ctx.on_mouse_release(cx, ctx.win_height - cy, mouse.LEFT, 0)
+        ctx.build(draw_ui)
+        self.assertEqual(canvas_drops, [])
+
+        # Drop 'tag' into container drop_box
+        box_id = next(
+            k for k in ctx.rects if isinstance(k, tuple) and 'box' in k
+        )
+        bx, by = rect_center(box_id)
+        ctx.on_mouse_press(tag_x, ctx.win_height - tag_y, mouse.LEFT, 0)
+        ctx.build(draw_ui)
+        ctx.on_mouse_drag(
+            bx, ctx.win_height - by, bx - tag_x, tag_y - by, mouse.LEFT, 0,
+        )
+        ctx.build(draw_ui)
+        ctx.on_mouse_release(bx, ctx.win_height - by, mouse.LEFT, 0)
+        ctx.build(draw_ui)
+        self.assertEqual(box_drops, ['tag_payload'])
+
+        # 5. Drop 'row' onto Canvas delivers payload + world coords
+        ctx.on_mouse_press(ax, ctx.win_height - ay, mouse.LEFT, 0)
+        ctx.build(draw_ui)
+        ctx.on_mouse_drag(
+            cx, ctx.win_height - cy, cx - ax, ay - cy, mouse.LEFT, 0,
+        )
+        ctx.build(draw_ui)
+        self.assertIsNone(ctx.canvas_left_id)
+        ctx.on_mouse_release(cx, ctx.win_height - cy, mouse.LEFT, 0)
+        ctx.build(draw_ui)
+        self.assertEqual(len(canvas_drops), 1)
+        self.assertEqual(canvas_drops[0][0], 0)
+
+        # 6. Escape cancels active drag before release
+        ctx.on_mouse_press(ax, ctx.win_height - ay, mouse.LEFT, 0)
+        ctx.build(draw_ui)
+        ctx.on_mouse_drag(
+            bx, ctx.win_height - by, bx - ax, ay - by, mouse.LEFT, 0,
+        )
+        ctx.build(draw_ui)
+        self.assertIsNotNone(ctx.dnd)
+        ctx.on_key_press(common.KEY_ESCAPE, 0)
+        ctx.build(draw_ui)
+        self.assertIsNone(ctx.dnd)
+        ctx.on_mouse_release(bx, ctx.win_height - by, mouse.LEFT, 0)
+        ctx.build(draw_ui)
+        self.assertEqual(box_drops, ['tag_payload'])
+
 
 if __name__ == '__main__':
     unittest.main()

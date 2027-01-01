@@ -152,6 +152,8 @@ def make_state() -> dict[str, Any]:
         # Overlays & drop
         'drop_a': [],
         'drop_b': [],
+        'dnd_layers': ['beauty', 'specular', 'shadow', 'comp'],
+        'dnd_queue': [],
         'dialog_result': 'none',
     }
 
@@ -543,7 +545,7 @@ def draw_overlays_page(layout: pyggy.Layout, state: dict[str, Any]) -> None:
 
     zones = layout.row(weights=[0.5, 0.5], resizable=True)
     for key, title in (('drop_a', 'drop zone A'), ('drop_b', 'drop zone B')):
-        fr = zones.frame(scrollable=True, border=True)
+        fr = zones.frame(scrollable=True, border=True, height=140.0)
         fr.label(title, muted=True)
         files = state[key]
         if files:
@@ -555,6 +557,38 @@ def draw_overlays_page(layout: pyggy.Layout, state: dict[str, Any]) -> None:
         if dropped:
             files.extend(dropped)
             state['status'] = f'dropped {len(dropped)} file(s) onto {title}'
+
+    if p := layout.panel('internal drag & drop (reorder or drop to queue)'):
+        dnd_cols = p.row(weights=[0.5, 0.5])
+        left = dnd_cols.column()
+        left.label('drag layers to reorder:', muted=True)
+        layers = state['dnd_layers']
+        for idx, name in enumerate(list(layers)):
+            if left.button(f'{idx + 1}. {name}', icon='list'):
+                state['status'] = f'clicked layer: {name}'
+            left.drag_source(idx, kind='layer', label=name)
+            src = left.drop_target('layer')
+            if src is not None and src != idx:
+                moved = layers.pop(src)
+                layers.insert(idx, moved)
+                state['status'] = f'moved {moved} to slot {idx + 1}'
+
+        right = dnd_cols.column()
+        right.label('render queue drop target:', muted=True)
+        qbox = right.box()
+        q_src = qbox.drop_target('layer')
+        if q_src is not None and 0 <= q_src < len(layers):
+            picked = layers[q_src]
+            if picked not in state['dnd_queue']:
+                state['dnd_queue'].append(picked)
+            state['status'] = f'queued layer: {picked}'
+        if state['dnd_queue']:
+            for item in state['dnd_queue']:
+                qbox.label(f'- {item}')
+            if qbox.button('clear queue', icon='trash'):
+                state['dnd_queue'].clear()
+        else:
+            qbox.label('drop any layer here...', muted=True)
 
     if pop := layout.popup('info_pop', width=220.0):
         pop.label('floating popover')

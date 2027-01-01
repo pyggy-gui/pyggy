@@ -626,3 +626,49 @@ def draw_tooltip_overlay(ui: UiContext) -> None:
         theme['text'], graphics.LAYER_TOOLTIP_CONTENT,
         size=font_size, parent=None,
     )
+
+
+def draw_dnd_overlay(ui: UiContext) -> None:
+    """Render drop target highlight and floating drag pill during DnD"""
+    dnd = ui.dnd
+    if dnd is None:
+        return
+    theme = ui.theme
+    r = theme['corner_radius']
+    hover_rect = ui._dnd_hover_rect
+    if hover_rect is not None:
+        fc = theme['focus_border']
+        tint = (fc[0], fc[1], fc[2], 0.14)
+        ui.draw_box(
+            ('dnd', 'target'), hover_rect, tint, fc,
+            graphics.LAYER_TOOLTIP_BG - 2, border=2.0,
+            radii=(r, r, r, r), parent=None,
+        )
+    text = dnd.get('label') or ''
+    if not text:
+        return
+    pad_x = 8.0
+    pad_y = 4.0
+    font_size = theme['font_size']
+    est_w = max(36.0, ui.text_width(text) + 2.0 * pad_x)
+    est_h = font_size + 2.0 * pad_y + 6.0
+    tx = ui.mouse_x + 14.0
+    ty = ui.mouse_y + 16.0
+    if tx + est_w > ui.win_width - 4.0:
+        tx = max(4.0, ui.win_width - est_w - 4.0)
+    if ty + est_h > ui.win_height - 4.0:
+        ty = max(4.0, ui.mouse_y - est_h - 8.0)
+    border_col = (
+        theme['focus_border'] if hover_rect is not None
+        else theme['overlay_border']
+    )
+    ui.draw_box(
+        ('dnd', 'bg'), (tx, ty, est_w, est_h), theme['overlay_bg'],
+        border_col, graphics.LAYER_TOOLTIP_BG,
+        radii=(r, r, r, r), parent=None,
+    )
+    ui.draw_text(
+        ('dnd', 'lbl'), text, tx + pad_x, ty + est_h * 0.5,
+        theme['text'], graphics.LAYER_TOOLTIP_CONTENT,
+        size=font_size, parent=None,
+    )

@@ -830,6 +830,28 @@ if pop := layout.popup(
         layout.close_popup()
 ```
 
+### Internal drag-and-drop (`drag_source`, `drop_target`)
+
+Attach `drag_source(payload, kind='item', label=None)` and `drop_target(accept=None)` to the immediately preceding widget (or to a container before adding children, or via `cv.drop_target(accept=None)` on a `Canvas`).
+
+- Dragging activates after 5px of pointer movement so regular clicks on buttons or views still work normally.
+- Valid targets highlight automatically on hover, a floating badge follows the pointer, and `Esc` cancels the drag.
+
+```python
+# Reorder items in a list
+for i, item in enumerate(layers):
+    col.button(item['name'])
+    col.drag_source(i, kind='layer', label=item['name'])
+    src = col.drop_target('layer')
+    if src is not None and src != i:
+        layers.insert(i, layers.pop(src))
+
+# Drop onto a Canvas at exact world coordinates
+if (asset := cv.drop_target('asset')) is not None:
+    wx, wy = cv.mouse_world
+    spawn_node(asset, wx, wy)
+```
+
 ---
 
 ## 8. Custom 2D `Canvas`

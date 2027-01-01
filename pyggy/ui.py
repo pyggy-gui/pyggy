@@ -184,6 +184,10 @@ class UiContext:
         self.canvas_left_id: Any = None
         self._with_stack: list[layout_mod.Layout] = []
         self.drag_state: dict[str, Any] | None = None
+        self.dnd: dict[str, Any] | None = None
+        self._dnd_pending: dict[str, Any] | None = None
+        self._dnd_hover_rect: Rect | None = None
+        self._dnd_consumed = False
         self.current_clip: Any = None
         self.current_clip_rect: Rect | None = None
         self.layer_offset = 0
@@ -633,9 +637,100 @@ class UiContext:
 
     def register_tooltip(self, widget_id: Any, text: str) -> None:
         """Record a hovered widget's tooltip text for this frame."""
-        if not text or self.mouse_down or self.open_menu is not None:
+        if (
+            not text
+            or self.mouse_down
+            or self.open_menu is not None
+            or self.dnd is not None
+        ):
             return
         self._frame_tooltip = (widget_id, text)
+
+    def _update_dnd_state(self) -> None:
+        """Promote pending drag source past threshold or cancel if busy"""
+        self._dnd_hover_rect = None
+        self._dnd_consumed = False
+        if (
+            self.drag_state is not None
+            or self.scroll_drag is not None
+            or self.split_drag is not None
+            or self.open_menu is not None
+        ):
+            self._dnd_pending = None
+            return
+        if (
+            self._dnd_pending is not None
+            and self.dnd is None
+            and self.mouse_down
+        ):
+            dx = self.mouse_x - self._dnd_pending['x']
+            dy = self.mouse_y - self._dnd_pending['y']
+            if dx * dx + dy * dy >= 25.0:
+                self.dnd = {
+                    'id': self._dnd_pending['id'],
+                    'kind': self._dnd_pending['kind'],
+                    'payload': self._dnd_pending['payload'],
+                    'label': self._dnd_pending['label'],
+                }
+                self._dnd_pending = None
+                if self.active_id == self.dnd['id']:
+                    self.active_id = None
+
+    def handle_drag_source(
+        self,
+        anchor_id: Any,
+        rect: Rect | None,
+        payload: Any,
+        kind: str = 'item',
+        label: str | None = None,
+    ) -> bool:
+        """Track a drag source on rect; return True while actively dragged"""
+        if (
+            rect is not None
+            and self.mouse_pressed
+            and self.dnd is None
+            and self.drag_state is None
+            and self.scroll_drag is None
+            and self.split_drag is None
+            and self.open_menu is None
+            and self.hit_test(rect, anchor_id)
+        ):
+            lbl = str(payload) if label is None else str(label)
+            self._dnd_pending = {
+                'id': anchor_id,
+                'kind': kind,
+                'payload': payload,
+                'label': lbl,
+                'x': self.mouse_x,
+                'y': self.mouse_y,
+            }
+        return self.dnd is not None and self.dnd['id'] == anchor_id
+
+    def handle_drop_target(
+        self,
+        anchor_id: Any,
+        rect: Rect | None,
+        accept: Any = None,
+    ) -> Any:
+        """Highlight rect during matching drag and return payload on drop"""
+        dnd = self.dnd
+        if dnd is None or rect is None or self.open_menu is not None:
+            return None
+        if accept is not None:
+            if isinstance(accept, str):
+                if dnd['kind'] != accept:
+                    return None
+            elif dnd['kind'] not in accept:
+                return None
+        if not self.hit_test(rect, anchor_id):
+            return None
+        self._dnd_hover_rect = rect
+        self.set_cursor('hand')
+        if self.mouse_released and not self._dnd_consumed:
+            self._dnd_consumed = True
+            self.request_redraw()
+            return dnd['payload']
+        return None
 
     def _sched_once(self, fn: Callable[..., Any], delay: float) -> None:
         hook = self.hooks.get('schedule_once')
@@ -889,6 +984,7 @@ class UiContext:
         self.current_clip_rect = None
 
         self.cache.begin_frame()
+        self._update_dnd_state()
         self.layout.reset(self.win_width, self.win_height)
         draw_fn(self.layout)
         self.in_overlay = False
@@ -916,6 +1012,7 @@ class UiContext:
             self.focused_id = None
         self._in_post_draw = False
         self._update_tooltip()
+        overlays.draw_dnd_overlay(self)
         self.cache.end_frame()
         self.rects = self._next_rects
         self.rect_clips = self._next_rect_clips
@@ -940,11 +1037,18 @@ class UiContext:
             self.set_mouse_lock(False)
             self.active_id = None
             self.drag_state = None
+            self.dnd = None
+            self._dnd_pending = None
             self.scroll_drag = None
             self.split_drag = None
             self.canvas_left_id = None
             if not self.middle_down:
                 self.canvas_pan_id = None
+        elif not self.mouse_down and (
+            self.dnd is not None or self._dnd_pending is not None
+        ):
+            self.dnd = None
+            self._dnd_pending = None
         elif self._mouse_locked and self.drag_state is None:
             self.set_mouse_lock(False)
         if self.middle_released:
@@ -1217,6 +1321,11 @@ class UiContext:
         self.alt_down = bool(modifiers & common.MOD_ALT)
         self.ctrl_down = bool(modifiers & common.MOD_ACCEL)
         if symbol == common.KEY_ESCAPE:
+            if self.dnd is not None or self._dnd_pending is not None:
+                self.dnd = None
+                self._dnd_pending = None
+                self.request_redraw()
+                return True
             if self._mouse_locked:
                 self.set_mouse_lock(False)
                 self.drag_state = None
