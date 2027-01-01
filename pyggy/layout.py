@@ -896,6 +896,21 @@ def _solve_column(
     return total_h
 
 
+def _node_hint_width(node: dict[str, Any]) -> float:
+    """Return natural width for a node placed inside a stretch row."""
+    hint = node.get('hint_w')
+    if hint:
+        return float(hint)
+    if node.get('kind') == 'row':
+        children = [c for c in node['children'] if c['kind'] != 'stretch']
+        if children:
+            gap = node.get('spacing', 0.0)
+            return sum(_node_hint_width(c) for c in children) + gap * (
+                len(children) - 1
+            )
+    return 100.0
+
+
 def _solve_stretch_row(
     node: dict[str, Any],
     x: float,
@@ -912,7 +927,7 @@ def _solve_stretch_row(
     stretches = [c for c in children if c['kind'] == 'stretch']
     non_stretch = [c for c in children if c['kind'] != 'stretch']
     ns_total = len(non_stretch)
-    ns_widths = [c.get('hint_w') or 100.0 for c in non_stretch]
+    ns_widths = [_node_hint_width(c) for c in non_stretch]
     fixed_w = sum(ns_widths) + gap * max(0, ns_total - 1)
     if fixed_w > w and sum(ns_widths) > 0.0:
         scale = max(0.1, (w - gap * max(0, ns_total - 1))) / sum(ns_widths)
@@ -938,7 +953,18 @@ def _solve_stretch_row(
             mask = (ptl and first, ptr and last, pbr and last, pbl and first)
         else:
             mask = _ALL_CORNERS
-        ch = solve_node(child, cx, y, cw, mask, box_depth, ui, avail_h=avail_h)
+        if (
+            child['kind'] == 'row'
+            and child.get('weights') is None
+            and not child.get('resizable')
+            and not any(c['kind'] == 'stretch' for c in child['children'])
+        ):
+            ch = _solve_stretch_row(
+                child, cx, y, cw, child['spacing'], mask, box_depth, ui,
+                avail_h=avail_h,
+            )
+        else:
+            ch = solve_node(child, cx, y, cw, mask, box_depth, ui, avail_h=avail_h)
         max_h = max(max_h, ch)
         cx += cw
         ns_idx += 1

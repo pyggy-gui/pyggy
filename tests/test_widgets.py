@@ -4111,6 +4111,32 @@ class TestInputEdgeCases(unittest.TestCase):
         ctx.build(draw_ui)
         self.assertEqual(box_drops, ['tag_payload'])
 
+    def test_nested_aligned_rows_in_stretch_toolbar(self) -> None:
+        ctx, _ = make_headless_ui(800.0, 120.0)
+
+        def draw_ui(layout: Any) -> None:
+            bar = layout.row()
+            left_group = bar.row(align=True)
+            left_group.button('render all', width=90.0)
+            left_group.button('re-render', width=85.0)
+            bar.stretch()
+            right_group = bar.row(align=True)
+            right_group.button('open', width=65.0)
+            right_group.button('save exr', width=80.0)
+
+        ctx.build(draw_ui)
+        rects = {
+            k[-1]: r
+            for k, r in ctx.rects.items()
+            if isinstance(k, tuple) and 'btn' in k
+        }
+        self.assertAlmostEqual(rects['render all'][2], 90.0, places=1)
+        self.assertAlmostEqual(rects['re-render'][2], 85.0, places=1)
+        self.assertAlmostEqual(rects['open'][2], 65.0, places=1)
+        self.assertAlmostEqual(rects['save exr'][2], 80.0, places=1)
+        # Left group sits on the left, right group sits on the right
+        self.assertGreater(rects['open'][0], rects['re-render'][0] + 300.0)
+
 
 if __name__ == '__main__':
     unittest.main()
