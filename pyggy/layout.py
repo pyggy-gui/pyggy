@@ -2546,6 +2546,7 @@ class Layout:
         precision: int = 2,
         items: list[Any] | tuple[Any, ...] | None = None,
         expand: bool = False,
+        width: float | str | None = None,
         height: float | None = _AUTO_HEIGHT,
         enabled: bool = True,
         placeholder: str = '',
@@ -2589,6 +2590,7 @@ class Layout:
                 pasted = True
                 value = prop.get_prop(data, key)
 
+        fixed_w: float | None = float(width) if isinstance(width, (int, float)) else None
         if kind in ('toggle', 'checkbox'):
             changed = (
                 widgets.interact_prop_bool(
@@ -2596,11 +2598,18 @@ class Layout:
                 )
                 if is_en else False
             )
+            bool_w = fixed_w
+            if bool_w is None:
+                bool_w = max(
+                    48.0,
+                    round(self.ui.text_width(lbl) + (30.0 if kind == 'checkbox' else 24.0)),
+                )
             self._add_leaf(
                 target, wid, h,
                 lambda rect, rad: widgets.render_prop_bool(
                     self.ui, wid, rect, data, key, lbl, kind, radii=rad,
                 ),
+                hint_w=bool_w,
                 enabled=is_en,
             )
             return changed or pasted
@@ -2623,6 +2632,7 @@ class Layout:
                     self.ui, wid, rect, data, key, lbl,
                     radii=rad, placeholder=placeholder,
                 ),
+                hint_w=fixed_w,
                 enabled=is_en,
             )
             return (self.ui.was_modified(wid) or pasted) if is_en else False
@@ -2649,6 +2659,7 @@ class Layout:
                     min_val=min_val, max_val=max_val, precision=precision,
                     radii=rad,
                 ),
+                hint_w=fixed_w,
                 enabled=is_en,
             )
             return changed or pasted
@@ -2671,6 +2682,7 @@ class Layout:
                     min_val=min_val, max_val=max_val, precision=precision,
                     radii=rad,
                 ),
+                hint_w=fixed_w,
                 enabled=is_en,
             )
             return changed or pasted
@@ -2699,6 +2711,7 @@ class Layout:
                     self.ui, wid, rect, data, key, lbl,
                     expand=expand, radii=rad, wheel_h=explicit_h, wheel=wheel,
                 ),
+                hint_w=fixed_w,
                 enabled=is_en,
             )
             if not expand and is_en:
@@ -2722,6 +2735,33 @@ class Layout:
                 self.ui.theme = prev_theme
             else:
                 changed = False
+            enum_w = fixed_w
+            if enum_w is None and not expand:
+                norm_items = overlays.normalize_items(items)
+                if width == 'max':
+                    text_w = max(
+                        (
+                            self.ui.text_width(item_lbl)
+                            for item_val, item_lbl, _ in norm_items
+                            if item_val is not None and item_lbl != '---'
+                        ),
+                        default=0.0,
+                    )
+                    has_ico = any(item_ico is not None for _, _, item_ico in norm_items)
+                    ico_w = (max(10.0, h - 8.0) + 5.0) if has_ico else 0.0
+                else:
+                    cur_val = prop.get_prop(data, key)
+                    cur_lbl = '' if cur_val is None else str(cur_val)
+                    cur_ico = None
+                    for item_val, item_lbl, item_ico in norm_items:
+                        if item_val == cur_val:
+                            cur_lbl = item_lbl
+                            cur_ico = item_ico
+                            break
+                    text_w = self.ui.text_width(cur_lbl)
+                    ico_w = (max(10.0, h - 8.0) + 5.0) if cur_ico is not None else 0.0
+                lbl_prefix = (self.ui.text_width(lbl) + 16.0) if lbl else 0.0
+                enum_w = max(60.0, round(text_w + 34.0 + ico_w + lbl_prefix))
             self._add_leaf(
                 target, wid, h,
                 lambda rect, rad: widgets.render_prop_enum(
@@ -2729,6 +2769,7 @@ class Layout:
                     expand=expand, editable=editable,
                     placeholder=placeholder, radii=rad,
                 ),
+                hint_w=enum_w,
                 enabled=is_en,
             )
             return changed or pasted

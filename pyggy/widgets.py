@@ -84,6 +84,22 @@ def _joined_sub_radii(radii: Radii, idx: int, count: int) -> Radii:
     )
 
 
+def _truncate_text(ui: UiContext, text: str, max_w: float) -> str:
+    """Truncate text with '..' so it stays within max_w pixels."""
+    if not text or max_w <= 0.0 or ui.text_width(text) <= max_w:
+        return text
+    lo, hi = 1, len(text) - 1
+    best = 0
+    while lo <= hi:
+        mid = (lo + hi) // 2
+        if ui.text_width(text[:mid] + '..') <= max_w:
+            best = mid
+            lo = mid + 1
+        else:
+            hi = mid - 1
+    return (text[:best] + '..') if best > 0 else text[:1]
+
+
 def draw_label(
     ui: UiContext,
     widget_id: Any,
@@ -2071,9 +2087,11 @@ def _render_enum_dropdown(
             ui.layer(graphics.LAYER_CONTENT), parent=ui.current_clip, color=fg,
         ):
             lbl_x = x + ico_sz + 5.0
-    lbl_rect = (lbl_x, y, max(1.0, x + w - lbl_x - 18.0), h)
+    lbl_w = max(1.0, x + w - lbl_x - 18.0)
+    lbl_rect = (lbl_x, y, lbl_w, h)
+    fitted = _truncate_text(ui, display, max(1.0, lbl_w - theme['text_padding']))
     draw_label(
-        ui, (widget_id, 'dd_lbl'), lbl_rect, display, align='left', color=fg,
+        ui, (widget_id, 'dd_lbl'), lbl_rect, fitted, align='left', color=fg,
     )
 
     cx = x + w - 12.0

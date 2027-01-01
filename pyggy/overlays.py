@@ -184,7 +184,17 @@ def draw_menu_overlay(ui: UiContext) -> None:
 
     if is_dropdown:
         bx, by, bw, bh = menu['rect']
-        menu_w = bw
+        max_lbl_w = max(
+            (
+                ui.text_width(lbl)
+                for v, lbl, _ic in all_items
+                if not _is_separator_item(v, lbl)
+            ),
+            default=0.0,
+        )
+        sb_pad = 12.0 if content_h > _MENU_MAX_LIST_H else 0.0
+        want_w = round(max_lbl_w + 28.0 + ico_pad + sb_pad)
+        menu_w = min(max(bw, want_w), max(bw, ui.win_width - 8.0))
         menu_x = max(4.0, min(bx, ui.win_width - menu_w - 4.0))
         space_below = max(0.0, ui.win_height - (by + bh + 6.0))
         space_above = max(0.0, by - 6.0)

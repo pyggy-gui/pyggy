@@ -4137,6 +4137,62 @@ class TestInputEdgeCases(unittest.TestCase):
         # Left group sits on the left, right group sits on the right
         self.assertGreater(rects['open'][0], rects['re-render'][0] + 300.0)
 
+    def test_dropdown_expands_popup_and_truncates_long_label(self) -> None:
+        ctx, fake = make_headless_ui(600.0, 260.0)
+        long_item = 'ACES 2.0 - Reference Gamut Compression'
+        data = {'look': long_item}
+
+        def draw_ui(layout: Any) -> None:
+            bar = layout.row()
+            bar.prop(
+                data,
+                'look',
+                label='',
+                widget='enum',
+                items=['None', long_item],
+                width=100.0,
+            )
+            bar.stretch()
+
+        ctx.build(draw_ui)
+        dd_key = next(
+            k for k in ctx.rects if isinstance(k, tuple) and 'prop' in k
+        )
+        dx, dy, dw, dh = ctx.rects[dd_key]
+        self.assertAlmostEqual(dw, 100.0, places=1)
+        # Closed button truncates long text instead of overflowing
+        lbl_texts = [
+            entry['state']['text']
+            for k, entry in fake.entries.items()
+            if isinstance(k, tuple) and 'dd_lbl' in str(k)
+        ]
+        self.assertTrue(lbl_texts and lbl_texts[-1].endswith('..'))
+
+        # Opening dropdown widens popup beyond narrow button width
+        click_at(ctx, draw_ui, dx + dw * 0.5, dy + dh * 0.5)
+        self.assertIsNotNone(ctx.overlay_rect)
+        assert ctx.overlay_rect is not None
+        self.assertGreater(ctx.overlay_rect[2], dw + 80.0)
+
+        # Without explicit width, enum auto-sizes to its active label; width='max' sizes to longest item
+        short_data = {'mode': 'rgb'}
+        long_data = {'look': 'None'}
+        ctx2, _ = make_headless_ui(600.0, 120.0)
+
+        def draw_auto(layout: Any) -> None:
+            bar = layout.row()
+            bar.prop(short_data, 'mode', label='', widget='enum', items=['rgb', 'luma'], width='auto')
+            bar.prop(long_data, 'look', label='', widget='enum', items=['None', 'AgX - Medium High Contrast'], width='max')
+            bar.stretch()
+
+        ctx2.build(draw_auto)
+        prop_rects = {
+            k[-1]: r for k, r in ctx2.rects.items()
+            if isinstance(k, tuple) and 'prop' in k
+        }
+        self.assertLess(prop_rects['mode'][2], 80.0)
+        self.assertGreater(prop_rects['look'][2], 140.0)
+
 
 if __name__ == '__main__':
     unittest.main()
