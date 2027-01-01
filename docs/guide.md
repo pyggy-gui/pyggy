@@ -417,14 +417,16 @@ layout.prop(app_data, 'tint', label='tint', widget='color')
 # Inline HSV color wheel + infinite vertical HDR value bar + RGB/(A) fields
 # (Shift+drag on wheel for relative fine adjustment without jumping,
 #  Ctrl+drag to lock Hue on radial motion or Saturation on circular motion;
-#  drag value bar up/down freely, Shift for fine control, double-click resets to 1.0)
+#  double-click or Delete/Backspace on the wheel resets saturation to 0.0,
+#  and on the value bar resets value to 1.0)
 layout.prop(
     app_data, 'tint', label='tint', widget='color', expand=True, height=132,
 )
 
 # Offset wheel for color grading (add / offset knobs): the wheel shifts the
 # color around its rgb mean, the bar moves the mean, values can be negative
-# (double-click on the bar resets the mean to 0.0)
+# (double-click or Delete/Backspace on the wheel resets the color shift to 0.0,
+#  and on the bar resets the mean to 0.0)
 layout.prop(
     app_data, 'offset', label='offset', widget='color', expand=True,
     wheel='offset',

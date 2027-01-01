@@ -1232,6 +1232,21 @@ def _wheel_radial_unit(
     return (math.cos(ang), math.sin(ang))
 
 
+def _consume_reset_key(ui: Any) -> bool:
+    """Consume Delete or Backspace when no editor, menu, or drag is active"""
+    if (
+        ui.active_id is not None
+        or ui.focused_editor is not None
+        or ui.open_menu is not None
+        or not ui.pressed_keys
+    ):
+        return False
+    return (
+        ui.consume_key(graphics.KEY_DELETE)
+        or ui.consume_key(graphics.KEY_BACKSPACE)
+    )
+
+
 def interact_prop_color(
     ui: Any,
     widget_id: Any,
@@ -1278,11 +1293,24 @@ def interact_prop_color(
     inner_r = max(1.0, wd * 0.5 - border - 1.0)
     wheel_id = (widget_id, 'wheel')
     in_wheel = (
-        ui.hit_test(wheel_rect, widget_id)
+        ui.active_id in (None, wheel_id)
+        and ui.hit_test(wheel_rect, widget_id)
         and math.hypot(ui.mouse_x - cx, ui.mouse_y - cy) <= wd * 0.5 + 2.0
     )
 
-    if in_wheel and ui.mouse_pressed:
+    plain_dbl = (
+        ui.mouse_pressed
+        and ui.double_clicked
+        and not (ui.shift_down or ui.ctrl_down)
+    )
+    if in_wheel and (plain_dbl or _consume_reset_key(ui)):
+        # Reset wheel to neutral center while keeping value / master mean
+        s = 0.0
+        ui.color_states[widget_id] = (h, 0.0)
+        r_out, g_out, b_out = _wheel_rgb(wheel, h, 0.0, v)
+        _write_rgb_channels(data, key, r_out, g_out, b_out)
+        changed = True
+    elif in_wheel and ui.mouse_pressed:
         relative = ui.shift_down or ui.ctrl_down
         if relative:
             new_h, new_s = h, min(1.0, s)
@@ -1429,23 +1457,22 @@ def interact_prop_color(
     )
     if vbar_hot:
         ui.set_cursor('size_ns')
-    if vbar_hot and ui.mouse_pressed:
-        if ui.double_clicked:
-            # Reset to the neutral value: 1 for a color, 0 for an offset
-            v = 1.0 if wheel == 'hsv' else 0.0
-            r_out, g_out, b_out = _wheel_rgb(wheel, h, s, v)
-            _write_rgb_channels(data, key, r_out, g_out, b_out)
-            changed = True
-        else:
-            ui.active_id = vbar_id
-            ui.drag_state = {
-                'id': vbar_id,
-                'kind': 'color_val',
-                'prev_y': ui.mouse_y,
-                'val': v,
-                'h': h,
-                's': s,
-            }
+    if vbar_hot and (plain_dbl or _consume_reset_key(ui)):
+        # Reset to the neutral value: 1 for a color, 0 for an offset
+        v = 1.0 if wheel == 'hsv' else 0.0
+        r_out, g_out, b_out = _wheel_rgb(wheel, h, s, v)
+        _write_rgb_channels(data, key, r_out, g_out, b_out)
+        changed = True
+    elif vbar_hot and ui.mouse_pressed:
+        ui.active_id = vbar_id
+        ui.drag_state = {
+            'id': vbar_id,
+            'kind': 'color_val',
+            'prev_y': ui.mouse_y,
+            'val': v,
+            'h': h,
+            's': s,
+        }
 
     drag = ui.drag_state
     if drag is not None and drag['id'] == vbar_id and ui.mouse_down:

@@ -3746,6 +3746,118 @@ class TestInputEdgeCases(unittest.TestCase):
             icons._GLYPH_STROKES.pop(name, None)
             icons.glyph_names = tuple(icons._GLYPH_STROKES.keys())
 
+    def test_color_wheel_double_click_and_delete_reset(self) -> None:
+        """Double-click and Delete/Backspace reset color wheel and value bar"""
+        from pyggy import common, widgets
+
+        ctx, _ = make_headless_ui(320.0, 420.0)
+        data: dict[str, Any] = {
+            'hsv': [0.8, 0.2, 0.4],
+            'off': [0.4, 0.1, 0.1],
+            'note': 'keep',
+        }
+        del_hits: list[bool] = []
+
+        def draw_ui(layout: Any) -> None:
+            layout.prop(
+                data, 'hsv', label='hsv', widget='color',
+                expand=True, height=110.0,
+            )
+            layout.prop(
+                data, 'off', label='off', widget='color',
+                expand=True, height=110.0, wheel='offset',
+            )
+            layout.prop(data, 'note', label='note')
+            if layout.shortcut('delete'):
+                del_hits.append(True)
+
+        ctx.build(draw_ui)
+        row_h = ctx.theme['row_height']
+        bw = ctx.theme['border_width']
+        hsv_rect = next(r for k, r in ctx.rects.items() if "'hsv'" in str(k))
+        off_rect = next(r for k, r in ctx.rects.items() if "'off'" in str(k))
+        _, hsv_w, hsv_v, _, _ = widgets._color_picker_rects(
+            hsv_rect, 3, 'hsv', row_h, bw, wheel_h=110.0,
+        )
+        _, off_w, off_v, _, _ = widgets._color_picker_rects(
+            off_rect, 3, 'off', row_h, bw, wheel_h=110.0,
+        )
+
+        def center(
+            r: tuple[float, float, float, float],
+        ) -> tuple[float, float]:
+            return (r[0] + r[2] * 0.5, r[1] + r[3] * 0.5)
+
+        def dbl_click(x: float, y: float) -> None:
+            gy = ctx.win_height - y
+            ctx.on_mouse_press(x, gy, mouse.LEFT, 0)
+            ctx.build(draw_ui)
+            ctx.on_mouse_release(x, gy, mouse.LEFT, 0)
+            ctx.build(draw_ui)
+            ctx.on_mouse_press(x, gy, mouse.LEFT, 0)
+            ctx.build(draw_ui)
+            self.assertIsNone(ctx.active_id)
+            ctx.on_mouse_release(x, gy, mouse.LEFT, 0)
+            ctx.build(draw_ui)
+
+        # Double-click HSV wheel rim resets saturation, preserving v=0.8
+        dbl_click(hsv_w[0] + hsv_w[2] * 0.8, hsv_w[1] + hsv_w[3] * 0.5)
+        self.assertEqual(data['hsv'], [0.8, 0.8, 0.8])
+
+        # Hover HSV wheel + Delete resets saturation, preserving v
+        data['hsv'] = [0.6, 0.15, 0.3]
+        ctx.build(draw_ui)
+        hx, hy = center(hsv_w)
+        ctx.on_mouse_motion(hx, ctx.win_height - hy, 0.0, 0.0)
+        ctx.on_key_press(common.KEY_DELETE, 0)
+        ctx.build(draw_ui)
+        self.assertEqual(data['hsv'], [0.6, 0.6, 0.6])
+        self.assertEqual(del_hits, [])
+
+        # Hover HSV value bar + Backspace resets v to 1.0, keeping hue/sat
+        data['hsv'] = [0.5, 0.25, 0.1]
+        ctx.build(draw_ui)
+        vx, vy = center(hsv_v)
+        ctx.on_mouse_motion(vx, ctx.win_height - vy, 0.0, 0.0)
+        ctx.on_key_press(common.KEY_BACKSPACE, 0)
+        ctx.build(draw_ui)
+        self.assertAlmostEqual(data['hsv'][0], 1.0, places=3)
+        self.assertAlmostEqual(data['hsv'][1], 0.5, places=3)
+        self.assertAlmostEqual(data['hsv'][2], 0.2, places=3)
+
+        # Double-click offset wheel resets shift, keeping master mean (0.2)
+        dbl_click(off_w[0] + off_w[2] * 0.8, off_w[1] + off_w[3] * 0.5)
+        for ch in data['off']:
+            self.assertAlmostEqual(ch, 0.2, places=3)
+
+        # Hover offset wheel + Delete resets shift, keeping mean
+        data['off'] = [0.25, -0.05, 0.1]
+        ctx.build(draw_ui)
+        ox, oy = center(off_w)
+        ctx.on_mouse_motion(ox, ctx.win_height - oy, 0.0, 0.0)
+        ctx.on_key_press(common.KEY_DELETE, 0)
+        ctx.build(draw_ui)
+        for ch in data['off']:
+            self.assertAlmostEqual(ch, 0.1, places=3)
+
+        # Hover offset value bar + Delete resets mean to 0.0, keeping shift
+        data['off'] = [0.3, 0.0, 0.0]
+        ctx.build(draw_ui)
+        ovx, ovy = center(off_v)
+        ctx.on_mouse_motion(ovx, ctx.win_height - ovy, 0.0, 0.0)
+        ctx.on_key_press(common.KEY_DELETE, 0)
+        ctx.build(draw_ui)
+        self.assertAlmostEqual(sum(data['off']) / 3.0, 0.0, places=3)
+        self.assertGreater(data['off'][0], 0.15)
+
+        # Outside wheel/bar, Delete passes through to layout.shortcut('delete')
+        data['hsv'] = [0.8, 0.2, 0.4]
+        ctx.on_mouse_motion(2.0, ctx.win_height - 2.0, 0.0, 0.0)
+        ctx.on_key_press(common.KEY_DELETE, 0)
+        ctx.build(draw_ui)
+        self.assertEqual(data['hsv'], [0.8, 0.2, 0.4])
+        self.assertEqual(del_hits, [True])
+
 
 if __name__ == '__main__':
     unittest.main()

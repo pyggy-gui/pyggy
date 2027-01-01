@@ -21,7 +21,7 @@ def main() -> None:
         if p := layout.panel('color grade (inline wheels)'):
             p.label(
                 'drag wheel for hue/sat, drag vertical bar up/down for '
-                'infinite hdr value (shift = fine, double-click = reset)',
+                'infinite hdr value (shift = fine, double-click/del = reset)',
                 muted=True,
             )
             cols = p.row()
