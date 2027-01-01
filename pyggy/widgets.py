@@ -5,17 +5,23 @@ rects synchronously during draw_ui) and rendering (using exact solved rects
 during the single-pass layout commit). All Pyglet objects live in ui.cache.
 """
 
+from __future__ import annotations
+
 import colorsys
 import math
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from pyggy import common as graphics, icons, overlays, prop
+
+if TYPE_CHECKING:
+    from pyggy.layout import Layout
+    from pyggy.ui import UiContext
 
 Rect = tuple[float, float, float, float]
 Radii = tuple[float, float, float, float]
 
 
-def _default_radii(ui: Any, radii: Radii | None) -> Radii:
+def _default_radii(ui: UiContext, radii: Radii | None) -> Radii:
     """Return explicit radii or uniform corner_radius from the active theme."""
     if radii is not None:
         return radii
@@ -79,7 +85,7 @@ def _joined_sub_radii(radii: Radii, idx: int, count: int) -> Radii:
 
 
 def draw_label(
-    ui: Any,
+    ui: UiContext,
     widget_id: Any,
     rect: Rect,
     text: str,
@@ -105,7 +111,7 @@ def draw_label(
 
 
 def draw_separator(
-    ui: Any,
+    ui: UiContext,
     widget_id: Any,
     rect: Rect,
     line: bool = True,
@@ -121,7 +127,7 @@ def draw_separator(
 
 
 def draw_box_bg(
-    ui: Any,
+    ui: UiContext,
     widget_id: Any,
     rect: Rect,
     depth: int = 0,
@@ -140,7 +146,9 @@ def draw_box_bg(
     )
 
 
-def interact_click(ui: Any, widget_id: Any, rect: Rect | None) -> bool:
+def interact_click(
+    ui: UiContext, widget_id: Any, rect: Rect | None,
+) -> bool:
     """Evaluate click interaction against the widget's known screen rect."""
     if rect is None:
         return False
@@ -151,7 +159,7 @@ def interact_click(ui: Any, widget_id: Any, rect: Rect | None) -> bool:
 
 
 def render_panel_header(
-    ui: Any,
+    ui: UiContext,
     widget_id: Any,
     rect: Rect,
     title: str,
@@ -202,7 +210,7 @@ def contrasting_text_color(color: Any) -> graphics.Color:
 
 
 def render_button(
-    ui: Any,
+    ui: UiContext,
     widget_id: Any,
     rect: Rect,
     text: str,
@@ -264,7 +272,7 @@ def render_button(
 
 
 def draw_progress_bar(
-    ui: Any,
+    ui: UiContext,
     widget_id: Any,
     rect: Rect,
     value: float,
@@ -298,7 +306,7 @@ def draw_progress_bar(
 
 
 def interact_prop_bool(
-    ui: Any,
+    ui: UiContext,
     widget_id: Any,
     rect: Rect | None,
     data: Any,
@@ -319,7 +327,7 @@ def interact_prop_bool(
 
 
 def render_prop_bool(
-    ui: Any,
+    ui: UiContext,
     widget_id: Any,
     rect: Rect,
     data: Any,
@@ -384,7 +392,7 @@ def render_prop_bool(
 
 
 def _render_text_box(
-    ui: Any,
+    ui: UiContext,
     widget_id: Any,
     ctrl_rect: Rect,
     data: Any,
@@ -508,7 +516,7 @@ def _render_text_box(
 
 
 def render_prop_str(
-    ui: Any,
+    ui: UiContext,
     widget_id: Any,
     rect: Rect,
     data: Any,
@@ -542,7 +550,7 @@ def render_prop_str(
 
 
 def render_prop_text_area(
-    ui: Any,
+    ui: UiContext,
     widget_id: Any,
     rect: Rect,
     data: Any,
@@ -595,7 +603,7 @@ def _set_num(data: Any, key: str, index: int | None, value: Any) -> None:
 
 
 def interact_prop_number(
-    ui: Any,
+    ui: UiContext,
     widget_id: Any,
     rect: Rect | None,
     data: Any,
@@ -676,7 +684,7 @@ def interact_prop_number(
 
 
 def render_prop_number(
-    ui: Any,
+    ui: UiContext,
     widget_id: Any,
     rect: Rect,
     data: Any,
@@ -763,7 +771,7 @@ def render_prop_number(
 
 
 def _compute_drag_value(
-    ui: Any,
+    ui: UiContext,
     rect: Rect,
     step_dx: float,
     cur_val: float,
@@ -829,7 +837,7 @@ def _commit_number_text(
 
 
 def _step_number_editor(
-    ui: Any,
+    ui: UiContext,
     widget_id: Any,
     bundle: dict[str, Any],
     data: Any,
@@ -870,7 +878,7 @@ def _step_number_editor(
 
 
 def _enter_number_edit(
-    ui: Any,
+    ui: UiContext,
     widget_id: Any,
     rect: Rect,
     data: Any,
@@ -923,7 +931,7 @@ def _enter_number_edit(
 
 
 def _render_number_edit_mode(
-    ui: Any,
+    ui: UiContext,
     widget_id: Any,
     rect: Rect,
     data: Any,
@@ -978,7 +986,7 @@ def _render_number_edit_mode(
 
 
 def interact_prop_vec(
-    ui: Any,
+    ui: UiContext,
     widget_id: Any,
     rect: Rect | None,
     data: Any,
@@ -1009,7 +1017,7 @@ def interact_prop_vec(
 
 
 def render_prop_vec(
-    ui: Any,
+    ui: UiContext,
     widget_id: Any,
     rect: Rect,
     data: Any,
@@ -1060,7 +1068,7 @@ def _rgba_from_floats(
 
 
 def _rgb_to_hsv_state(
-    ui: Any,
+    ui: UiContext,
     widget_id: Any,
     seq: list[Any] | tuple[Any, ...],
 ) -> tuple[float, float, float]:
@@ -1088,7 +1096,7 @@ _offset_axes = (0.0, 2.0 * math.pi / 3.0, 4.0 * math.pi / 3.0)
 
 
 def _wheel_state(
-    ui: Any,
+    ui: UiContext,
     widget_id: Any,
     seq: list[Any] | tuple[Any, ...],
     wheel: str,
@@ -1232,7 +1240,7 @@ def _wheel_radial_unit(
     return (math.cos(ang), math.sin(ang))
 
 
-def _consume_reset_key(ui: Any) -> bool:
+def _consume_reset_key(ui: UiContext) -> bool:
     """Consume Delete or Backspace when no editor, menu, or drag is active"""
     if (
         ui.active_id is not None
@@ -1248,7 +1256,7 @@ def _consume_reset_key(ui: Any) -> bool:
 
 
 def interact_prop_color(
-    ui: Any,
+    ui: UiContext,
     widget_id: Any,
     rect: Rect | None,
     data: Any,
@@ -1518,7 +1526,7 @@ def interact_prop_color(
 
 
 def render_prop_color(
-    ui: Any,
+    ui: UiContext,
     widget_id: Any,
     rect: Rect,
     data: Any,
@@ -1715,7 +1723,7 @@ def render_prop_color(
 
 
 def build_color_popup(
-    popup_layout: Any,
+    popup_layout: Layout,
     data: Any,
     key: str,
     parent_wid: Any = None,
@@ -1748,7 +1756,7 @@ def _enum_editable_rects(rect: Rect, border: float) -> tuple[Rect, Rect]:
 
 
 def interact_prop_enum(
-    ui: Any,
+    ui: UiContext,
     widget_id: Any,
     rect: Rect | None,
     data: Any,
@@ -1873,7 +1881,7 @@ def interact_prop_enum(
 
 
 def render_prop_enum(
-    ui: Any,
+    ui: UiContext,
     widget_id: Any,
     rect: Rect,
     data: Any,
@@ -1920,7 +1928,7 @@ def render_prop_enum(
 
 
 def _render_enum_editable(
-    ui: Any,
+    ui: UiContext,
     widget_id: Any,
     rect: Rect,
     data: Any,
@@ -1977,7 +1985,7 @@ def _render_enum_editable(
 
 
 def _render_enum_radio(
-    ui: Any,
+    ui: UiContext,
     widget_id: Any,
     rect: Rect,
     data: Any,
@@ -2011,7 +2019,7 @@ def _render_enum_radio(
 
 
 def _render_enum_dropdown(
-    ui: Any,
+    ui: UiContext,
     widget_id: Any,
     rect: Rect,
     data: Any,
@@ -2083,7 +2091,7 @@ def _render_enum_dropdown(
 
 
 def _tab_rects(
-    ui: Any,
+    ui: UiContext,
     rect: Rect,
     items: list[tuple[Any, str, Any]],
     expand: bool,
@@ -2148,7 +2156,7 @@ def _tab_close_rect(tab_rect: Rect) -> Rect:
 
 
 def interact_tabs(
-    ui: Any,
+    ui: UiContext,
     widget_id: Any,
     rect: Rect | None,
     data: Any,
@@ -2192,7 +2200,7 @@ def interact_tabs(
 
 
 def render_tabs(
-    ui: Any,
+    ui: UiContext,
     widget_id: Any,
     rect: Rect,
     data: Any,
@@ -2275,7 +2283,7 @@ def render_tabs(
 
 
 def render_image_widget(
-    ui: Any,
+    ui: UiContext,
     widget_id: Any,
     rect: Rect,
     source: Any,

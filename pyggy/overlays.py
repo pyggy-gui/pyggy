@@ -1,8 +1,13 @@
 """Floating overlays (menus, dropdowns, tooltips)."""
 
-from typing import Any
+from __future__ import annotations
+
+from typing import TYPE_CHECKING, Any
 
 from pyggy import common as graphics, icons, prop
+
+if TYPE_CHECKING:
+    from pyggy.ui import UiContext
 
 Rect = tuple[float, float, float, float]
 Radii = tuple[float, float, float, float]
@@ -38,7 +43,7 @@ def normalize_items(
 
 
 def interact_menu_bar_item(
-    ui: Any,
+    ui: UiContext,
     bar_id: Any,
     item_id: Any,
     rect: Rect | None,
@@ -82,7 +87,7 @@ def interact_menu_bar_item(
 
 
 def render_menu_bar_item(
-    ui: Any,
+    ui: UiContext,
     item_id: Any,
     rect: Rect,
     title: str,
@@ -136,7 +141,7 @@ def _menu_item_offsets(
     return offsets, cy
 
 
-def draw_menu_overlay(ui: Any) -> None:
+def draw_menu_overlay(ui: UiContext) -> None:
     """Render active dropdown, menu_bar, or context menu with scroll/search."""
     menu = ui.open_menu
     if menu is None:
@@ -590,7 +595,7 @@ def draw_menu_overlay(ui: Any) -> None:
             return
 
 
-def draw_tooltip_overlay(ui: Any) -> None:
+def draw_tooltip_overlay(ui: UiContext) -> None:
     """Render a lightweight floating tooltip bubble near the pointer."""
     text = ui.tooltip_text
     if not text:

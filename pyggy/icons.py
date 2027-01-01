@@ -1,10 +1,15 @@
 """Built-in font-independent line icons and shared icon rendering helpers"""
 
+from __future__ import annotations
+
 from collections.abc import Sequence
 import math
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from pyggy import common as graphics
+
+if TYPE_CHECKING:
+    from pyggy.ui import UiContext
 
 Rect = tuple[float, float, float, float]
 
@@ -285,7 +290,7 @@ def register_icon(
 
 
 def draw_glyph(
-    ui: Any,
+    ui: UiContext,
     key: Any,
     rect: Rect,
     name: str,
@@ -315,7 +320,7 @@ def draw_glyph(
 
 
 def draw_icon(
-    ui: Any,
+    ui: UiContext,
     key: Any,
     rect: Rect,
     source: Any,
@@ -357,7 +362,7 @@ def draw_icon(
 
 
 def draw_icon_label(
-    ui: Any,
+    ui: UiContext,
     widget_id: Any,
     rect: Rect,
     text: str,

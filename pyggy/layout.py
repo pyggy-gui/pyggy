@@ -4,8 +4,10 @@ Supports both flat Blender-style sub-layouts (``col = layout.column();
 col.prop(...)``) and optional ``with`` blocks (``with layout.frame(...):``).
 """
 
+from __future__ import annotations
+
 from collections.abc import Callable, Iterable
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from pyggy import (
     canvas as canvas_mod,
@@ -15,6 +17,9 @@ from pyggy import (
     views,
     widgets,
 )
+
+if TYPE_CHECKING:
+    from pyggy.ui import UiContext
 
 Rect = tuple[float, float, float, float]
 CornerMask = tuple[bool, bool, bool, bool]
@@ -124,7 +129,7 @@ def _sync_panes_open(
     weights: list[float],
     defaults: list[float],
     panes_open: list[bool] | None,
-    ui: Any,
+    ui: UiContext,
 ) -> None:
     """Sync weights with an external panes_open list before solving."""
     if panes_open is None or len(panes_open) != len(weights):
@@ -160,7 +165,7 @@ def _update_split_drag(
     hit_rects: list[Rect],
     span: float,
     horizontal: bool,
-    ui: Any,
+    ui: UiContext,
     collapsible: list[bool] | None = None,
     panes_open: list[bool] | None = None,
 ) -> tuple[int, int]:
@@ -281,7 +286,7 @@ def _draw_split_handles(
     horizontal: bool,
     drag_idx: int,
     hover_idx: int,
-    ui: Any,
+    ui: UiContext,
     collapsed_gaps: list[bool] | None = None,
 ) -> None:
     """Render subtle draggable divider grips inside resizable gaps."""
@@ -350,7 +355,7 @@ def _measure_column_height(
     children: list[dict[str, Any]],
     w: float,
     gap: float,
-    ui: Any,
+    ui: UiContext,
 ) -> float:
     """Measure non-stretch vertical height of a column without rendering."""
     flow = [
@@ -363,7 +368,9 @@ def _measure_column_height(
     return total + gap * (len(flow) - 1)
 
 
-def _measure_height(node: dict[str, Any], w: float, ui: Any) -> float:
+def _measure_height(
+    node: dict[str, Any], w: float, ui: UiContext,
+) -> float:
     """Estimate natural height of a node for stretch slack computation."""
     kind = node['kind']
     if kind == 'stretch':
@@ -446,7 +453,7 @@ def _solve_children_column(
     align: bool,
     corner_mask: CornerMask,
     box_depth: int,
-    ui: Any,
+    ui: UiContext,
     avail_h: float | None = None,
 ) -> float:
     """Lay out children vertically and return their combined height."""
@@ -520,7 +527,7 @@ def _solve_children_column(
     return max(0.0, cy - y)
 
 
-def _fill_height(y: float, ui: Any) -> float:
+def _fill_height(y: float, ui: UiContext) -> float:
     """Compute remaining height down to enclosing clip or window bottom."""
     pad = ui.theme['padding']
     if ui.current_clip_rect is not None:
@@ -538,7 +545,7 @@ def _solve_frame(
     w: float,
     corner_mask: CornerMask,
     box_depth: int,
-    ui: Any,
+    ui: UiContext,
     avail_h: float | None = None,
 ) -> float:
     """Resolve a clipped, optionally scrollable frame or scroll_area."""
@@ -623,7 +630,7 @@ def _solve_frame(
     return 0.0 if is_abs else fh
 
 
-def solve_popup(node: dict[str, Any], ui: Any) -> Rect:
+def solve_popup(node: dict[str, Any], ui: UiContext) -> Rect:
     """Resolve and render a floating or centered modal popup panel."""
     theme = ui.theme
     pad = theme['padding']
@@ -715,7 +722,7 @@ def solve_node(
     w: float,
     corner_mask: CornerMask,
     box_depth: int,
-    ui: Any,
+    ui: UiContext,
     avail_h: float | None = None,
 ) -> float:
     """Resolve Top-Left geometry for node, store ui.rects, and render"""
@@ -742,7 +749,7 @@ def _solve_menu_bar(
     w: float,
     corner_mask: CornerMask,
     box_depth: int,
-    ui: Any,
+    ui: UiContext,
 ) -> float:
     """Resolve and render a horizontal menu_bar and its top-level items."""
     theme = ui.theme
@@ -794,7 +801,7 @@ def _solve_column(
     w: float,
     corner_mask: CornerMask,
     box_depth: int,
-    ui: Any,
+    ui: UiContext,
     avail_h: float | None = None,
 ) -> float:
     """Resolve a plain, weighted, or resizable vertical column."""
@@ -887,7 +894,7 @@ def _solve_stretch_row(
     gap: float,
     corner_mask: CornerMask,
     box_depth: int,
-    ui: Any,
+    ui: UiContext,
     avail_h: float | None = None,
 ) -> float:
     """Resolve a horizontal row containing one or more flexible stretchers."""
@@ -938,7 +945,7 @@ def _solve_row(
     w: float,
     corner_mask: CornerMask,
     box_depth: int,
-    ui: Any,
+    ui: UiContext,
     avail_h: float | None = None,
 ) -> float:
     """Resolve an equal-column, stretched, weighted, or resizable row."""
@@ -1041,7 +1048,7 @@ def _solve_panel(
     y: float,
     w: float,
     box_depth: int,
-    ui: Any,
+    ui: UiContext,
 ) -> float:
     """Resolve and render a collapsible panel header and optional body."""
     theme = ui.theme
@@ -1077,7 +1084,7 @@ def _solve_node_inner(
     w: float,
     corner_mask: CornerMask,
     box_depth: int,
-    ui: Any,
+    ui: UiContext,
     avail_h: float | None = None,
 ) -> float:
     """Inner solver dispatching each layout node kind."""
@@ -1152,7 +1159,7 @@ class Layout:
 
     def __init__(
         self,
-        ui: Any,
+        ui: UiContext,
         node: dict[str, Any] | None = None,
         suppressed: bool = False,
         parent: 'Layout | None' = None,

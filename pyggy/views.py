@@ -1,10 +1,15 @@
 """Scrollbars and collection views: list_view, tree_view, table, grid_view."""
 
+from __future__ import annotations
+
 from collections.abc import Callable
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from pyggy import common as graphics, icons, overlays, prop
+
+if TYPE_CHECKING:
+    from pyggy.ui import UiContext
 
 Rect = tuple[float, float, float, float]
 Radii = tuple[float, float, float, float]
@@ -12,7 +17,7 @@ Color = graphics.Color
 
 
 def handle_scrollbar_v(
-    ui: Any,
+    ui: UiContext,
     scroll_id: Any,
     view_rect: Rect,
     content_h: float,
@@ -173,7 +178,7 @@ def _row_sel_radii(
 
 
 def _consume_nav_key(
-    ui: Any,
+    ui: UiContext,
     key: int,
     allow_shift: bool,
 ) -> tuple[bool, bool]:
@@ -201,7 +206,7 @@ def _selection_mode(
 
 
 def _read_selection(
-    ui: Any,
+    ui: UiContext,
     widget_id: Any,
     data: Any,
     key: str,
@@ -261,7 +266,7 @@ def _read_selection(
 
 
 def _write_selection(
-    ui: Any,
+    ui: UiContext,
     widget_id: Any,
     data: Any,
     key: str,
@@ -306,7 +311,7 @@ def _write_selection(
 
 
 def _apply_click_selection(
-    ui: Any,
+    ui: UiContext,
     widget_id: Any,
     order: Any,
     hit_id: Any,
@@ -370,7 +375,7 @@ def _apply_click_selection(
 
 
 def _apply_key_selection(
-    ui: Any,
+    ui: UiContext,
     widget_id: Any,
     order: Any,
     nxt_id: Any,
@@ -403,7 +408,7 @@ def _apply_key_selection(
 
 
 def _apply_select_all(
-    ui: Any,
+    ui: UiContext,
     widget_id: Any,
     order: Any,
     data: Any,
@@ -424,7 +429,7 @@ def _apply_select_all(
 
 
 def _clear_selection(
-    ui: Any,
+    ui: UiContext,
     widget_id: Any,
     data: Any,
     key: str,
@@ -446,7 +451,7 @@ def _clear_selection(
 
 
 def interact_list_view(
-    ui: Any,
+    ui: UiContext,
     widget_id: Any,
     rect: Rect | None,
     items: list[Any] | tuple[Any, ...],
@@ -568,7 +573,7 @@ def interact_list_view(
 
 
 def render_list_view(
-    ui: Any,
+    ui: UiContext,
     widget_id: Any,
     rect: Rect,
     items: list[Any] | tuple[Any, ...],
@@ -710,7 +715,7 @@ def _node_checked(node: Any, checked_key: str | None) -> bool | None:
 
 
 def _flatten_tree(
-    ui: Any,
+    ui: UiContext,
     tree_id: Any,
     nodes: list[Any] | tuple[Any, ...],
     name_key: str,
@@ -762,7 +767,7 @@ def _flatten_tree(
 
 
 def _interact_col_resize(
-    ui: Any,
+    ui: UiContext,
     widget_id: Any,
     hdr_rect: Rect,
     spans: list[tuple[float, float]],
@@ -807,7 +812,7 @@ def _interact_col_resize(
 
 
 def _tree_geometry(
-    ui: Any,
+    ui: UiContext,
     rect: Rect,
     row_count: int,
     has_header: bool,
@@ -829,7 +834,7 @@ def _tree_geometry(
 
 
 def interact_tree_view(
-    ui: Any,
+    ui: UiContext,
     widget_id: Any,
     rect: Rect | None,
     nodes: list[Any] | tuple[Any, ...],
@@ -1039,7 +1044,7 @@ def interact_tree_view(
 
 
 def render_tree_view(
-    ui: Any,
+    ui: UiContext,
     widget_id: Any,
     rect: Rect,
     nodes: list[Any] | tuple[Any, ...],
@@ -1340,7 +1345,7 @@ def _resolve_table_cell_items(
 
 
 def _open_table_enum_menu(
-    ui: Any,
+    ui: UiContext,
     widget_id: Any,
     cell_rect: Rect,
     row: Any,
@@ -1402,7 +1407,7 @@ def _sorted_table_indices(
 
 
 def _table_col_weights(
-    ui: Any,
+    ui: UiContext,
     widget_id: Any,
     count: int,
     weights: list[float] | tuple[float, ...] | None,
@@ -1441,7 +1446,7 @@ def _table_col_spans(
 
 
 def _table_geometry(
-    ui: Any,
+    ui: UiContext,
     rect: Rect,
     row_count: int,
 ) -> tuple[float, float, float, float, float, float, float, bool]:
@@ -1543,7 +1548,7 @@ def _table_slider_value(
 
 
 def _interact_table_keys(
-    ui: Any,
+    ui: UiContext,
     widget_id: Any,
     cols: list[dict[str, Any]],
     rows: list[Any] | tuple[Any, ...],
@@ -1677,7 +1682,7 @@ def _interact_table_keys(
 
 
 def interact_table(
-    ui: Any,
+    ui: UiContext,
     widget_id: Any,
     rect: Rect | None,
     columns: list[Any] | tuple[Any, ...],
@@ -1886,7 +1891,7 @@ def interact_table(
 
 
 def _render_table_header(
-    ui: Any,
+    ui: UiContext,
     widget_id: Any,
     cols: list[dict[str, Any]],
     spans: list[tuple[float, float]],
@@ -2003,7 +2008,7 @@ def _render_table_header(
 
 
 def _render_table_edit_cell(
-    ui: Any,
+    ui: UiContext,
     widget_id: Any,
     row_obj: Any,
     key: Any,
@@ -2105,7 +2110,7 @@ def _render_table_edit_cell(
 
 
 def _render_table_button_cell(
-    ui: Any,
+    ui: UiContext,
     widget_id: Any,
     col_spec: dict[str, Any],
     row_obj: Any,
@@ -2141,7 +2146,7 @@ def _render_table_button_cell(
 
 
 def _render_table_slider_cell(
-    ui: Any,
+    ui: UiContext,
     widget_id: Any,
     col_spec: dict[str, Any],
     val: Any,
@@ -2198,7 +2203,7 @@ def _render_table_slider_cell(
 
 
 def _render_table_bool_cell(
-    ui: Any,
+    ui: UiContext,
     widget_id: Any,
     key: Any,
     align: str,
@@ -2251,7 +2256,7 @@ def _render_table_bool_cell(
 
 
 def _render_table_text_cell(
-    ui: Any,
+    ui: UiContext,
     widget_id: Any,
     col_spec: dict[str, Any],
     row_obj: Any,
@@ -2312,7 +2317,7 @@ def _render_table_text_cell(
 
 
 def render_table(
-    ui: Any,
+    ui: UiContext,
     widget_id: Any,
     rect: Rect,
     columns: list[Any] | tuple[Any, ...],
@@ -2528,7 +2533,9 @@ def render_table(
 # ---------------------------------------------------------------------------
 
 
-def _fit_label(ui: Any, text: str, max_w: float, font_size: float) -> str:
+def _fit_label(
+    ui: UiContext, text: str, max_w: float, font_size: float,
+) -> str:
     """Truncate text with ellipsis so it stays within max_w pixels."""
     if not text or ui.text_width(text, font_size) <= max_w:
         return text
@@ -2690,7 +2697,7 @@ def _grid_ensure_visible(
 
 
 def interact_grid_view(
-    ui: Any,
+    ui: UiContext,
     widget_id: Any,
     rect: Rect | None,
     items: list[Any] | tuple[Any, ...],
@@ -2837,7 +2844,7 @@ def interact_grid_view(
 
 
 def _render_grid_preview(
-    ui: Any,
+    ui: UiContext,
     widget_id: Any,
     idx: int,
     box_rect: Rect,
@@ -2893,7 +2900,7 @@ def _render_grid_preview(
 
 
 def _render_grid_list_row(
-    ui: Any,
+    ui: UiContext,
     widget_id: Any,
     slot: int,
     idx: int,
@@ -2964,7 +2971,7 @@ def _render_grid_list_row(
 
 
 def _render_grid_tile(
-    ui: Any,
+    ui: UiContext,
     widget_id: Any,
     idx: int,
     t_rect: Rect,
@@ -3074,7 +3081,7 @@ def _render_grid_tile(
 
 
 def render_grid_view(
-    ui: Any,
+    ui: UiContext,
     widget_id: Any,
     rect: Rect,
     items: list[Any] | tuple[Any, ...],

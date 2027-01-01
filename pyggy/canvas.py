@@ -1,10 +1,16 @@
 """Custom clipped 2D Canvas with local (0, 0) coords, pan/zoom, and Batch."""
 
+from __future__ import annotations
+
 import math
 from collections.abc import Callable
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from pyggy import common as graphics, widgets
+
+if TYPE_CHECKING:
+    from pyggy.layout import Layout
+    from pyggy.ui import UiContext
 
 Rect = tuple[float, float, float, float]
 Color = graphics.Color
@@ -58,7 +64,7 @@ class Canvas:
 
     def __init__(
         self,
-        ui: Any,
+        ui: UiContext,
         canvas_id: Any,
         rect: Rect,
         pan_zoom: bool = True,
@@ -280,7 +286,7 @@ class Canvas:
         order: int = 30,
         min_zoom: float = 0.4,
         enabled: bool = True,
-    ) -> Any:
+    ) -> Layout:
         """Return a clipped pyggy Layout positioned on the canvas
 
         Supports both flat style (nl = cv.layout(...); nl.prop(...)) and with
